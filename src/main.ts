@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { cellAt } from './sim/structures.ts';
 import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
-import { Connection, isCoop, readSeed } from './net/lobby.ts';
+import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
+import { introSeen, playIntro } from './view/intro.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
 import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
@@ -265,6 +266,8 @@ if (isCoop) {
   game = new Game(Number(/seed=(\d+)/.exec(location.hash)?.[1]) || 1 + Math.floor(Math.random() * 1e6)); hello(game);
   setPaused(true);
 }
+$('introbtn').addEventListener('click', () => { void playIntro(); });
+if (!invite.join && !introSeen()) void playIntro(); // first launch only; co-op guests never get it
 (window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held };
 
 let last = performance.now();
