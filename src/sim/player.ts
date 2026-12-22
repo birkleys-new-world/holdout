@@ -273,7 +273,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   }
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
   for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.5);
-  for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.3);
+  for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
   const planks = countOf(p.inv, 'plank') > 0;
   for (const w of sim.st.windows) if (Math.abs(w.x - p.x) < 2 && Math.abs(w.z - p.z) < 2) {
     const n = sim.st.boardCount(w);

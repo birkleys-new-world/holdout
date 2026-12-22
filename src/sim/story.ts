@@ -76,7 +76,8 @@ export function placeStory(sim: Sim) {
       const a = rng.range(0, 6.283), rr = rng.range(1, Math.min(14, q.r)), x = q.x + Math.sin(a) * rr, z = q.z + Math.cos(a) * rr;
       if (!sim.nav.isOpen(x, z)) continue;
       const crowd = used.reduce((m, u) => Math.min(m, Math.hypot(u.x - x, u.z - z)), 99);
-      const s = (sim.indoors(x, z) ? 0 : 6) + rr * 0.15 + (crowd < 2.5 ? 20 : 0);
+      const box = sim.containers.some(c => Math.abs(c.x - x) < 1.6 && Math.abs(c.z - z) < 1.6);
+      const s = (sim.indoors(x, z) ? 0 : 6) + rr * 0.15 + (crowd < 2.5 ? 20 : 0) + (box ? 10 : 0);
       if (!best || s < best.s) best = { x, z, s };
     }
     const spot = best ?? { x: q.x, z: q.z };

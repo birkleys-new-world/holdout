@@ -17,7 +17,7 @@ const CSS = `
 #story-read .k{font-size:11px;letter-spacing:.18em;text-transform:uppercase;opacity:.6}
 #story-read h2{margin:.2em 0 .1em;font-size:20px}
 #story-read .by{font-style:italic;opacity:.75;margin-bottom:1em}
-#story-read p{margin:.7em 0;white-space:pre-wrap}
+#story-read .pg p{margin:.7em 0;white-space:pre-wrap;color:inherit;opacity:1;font-size:15px;text-shadow:none}
 #story-read .ch{margin-top:1.4em;border-top:1px dashed currentColor;padding-top:1em}
 #story-read .ch button{display:block;width:100%;text-align:left;margin:.45em 0;padding:.6em .8em;font:inherit;background:transparent;color:inherit;border:1px solid currentColor;cursor:pointer;opacity:.85}
 #story-read .ch button:hover{opacity:1;background:rgba(127,127,127,.15)}
@@ -99,7 +99,7 @@ export class StoryView {
       const d = BY_ID.get(e.id); if (!d) return;
       if (e.p === me) this.show(d); else msg(`${this.sim.players.get(e.p)?.name ?? 'Someone'} found "${d.title}". J to read it`);
       if (this.book.classList.contains('on')) this.renderBook();
-    } else if (e.t === 'pick') { if (this.open?.id === e.id) this.show(this.open); }
+    } else if (e.t === 'pick') { if (this.open?.id === e.id) { this.show(this.open); const pg = this.read.querySelector('.pg'); if (pg) pg.scrollTop = pg.scrollHeight; } }
     else if (e.t === 'ending') {
       const en = ENDINGS.find(x => x.id === e.id); if (!en) return;
       this.close(); this.cards = cardsOf(this.sim, en); this.endTitle = en.title; this.card = -1; this.cardT = 0;
