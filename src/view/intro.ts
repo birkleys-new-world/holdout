@@ -121,6 +121,8 @@ const CSS = `
 #intro .skip b { color: #f0b35a; font-weight: 400; }
 #intro .sound { position: absolute; left: 28px; bottom: 22px; z-index: 6; color: #f0b35a; font: 13px HoldoutMono, monospace; letter-spacing: .1em; text-transform: uppercase; display: none; animation: introBlink 1.6s ease-in-out infinite; }
 @keyframes introBlink { 50% { opacity: .3; } }
+#intro .load { position: absolute; inset: 0; z-index: 7; display: grid; place-content: center; text-align: center; background: #000; color: #f3ead6; letter-spacing: .3em; text-transform: uppercase; font-family: HoldoutMono, monospace; }
+#intro .load b { font-size: 15px; color: #f0b35a; font-weight: 400; } #intro .load span { margin-top: 14px; font-size: 13px; color: #fff8; animation: introBlink 1.6s ease-in-out infinite; }
 #intro.out { transition: opacity 1.2s; opacity: 0; }
 `;
 
@@ -167,35 +169,58 @@ async function run(opts: IntroOptions, ctl: { skip: boolean; label: string }) {
   if (!document.getElementById('intro-css')) { const s = document.createElement('style'); s.id = 'intro-css'; s.textContent = CSS; document.head.append(s); }
   const root = document.createElement('div'); root.id = 'intro';
   root.innerHTML = `<div class="bars"></div><div class="vig"></div><div class="scan"></div><div class="grain"></div><div class="flash"></div><div class="line"></div>
-    <div class="sound">Click for sound</div><div class="skip">Press <b>Enter</b> to skip</div>`;
+    <div class="skip">Press <b>Enter</b> to skip</div><div class="load"><b>Project Ghost</b><span>Loading</span></div>`;
   document.body.append(root);
   const q = <T extends Element>(s: string) => root.querySelector(s) as T;
-  const line = q<HTMLDivElement>('.line'), flash = q<HTMLDivElement>('.flash'), bars = q<HTMLDivElement>('.bars'), hint = q<HTMLDivElement>('.skip'), sound = q<HTMLDivElement>('.sound');
-  const imgs = new Map<string, HTMLImageElement>();
-  for (const s of SHOTS) if (s.img && !imgs.has(s.img)) { const i = new Image(); i.src = `${BASE}shots/${s.img}.webp`; i.className = 'shot'; i.alt = ''; imgs.set(s.img, i); }
+  const line = q<HTMLDivElement>('.line'), flash = q<HTMLDivElement>('.flash'), bars = q<HTMLDivElement>('.bars'), hint = q<HTMLDivElement>('.skip'), load = q<HTMLDivElement>('.load'), loadText = q<HTMLSpanElement>('.load span');
 
+  // Keys work from the first frame, including while loading: Enter/Esc skip (a vote in co-op), everything else is swallowed.
   let voted = false;
   const coop = !!opts.onEnter;
-  // Swallow every key so the game behind does not react; Enter/Esc skip (or vote in co-op).
   const key = (e: KeyboardEvent) => {
     e.stopPropagation(); if (e.key !== 'F12') e.preventDefault();
     if (e.type !== 'keydown' || e.repeat || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     if (!coop) { ctl.skip = true; return; }
     if (!voted) { voted = true; hint.innerHTML = 'Waiting for the others to press <b>Enter</b>'; opts.onEnter!(); }
   };
-  addEventListener('keydown', key, true); addEventListener('keyup', key, true);
-  const src = await findMusic();
-  const audio = src ? Object.assign(document.createElement('audio'), { src, volume: 0.9 }) : undefined;
+  let clicked = false;
+  const click = (e: Event) => { e.stopPropagation(); clicked = true; };
+  addEventListener('keydown', key, true); addEventListener('keyup', key, true); addEventListener('pointerdown', click, true);
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+  // Load everything before the first cut, so the pictures land on the music.
+  let loaded = 0, total = 0;
+  const track = <T,>(p: Promise<T>) => { total++; return p.then(() => { loaded++; }, () => { loaded++; }); };
+  const imgs = new Map<string, HTMLImageElement>(), jobs: Promise<void>[] = [];
+  for (const s of SHOTS) if (s.img && !imgs.has(s.img)) { const i = new Image(); i.className = 'shot'; i.alt = ''; i.src = `${BASE}shots/${s.img}.webp`; imgs.set(s.img, i); jobs.push(track(i.decode())); }
+  jobs.push(track(document.fonts.load('20px HoldoutCap')), track(document.fonts.load('20px HoldoutMono')));
+  let audio: HTMLAudioElement | undefined;
+  jobs.push(track(findMusic().then(src => {
+    if (!src) return;
+    const a = Object.assign(document.createElement('audio'), { src, preload: 'auto', volume: 0.9 });
+    root.append(a);
+    return new Promise<void>(res => {
+      a.addEventListener('canplaythrough', () => { audio = a; res(); }, { once: true });
+      a.addEventListener('error', () => res(), { once: true }); // a broken file: run silent rather than never
+      a.load();
+    });
+  })));
+  let all = false; void Promise.all(jobs).then(() => { all = true; });
+  while (!all && !ctl.skip) { loadText.textContent = `Loading ${Math.round(100 * loaded / Math.max(1, total))}%`; await sleep(100); }
+
   const offset = +(/[#&]introAt=(\d+(?:\.\d+)?)/.exec(location.hash)?.[1] ?? 0);
+  if (!ctl.skip && audio) {
+    audio.currentTime = offset;
+    // Browsers can refuse sound without a recent click; then wait for one instead of running out of sync.
+    while (!ctl.skip && !(await audio.play().then(() => true, () => false))) {
+      loadText.textContent = 'Click to start'; clicked = false;
+      while (!clicked && !ctl.skip) await sleep(50);
+    }
+  }
+  load.remove();
+  // The music is the clock: every cut reads its position, so a stall or slow device never pushes the pictures off the beat.
   const t0 = performance.now() - offset * 1000;
-  const startAudio = () => {
-    if (!audio) return;
-    audio.currentTime = (performance.now() - t0) / 1000;
-    audio.play().then(() => { sound.style.display = 'none'; }, () => { sound.style.display = 'block'; }); // browsers block sound until the page was clicked
-  };
-  const click = (e: Event) => { e.stopPropagation(); if (audio?.paused) startAudio(); };
-  addEventListener('pointerdown', click, true);
-  startAudio();
+  const now = () => audio ? (audio.ended ? END : audio.currentTime) : (performance.now() - t0) / 1000;
   let shown = -1;
 
   const show = (i: number) => {
@@ -210,7 +235,7 @@ async function run(opts: IntroOptions, ctl: { skip: boolean; label: string }) {
   await new Promise<void>(res => {
     let label = '';
     const tick = () => {
-      const t = (performance.now() - t0) / 1000;
+      const t = now();
       if (ctl.skip || t >= END) { res(); return; }
       if (ctl.label !== label) { label = ctl.label; hint.innerHTML = (voted ? 'Waiting: ' : 'Press <b>Enter</b> to skip &middot; ') + label; }
       let i = shown; while (i + 1 < SHOTS.length && SHOTS[i + 1].at <= t) i++;
@@ -223,7 +248,7 @@ async function run(opts: IntroOptions, ctl: { skip: boolean; label: string }) {
 
   removeEventListener('keydown', key, true); removeEventListener('keyup', key, true); removeEventListener('pointerdown', click, true);
   root.classList.add('out');
-  if (audio) { const v = audio.volume; const t1 = performance.now(); const fade = () => { const k = (performance.now() - t1) / 1200; audio.volume = Math.max(0, v * (1 - k)); if (k < 1) requestAnimationFrame(fade); else audio.pause(); }; fade(); }
-  await new Promise(r => setTimeout(r, 1200));
+  if (audio) { const a = audio, v = a.volume, t1 = performance.now(); const fade = () => { const k = (performance.now() - t1) / 1200; a.volume = Math.max(0, v * (1 - k)); if (k < 1) requestAnimationFrame(fade); else a.pause(); }; fade(); }
+  await sleep(1200);
   root.remove();
 }
