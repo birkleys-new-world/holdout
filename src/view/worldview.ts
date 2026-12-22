@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { GRID, MATERIALS, type Mat } from '../sim/config.ts';
 import { Rng } from '../sim/rng.ts';
 import type { Container, Sim, SimEvent } from '../sim/sim.ts';
-import { chunkAt, CHUNKS, type Chunk } from '../sim/stream.ts';
-import type { Roof } from '../sim/structures.ts';
+import { chunkAt, type Chunk } from '../sim/stream.ts';
+import { cellAt, type Roof } from '../sim/structures.ts';
+import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
 import { Kit, mesh, vmat } from './geo.ts';
@@ -46,7 +47,8 @@ export class WorldView {
   builds: BuildView;
   constructor(sim: Sim, scene: THREE.Scene) {
     this.sim = sim; this.scene = scene; this.builds = new BuildView(scene);
-    this.ground(); this.markings();
+    this.tiles();
+    const outer = mesh(new THREE.PlaneGeometry(120000, 120000), new THREE.MeshStandardMaterial({ color: 0x14170f, roughness: 1 }), false); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.04; this.scene.add(outer);
     for (const mat of MATS) {
       const m = new THREE.MeshStandardMaterial({ map: blockTexture(mat), roughness: mat === 'metal' ? 0.45 : 0.88, metalness: mat === 'metal' ? 0.5 : 0 });
       this.mats.set(mat, m);
@@ -67,22 +69,27 @@ export class WorldView {
   }
   private geo(key: string, make: () => THREE.BufferGeometry) { let g = this.geos.get(key); if (!g) { g = make(); this.geos.set(key, g); } return g; }
 
-  /** One plane, textured in the shader from a map of ground types. */
-  private ground() {
-    const types = new THREE.DataTexture(this.sim.map.ground, GRID, GRID, THREE.RedFormat, THREE.UnsignedByteType); types.magFilter = types.minFilter = THREE.NearestFilter; types.unpackAlignment = 1; types.needsUpdate = true;
-    const arr = groundArray(), nrm = noiseNormal(); nrm.repeat.set(320, 320);
+  /** Ground and road paint for map tiles the sim has built since last time. */
+  private shown = 0;
+  private tiles() { const l = this.sim.tiles; while (this.shown < l.length) { const t = l[this.shown++]; this.ground(t.i, t.j); this.markings(t.i, t.j); } }
+  private gtex?: [THREE.DataArrayTexture, THREE.Texture];
+  /** One plane per tile, textured in the shader from that tile's map of ground types. */
+  private ground(i: number, j: number) {
+    const types = new THREE.DataTexture(this.sim.pages.pages.get(tileKey(i, j))!, GRID, GRID, THREE.RedFormat, THREE.UnsignedByteType); types.magFilter = types.minFilter = THREE.NearestFilter; types.unpackAlignment = 1; types.needsUpdate = true;
+    if (!this.gtex) { const n = noiseNormal(); n.repeat.set(320, 320); this.gtex = [groundArray(), n]; }
+    const [arr, nrm] = this.gtex, at = new THREE.Vector2(i * TILE, j * TILE);
     const mat = new THREE.MeshStandardMaterial({ normalMap: nrm, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.9 });
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uTypes = { value: types }; sh.uniforms.uTex = { value: arr };
+      sh.uniforms.uTypes = { value: types }; sh.uniforms.uTex = { value: arr }; sh.uniforms.uO = { value: at };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.)).xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec2 vW; uniform sampler2D uTypes; uniform mediump sampler2DArray uTex;
+        varying vec2 vW; uniform vec2 uO; uniform sampler2D uTypes; uniform mediump sampler2DArray uTex;
         float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
         float ty(vec2 c){ return floor(texture2D(uTypes, (c + .5) / ${GRID}.).r * 255. + .5); }
         vec3 lay(float t, vec2 p){ return texture(uTex, vec3(p / (t > 3.5 && t < 6.5 ? 4. : 7.), t)).rgb; }`)
       .replace('#include <map_fragment>', `
-        vec2 cell = vW * 2. + ${GRID / 2}.;
+        vec2 cell = (vW - uO) * 2. + ${GRID / 2}.;
         float here = ty(floor(cell)); bool inside = here > 3.5 && here < 6.5;
         vec3 gcol;
         if (inside) gcol = lay(here, vW);
@@ -96,11 +103,10 @@ export class WorldView {
         }
         diffuseColor.rgb *= gcol;`);
     };
-    const g = mesh(new THREE.PlaneGeometry(512, 512), mat, false); g.rotation.x = -Math.PI / 2; this.scene.add(g);
-    const outer = mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x14170f, roughness: 1 }), false); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.04; this.scene.add(outer);
+    const g = mesh(new THREE.PlaneGeometry(TILE, TILE), mat, false); g.rotation.x = -Math.PI / 2; g.position.set(at.x, 0, at.y); this.scene.add(g);
   }
-  private markings() {
-    const list: [number, number, number][] = [], roads = this.sim.map.roads.filter(r => r.paved);
+  private markings(i: number, j: number) {
+    const list: [number, number, number][] = [], roads = this.sim.map.roads.filter(r => r.paved && tileOf(r.pts[0].x) === i && tileOf(r.pts[0].z) === j);
     for (const r of roads) {
       let left = 1;
       for (let i = 1; i < r.pts.length; i++) {
@@ -119,7 +125,8 @@ export class WorldView {
   }
 
   private build(c: Chunk) {
-    const { sim } = this, r = new Rng(c.i * 7919 + 13), group = new THREE.Group();
+    const { sim } = this, old = Math.abs(c.x) < 256 && Math.abs(c.z) < 256 ? (Math.floor(c.z / 32) + 8) * 16 + Math.floor(c.x / 32) + 8 : c.i; // the starting map's chunks keep their old numbers, so their grass doesn't move
+    const r = new Rng(old * 7919 + 13), group = new THREE.Group();
     const v: ChunkView = { group, blocks: [], windows: [], doors: [], roofs: [], boxes: [], own: [] };
     const by = new Map<Mat, typeof c.blocks>();
     for (const b of c.blocks) if (b.alive) { const l = by.get(b.mat); if (l) l.push(b); else by.set(b.mat, [b]); }
@@ -173,8 +180,8 @@ export class WorldView {
     const m = mesh(this.geo('box:' + c.kind, boxGeo[c.kind]), this.plain); m.position.set(c.x, 0, c.z); m.rotation.y = c.yaw; this.boxes.set(c.id, m); g.add(m);
   }
   private grass(c: Chunk, r: Rng, group: THREE.Group) {
-    const list: [number, number, number, number, number, number, number][] = [], G = this.sim.map.ground, half = GRID / 2;
-    const type = (x: number, z: number) => G[(Math.floor(z * 2) + half) * GRID + Math.floor(x * 2) + half] ?? 1;
+    const list: [number, number, number, number, number, number, number][] = [];
+    const type = (x: number, z: number) => this.sim.groundAt(cellAt(x, z));
     for (let i = 0; i < 620; i++) {
       const x = c.x + r.range(-16, 16), z = c.z + r.range(-16, 16), t = type(x, z);
       if (t !== GROUND.grass && t !== GROUND.forest) continue;
@@ -228,14 +235,13 @@ export class WorldView {
     // Chunks: build the nearest missing one, drop those left behind.
     let best = IN, next: Chunk | null = null;
     const edge = (c: Chunk) => Math.hypot(Math.max(0, Math.abs(c.x - fx) - 16), Math.max(0, Math.abs(c.z - fz) - 16));
-    const ci = chunkAt(fx, fz) % CHUNKS, cj = Math.floor(chunkAt(fx, fz) / CHUNKS);
+    this.tiles();
     for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
-      if (ci + a < 0 || cj + b < 0 || ci + a >= CHUNKS || cj + b >= CHUNKS) continue;
-      const c = sim.stream.chunks[(cj + b) * CHUNKS + ci + a]; if (this.views.has(c.i)) continue;
+      const c = sim.stream.get(chunkAt(fx + a * 32, fz + b * 32)); if (this.views.has(c.i)) continue;
       const d = edge(c); if (all && d < IN) this.build(c); else if (d < best) { best = d; next = c; }
     }
     if (next && !all) this.build(next);
-    for (const [i, v] of this.views) if (edge(sim.stream.chunks[i]) > OUT) this.drop(i, v);
+    for (const [i, v] of this.views) if (edge(sim.stream.get(i)) > OUT) this.drop(i, v);
     this.builds.update(sim);
     this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
 

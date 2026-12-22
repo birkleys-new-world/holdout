@@ -114,7 +114,7 @@ class Game {
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
     this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
-    audio.surface = (x, z) => sim.map.ground[cellAt(x, z)];
+    audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
   }
   get p() { return this.sim.players.get(this.id)!; }

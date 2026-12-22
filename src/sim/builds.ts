@@ -85,7 +85,7 @@ export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x
   if (kind !== 'benchkit' && !nearBench(sim, f.x, f.z, BASE_R)) return 'Too far from a workbench';
   for (const c of f.cells) {
     if (sim.builds.at.has(c)) return 'Something is already built there';
-    if (c < 0 || sim.st.doorAt.has(c) || sim.st.windowAt.has(c) || sim.st.obstacle(c) !== 'free' || !sim.nav.cost[c]) return 'Something is in the way';
+    if (c < 0 || sim.st.doorAt.has(c) || sim.st.windowAt.has(c) || sim.st.obstacle(c) !== 'free' || !sim.nav.cost.at(c)) return 'Something is in the way';
   }
   if (kind === 'benchkit') {
     if (![-1, 1].every(a => [-1, 1].every(b => sim.indoors(f.x + a * (f.hx - 0.1), f.z + b * (f.hz - 0.1))))) return 'A workbench goes inside a building';

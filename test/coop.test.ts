@@ -8,7 +8,7 @@ import { CALL } from '../src/sim/rescue.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import type { SimEvent } from '../src/sim/sim.ts';
-import { PROTOCOL, type ToClient, type ToServer } from '../src/net/protocol.ts';
+import { fingerprint, PROTOCOL, type ToClient, type ToServer } from '../src/net/protocol.ts';
 import { Replica } from '../src/net/replica.ts';
 import { Room, type Link, type Seat } from '../src/net/room.ts';
 
@@ -57,7 +57,7 @@ class Net {
 function game(n: number, lag = 6, jitter = 4, seed = 4) {
   const net = new Net(lag, jitter); const bots = Array.from({ length: n }, (_, i) => net.join('P' + (i + 1), i === 0));
   net.room.message(bots[0].seat, { t: 'start', seed }); net.run(1.5);
-  const { sim } = net; for (const c of sim.stream.chunks) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0;
+  const { sim } = net; for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0;
   return { net, bots, sim };
 }
 /** Put everyone on open ground, side by side. */
@@ -202,4 +202,21 @@ test('four players in a horde night: server time and bandwidth', () => {
   console.log(`   ${n} zombies near 4 players: server ${(net.ms / 600).toFixed(2)} ms a tick (worst ${net.worst.toFixed(1)}), client ${((all - net.ms) / 2400).toFixed(2)} ms, ${Math.max(...kb).toFixed(0)} kB/s to each`);
   assert.ok(net.ms / 600 < 10); assert.ok(Math.max(...kb) < 150);
   for (const b of bots) assert.ok(Math.abs(b.rep.sim.zombies.length - n) < 12, `${b.rep.sim.zombies.length} of ${n}`);
+});
+
+test('endless map: the server builds new tiles in step with every client, and a late joiner gets them in order', () => {
+  const { net, bots: [a, b], sim } = game(2), p = net.real(a);
+  const early = sim.addContainer('bag', p.x + 1, p.z, 0, [makeItem('bandage')]); early.searched = true; // made in play just before a tile
+  const q = sim.openNear(236, p.z); sim.teleport(p, q.x, q.z);
+  net.run(4);
+  assert.ok(sim.tiles.length >= 2 && sim.pages.has(1, 0), `tiles ${sim.tiles.length}`);
+  const later = sim.addContainer('bag', p.x, p.z, 0, [makeItem('frag')]); later.searched = true; net.run(1);
+  const c = net.join('Late'); net.run(2);
+  for (const k of [a, b, c]) {
+    const s = k.rep.sim;
+    assert.deepEqual(s.tiles.map(t => [t.i, t.j, t.c, t.c1]), sim.tiles.map(t => [t.i, t.j, t.c, t.c1]));
+    assert.equal(fingerprint(s), fingerprint(sim)); assert.ok(!k.rep.mismatch);
+    assert.deepEqual(s.containers.map(o => [o.id, o.kind, o.x, o.z, !!o.pad]), sim.containers.map(o => [o.id, o.kind, o.x, o.z, false]));
+    assert.deepEqual(s.containers[early.id].items.map(i => i.id), ['bandage']); assert.equal(s.st.blocks.length, sim.st.blocks.length); assert.equal(s.map.pois.length, sim.map.pois.length);
+  }
 });

@@ -41,6 +41,7 @@ export class Replica {
   /** Everything that happened before we joined. */
   full(f: Full) {
     const { sim } = this, st = sim.st;
+    for (const [i, j, c] of f.tiles ?? []) this.tile(i, j, c);
     this.mismatch = f.check !== fingerprint(sim);
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) s.roof.gone = true; } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
@@ -51,6 +52,12 @@ export class Replica {
     sim.events.length = 0; sim.tick = f.tick;
   }
 
+  /** Build a map tile the server built. Boxes it made before that tile and hasn't told us about yet get stand-ins, so ids line up. */
+  tile(i: number, j: number, c: number) {
+    const { sim } = this; if (sim.pages.has(i, j)) return;
+    while (sim.containers.length < c) { const k = sim.addContainer('bag', 0, 0, 0, []); k.gone = k.searched = k.pad = true; sim.touched.delete(k.id); }
+    sim.addTile(i, j);
+  }
   receive(buf: Uint8Array) {
     const r = new Reader(buf); if (r.u8() !== 1) return;
     const { sim, me: p } = this, tick = r.u32(), ack = r.u32(), mine = ME_NUM.map(() => r.f64()), bits = r.u8();
@@ -90,12 +97,13 @@ export class Replica {
 
   private apply(o: Tail) {
     const { sim } = this, st = sim.st;
+    for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
     for (const u of o.u ?? []) sim.builds.sync(u);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];
-      if (!c && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], []); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
+      if ((!c || c.pad) && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], [], b.id); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
       if (c && b.s === 2) sim.removeContainer(c); else if (c) { c.searched = !!b.s; c.items = (b.i ?? []).map(unpackItem); if (!b.s) c.items.length = 0; }
     }
     for (const [id, i, x, z, yaw] of o.g ?? []) sim.ground.push({ id, item: unpackItem(i), x, z, yaw, auto: -1 });

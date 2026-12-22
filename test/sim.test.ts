@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { CYCLE, GRID, ROWS, type Mat } from '../src/sim/config.ts';
+import { CYCLE, GRID, ROWS, STRIDE, type Mat } from '../src/sim/config.ts';
 import { capacityOf, emptyInput, headOf, type Cmd, type PlayerInput } from '../src/sim/player.ts';
 import { countOf, makeGun, makeItem, weightOf } from '../src/sim/items.ts';
 import { Sim } from '../src/sim/sim.ts';
@@ -290,9 +290,9 @@ test('worlds: same seed same map, every container reachable, indoor start, key p
   const a = new Sim(7), b = new Sim(7);
   assert.equal(a.st.blocks.length, b.st.blocks.length); assert.deepEqual(a.map.trees, b.map.trees); assert.deepEqual(a.containers.map(c => [c.kind, c.x, c.items.length]), b.containers.map(c => [c.kind, c.x, c.items.length]));
   for (let seed = 1; seed <= 12; seed++) {
-    const s = new Sim(seed), c = s.nav.cost, st = s.openNear(s.map.start.x, s.map.start.z), q = [cellAt(st.x, st.z)], seen = new Uint8Array(GRID * GRID); seen[q[0]] = 1;
-    while (q.length) { const k = q.pop()!; for (const d of [1, -1, GRID, -GRID]) { const n = k + d; if (seen[n] || !c[n] || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen[n] = 1; q.push(n); } }
-    const lost = s.containers.filter(b => { for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, z) <= 3.2 && seen[cellAt(b.x + x / 2, b.z + z / 2)]) return false; return true; });
+    const s = new Sim(seed), c = s.nav.cost, st = s.openNear(s.map.start.x, s.map.start.z), q = [cellAt(st.x, st.z)], seen = new Set([q[0]]);
+    while (q.length) { const k = q.pop()!; for (const d of [1, -1, STRIDE, -STRIDE]) { const n = k + d; if (seen.has(n) || !c.at(n) || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen.add(n); q.push(n); } }
+    const lost = s.containers.filter(b => { for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, z) <= 3.2 && seen.has(cellAt(b.x + x / 2, b.z + z / 2))) return false; return true; });
     assert.equal(lost.length, 0, `seed ${seed}: ${lost.length} unreachable`); assert.ok(s.indoors(st.x, st.z));
     for (const k of ['town', 'police', 'clinic', 'military', 'farm', 'camp', 'cabin', 'gas']) assert.ok(s.map.pois.some(p => p.kind === k), `seed ${seed} has no ${k}`);
   }
@@ -334,7 +334,7 @@ test('zombies stay around after the last player dies', () => {
 });
 
 test('supply drops land with loot', () => {
-  const { sim, run, cmd } = driver(new Sim(4)), n = sim.containers.length; sim.dev.god = true;
+  const { sim, run, cmd } = driver(new Sim(4)), n = sim.containers.length; sim.autoTiles = false; // counts containers: keep the map from growing sim.dev.god = true;
   cmd({ c: 'dev', op: 'drop' }); assert.ok(sim.drop); run(22);
   assert.equal(sim.containers.length, n + 1); assert.ok(sim.containers[n].items.some(i => i.gun));
 });

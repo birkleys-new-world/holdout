@@ -365,7 +365,7 @@ function crawl(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
 function travel(sim: Sim, p: Player, dt: number) {
   sim.kcc.computeColliderMovement(p.col, { x: p.vx * dt, y: 0, z: p.vz * dt }, undefined, GROUPS.qMove);
   const m = sim.kcc.computedMovement();
-  p.x = clamp(p.x + m.x, -BOUND, BOUND); p.z = clamp(p.z + m.z, -BOUND, BOUND);
+  p.x += m.x; p.z += m.z; // the map grows ahead of players (Sim.grow), so there is no edge
   p.speed = Math.hypot(m.x, m.z) / dt;
   p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });
 }

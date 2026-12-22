@@ -6,7 +6,7 @@ import { emptyInput, type Player, type PlayerInput } from '../src/sim/player.ts'
 import { BUILDS, whyNot } from '../src/sim/builds.ts';
 import { countOf, makeItem, type ItemId } from '../src/sim/items.ts';
 import { Sim } from '../src/sim/sim.ts';
-import { BRACE_HP, PLATE_ADD, PLATE_HP } from '../src/sim/structures.ts';
+import { BRACE_HP, cellAt, PLATE_ADD, PLATE_HP } from '../src/sim/structures.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import { Replica } from '../src/net/replica.ts';
 import { Room, type Link } from '../src/net/room.ts';
@@ -21,7 +21,7 @@ function home(seed = 4) {
   p.inv = []; p.pack = makeItem('pack3'); p.vest = null;
   return { sim, p, run };
 }
-function quiet(sim: Sim) { for (const c of sim.stream.chunks) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0; }
+function quiet(sim: Sim) { for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0; }
 const give = (p: Player, l: [ItemId, number][]) => { for (const [id, n] of l) p.inv.push(makeItem(id, n)); };
 /** First place near the player where this may go. */
 function spot(sim: Sim, p: Player, kind: keyof typeof BUILDS) {
@@ -32,7 +32,7 @@ const bench = (sim: Sim, x: number, z: number) => { const c = sim.addContainer('
 /** Open ground with room all round, and a bench close enough to build there. */
 function yard(sim: Sim, p: Player) {
   for (let z = -200; z < 200; z += 5) for (let x = -200; x < 200; x += 5) {
-    let ok = !sim.indoors(x, z); for (let a = -9; a <= 9 && ok; a++) for (let b = -9; b <= 9 && ok; b++) ok = sim.nav.cost[(Math.floor((z + b) * 2) + 512) * 1024 + Math.floor((x + a) * 2) + 512] === 1;
+    let ok = !sim.indoors(x, z); for (let a = -9; a <= 9 && ok; a++) for (let b = -9; b <= 9 && ok; b++) ok = sim.nav.cost.at(cellAt(x + a, z + b)) === 1;
     if (ok) { sim.teleport(p, x, z); bench(sim, x - 7, z - 7); return { x, z }; }
   }
   throw new Error('no open ground');

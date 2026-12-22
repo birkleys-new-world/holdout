@@ -6,7 +6,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 5;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 6;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -163,14 +163,16 @@ export interface Head { day: number; night: boolean; T: number; wait: number; le
 export interface Tail {
   ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
+  /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
+  t?: [i: number, j: number, c: number][];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; seen: string; known: number[]; h: Head; pub: Record<number, Public> }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; seen: string; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][] }
 
-/** Fingerprint of a generated world, to be sure both sides built the same one. */
+/** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {
   let h = 2166136261; const add = (v: number) => { h = Math.imul(h ^ (Math.round(v * 8) | 0), 16777619); };
   for (const b of sim.st.blocks) { add(b.cell); add(b.row); } for (const d of sim.st.doors) add(d.cells[0]); for (const w of sim.st.windows) add(w.cells[0]);
-  for (const c of sim.containers) { add(c.x); add(c.z); } for (const t of sim.map.trees) { add(t.x); add(t.z); } for (const r of sim.radios) { add(r.x); add(r.z); }
+  for (const c of sim.containers) if (sim.worldBox(c.id)) { add(c.x); add(c.z); } // map-made ones only: those dropped in play come later for (const t of sim.map.trees) { add(t.x); add(t.z); } for (const r of sim.radios) { add(r.x); add(r.z); }
   return h >>> 0;
 }
 export const cleanName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 16) || 'Survivor';

@@ -1,10 +1,12 @@
-// Random world generator, set on the Taymyr Peninsula (docs/LORE.md). The same seed always builds the same 512 m map, so co-op only has to share a number.
-import { BOUND, GRID, HALF, ROWS, type Mat, type ZType } from './config.ts';
+// Random world generator, set on the Taymyr Peninsula (docs/LORE.md). The same seed always builds the same map, so co-op only has to share a number.
+// The map is endless: generate() builds one 512 m tile. Tile (0, 0) is the original map; tile (i, j) is the same recipe moved i, j tiles over, with its own seed.
+import { BOUND, GRID, HALF, ROWS, SH, STRIDE, type Mat, type ZType } from './config.ts';
 import { CONTAINERS, makeItem, rollLoot, type ContainerKind } from './items.ts';
 import { clamp, Rng, steadyMath as Math } from './rng.ts';
 import type { PropKind, Sim } from './sim.ts';
 import { PROPS } from './sim.ts';
 import { idx, type Roof, type WallSpec } from './structures.ts';
+import { TILE, tileSeed } from './tiles.ts';
 
 /** Ground types stored per half-metre cell. 4 to 6 are indoors. */
 export const GROUND = { grass: 0, road: 1, dirt: 2, lot: 3, wood: 4, tile: 5, concrete: 6, forest: 7, field: 8 };
@@ -42,27 +44,41 @@ const CARS = [0x7d2f2a, 0x4a5a63, 0x8a8468, 0x35523f, 0x55606e, 0x9a9a94, 0x2d2f
 const SURNAMES: [ru: string, en: string][] = [['Петров', 'Petrov'], ['Иванов', 'Ivanov'], ['Смирнов', 'Smirnov'], ['Кузнецов', 'Kuznetsov'], ['Соколов', 'Sokolov'], ['Волков', 'Volkov'], ['Морозов', 'Morozov'], ['Лебедев', 'Lebedev'],
   ['Козлов', 'Kozlov'], ['Новиков', 'Novikov'], ['Орлов', 'Orlov'], ['Зайцев', 'Zaitsev'], ['Медведев', 'Medvedev'], ['Белов', 'Belov'], ['Громов', 'Gromov'], ['Комаров', 'Komarov']];
 const NAMES = SURNAMES.map((_, i) => i);
+/** More families, drawn from their own random stream so they never move a building. -ов/-ев/-ин only: the place names add -а and -ка. */
+const MORE_SURNAMES: [ru: string, en: string][] = [['Попов', 'Popov'], ['Васильев', 'Vasiliev'], ['Павлов', 'Pavlov'], ['Семёнов', 'Semyonov'], ['Голубев', 'Golubev'], ['Виноградов', 'Vinogradov'],
+  ['Богданов', 'Bogdanov'], ['Воробьёв', 'Vorobyov'], ['Фёдоров', 'Fyodorov'], ['Михайлов', 'Mikhailov'], ['Беляев', 'Belyaev'], ['Тарасов', 'Tarasov'], ['Жуков', 'Zhukov'], ['Никитин', 'Nikitin'],
+  ['Соловьёв', 'Solovyov'], ['Баранов', 'Baranov'], ['Ершов', 'Yershov'], ['Ильин', 'Ilyin'], ['Калинин', 'Kalinin'], ['Киселёв', 'Kiselyov'], ['Макаров', 'Makarov'], ['Андреев', 'Andreyev'],
+  ['Ковалёв', 'Kovalyov'], ['Ефимов', 'Yefimov'], ['Титов', 'Titov'], ['Носков', 'Noskov'], ['Гусев', 'Gusev'], ['Кудрявцев', 'Kudryavtsev'], ['Борисов', 'Borisov'], ['Романов', 'Romanov'],
+  ['Воронин', 'Voronin'], ['Сорокин', 'Sorokin'], ['Яковлев', 'Yakovlev'], ['Григорьев', 'Grigoriev'], ['Степанов', 'Stepanov'], ['Николаев', 'Nikolaev'], ['Захаров', 'Zakharov'], ['Зуев', 'Zuev'],
+  ['Тихонов', 'Tikhonov'], ['Крылов', 'Krylov'], ['Фролов', 'Frolov'], ['Широков', 'Shirokov'], ['Дьяконов', 'Dyakonov'], ['Савельев', 'Saveliev'], ['Ширяев', 'Shiryaev'], ['Блинов', 'Blinov'],
+  ['Куликов', 'Kulikov'], ['Рябов', 'Ryabov']];
+const FAMILY = [...SURNAMES, ...MORE_SURNAMES];
 const TOWNS = ['Чернореченск [Black River]', 'Холодный Ключ [Cold Spring]', 'Красноборск [Red Pines]', 'Северск [North Town]', 'Каменка [Stony Creek]', 'Тихий Яр [Quiet Ravine]', 'Новая Заря [New Dawn]', 'Ледянск [Ice Town]'];
 const CAMPS = ['Лагерь выживших [Survivor camp]', 'Охотничий стан [Hunters\' camp]', 'Брошенный лагерь [Abandoned camp]'];
 /** Store, garage, gas, farm, depot, cabin, village: named after a family, the Russian way. */
 const PLACE = {
-  store: (s: number) => `Магазин ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s store]`, garage: (s: number) => `Гараж ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s garage]`,
-  gas: (s: number) => `Заправка ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s gas]`, farm: (s: number) => `Хутор ${SURNAMES[s][0]}а [${SURNAMES[s][1]} farm]`,
-  warehouse: (s: number) => `Склад ${SURNAMES[s][0]}а [${SURNAMES[s][1]} depot]`, cabin: (s: number) => `Изба ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s cabin]`,
-  hamlet: (s: number) => `${SURNAMES[s][0]}ка [${SURNAMES[s][1]}ka village]`,
+  store: (s: number) => `Магазин ${FAMILY[s][0]}а [${FAMILY[s][1]}'s store]`, garage: (s: number) => `Гараж ${FAMILY[s][0]}а [${FAMILY[s][1]}'s garage]`,
+  gas: (s: number) => `Заправка ${FAMILY[s][0]}а [${FAMILY[s][1]}'s gas]`, farm: (s: number) => `Хутор ${FAMILY[s][0]}а [${FAMILY[s][1]} farm]`,
+  warehouse: (s: number) => `Склад ${FAMILY[s][0]}а [${FAMILY[s][1]} depot]`, cabin: (s: number) => `Изба ${FAMILY[s][0]}а [${FAMILY[s][1]}'s cabin]`,
+  hamlet: (s: number) => `${FAMILY[s][0]}ка [${FAMILY[s][1]}ka village]`,
 };
 
-export function generate(sim: Sim, seed: number): WorldMap {
-  const r = new Rng(seed ^ 0x5bd1e995);
+/** ti, tj: which tile. Everything is placed in world metres; `ground` holds just this tile. */
+export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
+  const home0 = !ti && !tj, OX = ti * TILE, OZ = tj * TILE, rs = tileSeed(seed, ti, tj);
+  const r = new Rng(rs ^ 0x5bd1e995);
   const ground = new Uint8Array(GRID * GRID);
-  const W: WorldMap = { seed, ground, roads: [], pois: [], lamps: [], buildings: [], trees: [], rocks: [], tents: [], start: { x: 0, z: 0 } };
-  const names = r.shuffle([...NAMES]);
-  const name = () => names.pop() ?? r.pick(NAMES);
+  const W: WorldMap = { seed, ground, roads: [], pois: [], lamps: [], buildings: [], trees: [], rocks: [], tents: [], start: { x: OX, z: OZ } };
+  const names = r.shuffle([...NAMES]); // this shuffle's length is part of every seed's layout: keep it
+  // Family names past the first 16 come from a separate stream, so adding names never moves anything. New tiles draw from all of them.
+  const more = new Rng(rs ^ 0x2545f491).shuffle(FAMILY.map((_, i) => i).slice(home0 ? NAMES.length : 0));
+  if (!home0) names.length = 0;
+  const name = () => names.pop() ?? (r.pick(NAMES), more.pop() ?? r.pick(NAMES));
   const rects: { x: number; z: number; hx: number; hz: number }[] = [];
   const houses: { x: number; z: number; room: Room; b: Building }[] = [];
 
   // --- helpers -------------------------------------------------------------------------------------------
-  const at = (x: number, z: number) => { const c = Math.floor(x * 2) + HALF, d = Math.floor(z * 2) + HALF; return c < 0 || d < 0 || c >= GRID || d >= GRID ? -1 : d * GRID + c; };
+  const at = (x: number, z: number) => { const c = Math.floor((x - OX) * 2) + HALF, d = Math.floor((z - OZ) * 2) + HALF; return c < 0 || d < 0 || c >= GRID || d >= GRID ? -1 : d * GRID + c; };
   const g = (x: number, z: number) => { const c = at(x, z); return c < 0 ? 0 : ground[c]; };
   const fill = (x0: number, z0: number, x1: number, z1: number, t: number, over = true) => {
     for (let z = z0; z < z1; z += 0.5) for (let x = x0; x < x1; x += 0.5) { const c = at(x + 0.01, z + 0.01); if (c >= 0 && (over || ground[c] === 0)) ground[c] = t; }
@@ -118,7 +134,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
       const cells = Array.from({ length: n }, (_, i) => axis === 'x' ? idx(a + i, fixed) : idx(fixed, a + i));
       for (const c of cells) {
         cuts.set(c, k);
-        const s = axis === 'x' ? GRID : 1, reach = k === 'window' ? 1 : 2; // keep doorways and windows clear of furniture
+        const s = axis === 'x' ? STRIDE : 1, reach = k === 'window' ? 1 : 2; // keep doorways and windows clear of furniture
         for (let q = 1; q <= reach; q++) { keep.add(c + s * q); keep.add(c - s * q); }
       }
       if (k === 'window') wins.push({ cells, axis }); else if (k === 'door' || k === 'mdoor') doors.push({ cells, axis, mat: k === 'mdoor' ? 'metal' : 'wood' });
@@ -265,7 +281,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
     const spec: WallSpec = new Map(), f = Math.round(fixed * 2);
     for (let a = Math.round(a0 * 2); a <= Math.round(a1 * 2); a++) {
       if (gaps.some(q => a / 2 >= q[0] && a / 2 <= q[1])) continue;
-      const cell = axis === 'x' ? idx(a, f) : idx(f, a), t = ground[cell];
+      const cell = axis === 'x' ? idx(a, f) : idx(f, a), t = ground[(Math.floor(cell / STRIDE) - SH - OZ * 2 + HALF) * GRID + cell % STRIDE - SH - OX * 2 + HALF];
       if (t === GROUND.road || t === GROUND.dirt || (t >= 4 && t <= 6)) continue;
       spec.set(cell, { mat, x: axis === 'x', z: axis === 'z', rows: [true, true, false, false, false] });
     }
@@ -278,10 +294,10 @@ export function generate(sim: Sim, seed: number): WorldMap {
   };
 
   // --- layout ----------------------------------------------------------------------------------------------
-  const tx = Math.round(r.range(-70, 70)), tz = Math.round(r.range(-70, 70));
+  const tx = OX + Math.round(r.range(-70, 70)), tz = OZ + Math.round(r.range(-70, 70));
   const wander = (c: number, along: number, s: number, flat: number) => {
     const pts: Road['pts'] = [], p1 = r.range(0, 6), p2 = r.range(0, 6), A = r.range(18, 34);
-    for (let t = -256; t <= 256; t += 6) { const d = clamp((Math.abs(t - along) - flat) / 90, 0, 1), o = d * d * (3 - 2 * d) * (A * Math.sin(t / 62 + p1) + 12 * Math.sin(t / 27 + p2)); pts.push(s ? { x: c + o, z: t } : { x: t, z: c + o }); }
+    for (let u = -256; u <= 256; u += 6) { const t = u + (s ? OZ : OX), d = clamp((Math.abs(t - along) - flat) / 90, 0, 1), o = d * d * (3 - 2 * d) * (A * Math.sin(t / 62 + p1) + 12 * Math.sin(t / 27 + p2)); pts.push(s ? { x: c + o, z: t } : { x: t, z: c + o }); }
     return pts;
   };
   const hwX = wander(tz, tx, 0, 78), hwZ = wander(tx, tz, 1, 70);
@@ -326,7 +342,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
   const places: Place[] = [];
   const seek = (kind: PoiKind, hx: number, hz: number, o: { min?: number; near?: number } = {}) => {
     for (let t = 0; t < 500; t++) {
-      const x = r.range(-BOUND + hx + 12, BOUND - hx - 12), z = r.range(-BOUND + hz + 12, BOUND - hz - 12), d = Math.max(Math.abs(x - tx), Math.abs(z - tz));
+      const x = OX + r.range(-BOUND + hx + 12, BOUND - hx - 12), z = OZ + r.range(-BOUND + hz + 12, BOUND - hz - 12), d = Math.max(Math.abs(x - tx), Math.abs(z - tz));
       if (d < (o.min ?? 92) + Math.max(hx, hz) * 0.6 || hits(x, z, hx + 5, hz + 5) || onRoad(x, z, hx + 1, hz + 1)) continue;
       if (o.near) { const rd = Math.min(...highway.map(p => Math.hypot(p.x - x, p.z - z))); if (rd > o.near) continue; }
       claim(x, z, hx + 2, hz + 2); const p = { kind, hx, hz, x, z }; places.push(p); return p;
@@ -394,24 +410,25 @@ export function generate(sim: Sim, seed: number): WorldMap {
       }
     }
   }
-  for (const p of highway) if (r.next() < 0.1 && Math.max(Math.abs(p.x - tx), Math.abs(p.z - tz)) > 82 && Math.abs(p.x) < 240 && Math.abs(p.z) < 240) car(p.x + r.range(-2, 2), p.z + r.range(-2, 2), r.range(0, 3));
+  for (const p of highway) if (r.next() < 0.1 && Math.max(Math.abs(p.x - tx), Math.abs(p.z - tz)) > 82 && Math.abs(p.x - OX) < 240 && Math.abs(p.z - OZ) < 240) car(p.x + r.range(-2, 2), p.z + r.range(-2, 2), r.range(0, 3));
 
   // --- nature ----------------------------------------------------------------------------------------------
   const perm = Array.from({ length: 4096 }, () => r.next());
   const vn = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, h = (i: number, j: number) => perm[((i * 73 + j * 179) % 4096 + 4096) % 4096], s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (h(a, b) * (1 - s) + h(a + 1, b) * s) * (1 - t) + (h(a, b + 1) * (1 - s) + h(a + 1, b + 1) * s) * t; };
-  const woods = (x: number, z: number) => vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x), Math.abs(z)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
+  const woods = (x: number, z: number) => vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x - OX), Math.abs(z - OZ)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
   const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
-  for (let z = -254; z < 254; z += 2) for (let x = -254; x < 254; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
-  for (let z = -252; z < 252; z += 3.6) for (let x = -252; x < 252; x += 3.6) {
+  for (let z = OZ - 254; z < OZ + 254; z += 2) for (let x = OX - 254; x < OX + 254; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
+  for (let z = OZ - 252; z < OZ + 252; z += 3.6) for (let x = OX - 252; x < OX + 252; x += 3.6) {
     const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2), w = woods(px, pz);
     if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016)) continue;
     if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.x - px, c.z - pz) < 3)) continue;
     if (r.next() < 0.06) { const s = r.range(0.5, 1.1); W.rocks.push({ x: px, z: pz, s, r: r.range(0, 6) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
     else { W.trees.push({ x: px, z: pz, s: r.range(0.8, 1.35), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
   }
-  for (let i = 0; i < 95; i++) { const x = r.range(-235, 235), z = r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3); }
+  for (let i = 0; i < 95; i++) { const x = OX + r.range(-235, 235), z = OZ + r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3); }
 
-  // --- start: a quiet house or cabin away from the worst of it ---
+  // --- start: a quiet house or cabin away from the worst of it (tile 0 only) ---
+  if (!home0) return W;
   const mil = W.pois.find(p => p.kind === 'military'), far = (h: { x: number; z: number }) => Math.hypot(h.x - tx, h.z - tz);
   const ok = houses.filter(h => far(h) > 100 && (!mil || Math.hypot(h.x - mil.x, h.z - mil.z) > 90)).sort((a, b) => far(a) - far(b));
   const home = ok[r.int(Math.min(4, ok.length))] ?? houses[0];

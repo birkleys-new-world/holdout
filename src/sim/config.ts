@@ -4,6 +4,8 @@ export const CELL = 0.5;        // metres per grid cell
 export const GRID = 1024;       // cells per side: 512 m
 export const BOUND = 248;       // players and zombies stay inside this, metres
 export const HALF = GRID / 2;
+/** Global cell index = (cz + SH) * STRIDE + cx + SH: room for an endless map (about 2000 km a side). */
+export const STRIDE = 1 << 22, SH = 1 << 21;
 export const ROW_H = 0.48;      // wall block height
 export const ROWS = 5;
 

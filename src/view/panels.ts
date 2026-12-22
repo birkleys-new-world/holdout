@@ -4,6 +4,7 @@ import { benchAt, isPlaceable, RECIPES, type PlaceKind } from '../sim/builds.ts'
 import { CONTAINERS, countOf, ITEMS, itemKg, itemName, VESTS, weightOf, type Item, type ItemId } from '../sim/items.ts';
 import { capacityOf, type Cmd, type Player } from '../sim/player.ts';
 import { SEEN, type Sim } from '../sim/sim.ts';
+import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { lost } from '../sim/rescue.ts';
 import { TEAM } from './team.ts';
 
@@ -38,7 +39,7 @@ export class Panels {
   /** What the player is about to put up. */
   placing: PlaceKind | null = null;
   queue: Cmd[] = []; pack = false; map = false; dev = false; /** Where the mouse is on the open map, for pings. */ over: { x: number; z: number } | null = null; marks: { p: number; x: number; z: number; kind: string; t: number }[] = []; marker: { x: number; z: number } | null = null;
-  private cache = ''; private base: HTMLCanvasElement | null = null; private fog = document.createElement('canvas'); private sim: Sim; private shown = false; private mapT = 0;
+  private cache = ''; private base: HTMLCanvasElement | null = null; private baseAt = NaN; private fog = document.createElement('canvas'); private sim: Sim; private shown = false; private mapT = 0;
   constructor(sim: Sim) {
     this.sim = sim; this.fog.width = this.fog.height = SEEN;
     const pack = $('pack');
@@ -98,11 +99,12 @@ export class Panels {
     const far = RECIPES.filter(r => r.bench), any = RECIPES.filter(r => !r.bench);
     return `<section class="build"><h2>Build</h2><div class="list">${(bench ? [...far, ...any] : any).map(one).join('')}</div><p class="hint">${bench ? 'Uses what you carry and what is stored in the bench' : 'Stand at a workbench to make plates, sandbags, wire and traps'}. Hold E on furniture to break it up for materials.</p></section>`;
   }
-  private paintBase() {
-    const c = document.createElement('canvas'); c.width = c.height = GRID; const g = c.getContext('2d')!, im = g.createImageData(GRID, GRID), G = this.sim.map.ground;
+  /** The map of one tile: the one you are standing in. */
+  private paintBase(ti: number, tj: number) {
+    const c = document.createElement('canvas'); c.width = c.height = GRID; const g = c.getContext('2d')!, im = g.createImageData(GRID, GRID), G = this.sim.pages.pages.get(tileKey(ti, tj))!;
     const C = [[86, 92, 66], [176, 168, 146], [132, 114, 84], [138, 136, 126], 0, 0, 0, [58, 68, 46], [120, 104, 66]] as (number[] | 0)[];
     for (let i = 0; i < G.length; i++) { const q = C[G[i]] || [60, 56, 48], n = (((i * 2654435761) >>> 16) & 7) - 3; im.data[i * 4] = q[0] + n; im.data[i * 4 + 1] = q[1] + n; im.data[i * 4 + 2] = q[2] + n; im.data[i * 4 + 3] = 255; }
-    g.putImageData(im, 0, 0); g.setTransform(2, 0, 0, 2, GRID / 2, GRID / 2);
+    g.putImageData(im, 0, 0); g.setTransform(2, 0, 0, 2, GRID / 2 - ti * TILE * 2, GRID / 2 - tj * TILE * 2);
     g.fillStyle = 'rgba(36,44,28,.5)'; for (const t of this.sim.map.trees) { g.beginPath(); g.arc(t.x, t.z, 1.5 * t.s, 0, 6.29); g.fill(); }
     for (const b of this.sim.map.buildings) { g.fillStyle = { police: '#39536b', clinic: '#9c4238', store: '#8a6a34', barracks: '#4d5434' }[b.kind as string] ?? '#40392f'; g.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); g.strokeStyle = 'rgba(20,18,14,.8)'; g.lineWidth = 0.5; g.strokeRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); }
     return c;
@@ -110,11 +112,13 @@ export class Panels {
   private drawMap(p: Player) {
     const cv = $('mapcv') as HTMLCanvasElement, S = Math.round(cv.clientWidth * Math.min(devicePixelRatio, 2)), g = cv.getContext('2d')!, { sim } = this;
     if (cv.width !== S) cv.width = cv.height = S;
-    this.base ??= this.paintBase();
-    const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); for (let i = 0; i < sim.seen.length; i++) im.data[i * 4 + 3] = sim.seen[i] ? 255 : 0; f.putImageData(im, 0, 0);
-    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = true; g.filter = `blur(${S / 160}px)`; g.drawImage(this.fog, 0, 0, S, S); g.filter = 'none';
+    const ti = tileOf(p.x), tj = tileOf(p.z); if (!sim.pages.has(ti, tj)) return;
+    if (this.baseAt !== tileKey(ti, tj) || !this.base) { this.base = this.paintBase(ti, tj); this.baseAt = tileKey(ti, tj); }
+    const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); for (let i = 0; i < sim.seen.length; i++) im.data[i * 4 + 3] = sim.seen[i] || ti || tj ? 255 : 0; f.putImageData(im, 0, 0); // fog of war covers the starting map only
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = true; g.filter = `blur(${S / 160}px)`; g.drawImage(this.fog, 0, 0, S, S); g.filter = 'none';
     g.globalCompositeOperation = 'source-in'; g.drawImage(this.base, 0, 0, S, S); g.globalCompositeOperation = 'source-over';
-    const k = S / 512, X = (v: number) => (v + 256) * k; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    const k = S / 512, X = (v: number) => (v + 256) * k;
+    g.setTransform(1, 0, 0, 1, -ti * TILE * k, -tj * TILE * k); // X() maps tile 0; shift the canvas to the tile shown g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const label = (t: string, x: number, z: number, size: number, col: string) => { g.font = `600 ${size * S / 800}px Bahnschrift, "Roboto Condensed", sans-serif`; g.lineWidth = 4 * S / 800; g.strokeStyle = 'rgba(16,17,13,.85)'; g.strokeText(t, X(x), X(z)); g.fillStyle = col; g.fillText(t, X(x), X(z)); };
     for (const q of sim.map.pois) {
       if (q.known) label(q.name, q.x, q.z - (q.kind === 'town' ? 62 : q.r * 0.55 + 5), q.kind === 'town' ? 24 : 14, q.special ? '#f0b35a' : '#e6e1d1');

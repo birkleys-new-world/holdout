@@ -3,7 +3,8 @@
 // client: a copy that obeys the server, predicts its own player and makes its own scenery (see net/replica.ts).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { BOUND, CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { Paged, REACH, TILE, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
@@ -33,7 +34,7 @@ export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner:
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
-export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean }
+export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
 export type Tag =
@@ -102,6 +103,13 @@ export class Sim {
   noiseField = new Field();
   noiseAt: { x: number; z: number; t: number } | null = null;
   seen = new Uint8Array(SEEN * SEEN);
+  /** Map tiles in the order they were built. c..c1 are the containers each one made. Tile 0 is the starting map. */
+  tiles: { i: number; j: number; c: number; c1: number }[] = [];
+  /** Ground types of every tile, by cell. Land not generated yet reads as road (bare, no grass). */
+  pages = new Paged(1);
+  /** Build new tiles as players near them. Off on clients (the server says which) and on the co-op server (the room times it). */
+  autoTiles = false;
+  private endless = false;
 
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
@@ -128,7 +136,7 @@ export class Sim {
 
   /** RAPIER.init() must have resolved before constructing. */
   constructor(seed = 1, build = generate, role: Role = 'solo') {
-    this.auth = role !== 'client'; this.headless = role === 'server';
+    this.auth = role !== 'client'; this.headless = role === 'server'; this.autoTiles = role === 'solo';
     this.rng = new Rng(seed);
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = TICK;
@@ -142,12 +150,44 @@ export class Sim {
     const g = this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setCollisionGroups(GROUPS.world).setFriction(0.9));
     this.tag(g, { kind: 'static', mat: 'fabric' });
     this.map = build(this, seed);
+    this.pages.set(0, 0, this.map.ground); this.tiles.push({ i: 0, j: 0, c: 0, c1: this.containers.length }); this.endless = build === generate;
     this.nav.rebuild();
     this.stream.index();
     placeRadios(this);
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
+  /** Generate map tile (i, j) from the seed and fold it into the world. Same order on every machine = same ids. */
+  addTile(i: number, j: number) {
+    const st = this.st, from = { b: st.blocks.length, w: st.windows.length, d: st.doors.length }, t = { i, j, c: this.containers.length, c1: 0 };
+    const m = generate(this, this.map.seed, i, j), W = this.map;
+    t.c1 = this.containers.length;
+    // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
+    this.tag(this.world.createCollider(RAPIER.ColliderDesc.cuboid(TILE / 2 + 0.5, 0.5, TILE / 2 + 0.5).setTranslation(i * TILE, -0.5, j * TILE).setCollisionGroups(GROUPS.world).setFriction(0.9)), { kind: 'static', mat: 'fabric' });
+    this.pages.set(i, j, m.ground);
+    for (const p of m.pois) { p.id = W.pois.length; W.pois.push(p); }
+    for (const k of ['roads', 'lamps', 'buildings', 'trees', 'rocks', 'tents'] as const) for (const o of m[k]) (W[k] as unknown[]).push(o);
+    this.nav.addTile(i, j);
+    this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
+    for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
+    this.tiles.push(t);
+    return t;
+  }
+  /** The nearest missing tile within reach of a player, if any. */
+  wantTile(): [number, number] | null {
+    let best: [number, number] | null = null, bd = REACH;
+    for (const p of this.focus()) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const i = tileOf(p.x) + a, j = tileOf(p.z) + b; if (this.pages.has(i, j)) continue;
+      const d = Math.max(Math.abs(p.x - i * TILE), Math.abs(p.z - j * TILE)) - TILE / 2;
+      if (d < bd) { bd = d; best = [i, j]; }
+    }
+    return best;
+  }
+  /** Build at most one tile that players are walking towards. */
+  grow() { if (!this.endless) return null; const t = this.wantTile(); return t ? this.addTile(t[0], t[1]) : null; }
+  /** A container placed by map generation (as opposed to dropped, built or air-dropped in play). */
+  worldBox(id: number) { return this.tiles.some(t => id >= t.c && id < t.c1); }
+  groundAt(c: number) { return this.pages.at(c); }
   emit(e: SimEvent) {
     if (this.replaying) return;
     if (this.headless) {
@@ -177,7 +217,7 @@ export class Sim {
   /** Load the surroundings at once, after a spawn or a teleport. */
   private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
   teleport(p: Player, x: number, z: number) {
-    const s = this.openNear(clamp(x, -BOUND + 2, BOUND - 2), clamp(z, -BOUND + 2, BOUND - 2));
+    const s = this.openNear(x, z);
     p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1;
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
     this.settle(p);
@@ -185,7 +225,7 @@ export class Sim {
   openNear(x: number, z: number) {
     for (let r = 0; r < 12; r += 0.5) for (let a = 0; a < 6.28; a += r ? 0.5 / r : 7) {
       const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, c = cellAt(u, v);
-      if (c >= 0 && this.nav.cost[c] === 1) return { x: u, z: v };
+      if (c >= 0 && this.nav.cost.at(c) === 1) return { x: u, z: v };
     }
     return { x, z };
   }
@@ -200,13 +240,13 @@ export class Sim {
     for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = Math.hypot(p.x - x, p.z - z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
     return { p: best as Player | null, d };
   }
-  indoors(x: number, z: number) { const c = cellAt(x, z), g = c < 0 ? 0 : this.map.ground[c]; return g >= 4 && g <= 6; }
+  indoors(x: number, z: number) { const g = this.groundAt(cellAt(x, z)); return g >= 4 && g <= 6; }
   /** Open ground in a ring around a point, reachable on foot, outdoors. */
   findSpot(cx: number, cz: number, min: number, max: number, dir?: number, f?: Field) {
     for (let i = 0; i < 40; i++) {
       const a = dir === undefined ? this.rng.range(0, 6.283) : dir + this.rng.range(-0.35, 0.35) * (1 + i * 0.12), R = this.rng.range(min, max);
       const x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R;
-      if (Math.abs(x) > BOUND || Math.abs(z) > BOUND || !this.nav.isOpen(x, z) || this.indoors(x, z) || this.nearestPlayer(x, z).d < min * 0.9) continue;
+      if (!this.nav.isOpen(x, z) || this.indoors(x, z) || this.nearestPlayer(x, z).d < min * 0.9) continue;
       if (f) { const l = f.local(cellAt(x, z)); if (l >= 0 && f.dist[l] >= UNREACHABLE) continue; }
       return { x, z };
     }
@@ -258,9 +298,10 @@ export class Sim {
     this.cars.push({ id, x, z, yaw, color, alarm: alarm ? 0 : -1, hits: 0 });
     this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
   }
-  addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[]) {
-    const h = CONTAINERS[kind].h, c: Container = { id: this.containers.length, kind, x, z, yaw, items, searched: false };
-    this.containers.push(c); this.touched.add(c.id);
+  /** at: put it in that slot (a client filling in a stand-in), instead of at the end. */
+  addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[], at = this.containers.length) {
+    const h = CONTAINERS[kind].h, c: Container = { id: Math.min(at, this.containers.length), kind, x, z, yaw, items, searched: false };
+    this.containers[c.id] = c; this.touched.add(c.id);
     if (kind !== 'bag') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
@@ -519,6 +560,7 @@ export class Sim {
   step(inputs: Map<number, PlayerInput | PlayerInput[]>) {
     const dt = TICK;
     this.tick++; this.time += dt;
+    if (this.autoTiles && this.tick % 30 === 0) this.grow();
     for (const p of this.players.values()) {
       const i = inputs.get(p.id);
       if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);

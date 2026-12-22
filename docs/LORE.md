@@ -23,7 +23,9 @@ Russian first, English in square brackets: `Чернореченск [Black Rive
 - Towns: invented but plausible (`-ск`, `Холодный Ключ`).
 - Family places use the genitive surname, as Russians do: `Магазин Петрова [Petrov's store]`, `Хутор Волкова [Volkov farm]`, `Изба Орлова [Orlov's cabin]`, villages `Петровка [Petrovka village]`.
 - Institutions are plain: `Отдел полиции [Police station]`, `Поликлиника [Clinic]`, `Воинская часть [Army base]`.
-Lists live at the top of `src/sim/worldgen.ts`. The surname list must stay 16 long: its shuffle is part of every seed's layout.
+Lists live at the top of `src/sim/worldgen.ts`. `SURNAMES` must stay 16 long: its shuffle is part of every seed's layout. Add new families to `MORE_SURNAMES` (they come from a separate random stream, so they never move anything). Use -ов/-ев/-ин surnames: place names add -а and -ка.
+
+The map is endless: each 512 m tile is a new stretch of the peninsula with its own town, base, farms and camps, built from the seed when players get near it. The starting tile is the original map.
 
 ## Story beats (planned, optional)
 Nothing is a quest box. Each beat is something you find in the world and act on with normal controls; the game reacts. One short captioned cutscene marks each, in the intro's style. Ignoring all of it is a full game.
