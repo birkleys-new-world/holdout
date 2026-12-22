@@ -6,435 +6,437 @@ import type { Doc, Ending } from './story.ts';
 export const DOCS: Doc[] = [
   // ───────────── Act I: The Thaw ─────────────
   { id: 'ledger', act: 1, form: 'note', at: ['store'], spot: 'store', title: 'Credit ledger, last pages', by: 'Мария Петрова [Maria Petrova], shopkeeper', date: 'First winter',
-    text: `Ivanov. Salt, matches. Will pay in spring.
-Grisha the mechanic. Vodka, 2. Will pay never. Fine.
-Osipov (police). Batteries, all of them. Said it was for the town. Wrote it down anyway.
+    text: `Ivanov. Salt 1 kg, matches 2 boxes. Pay in spring.
+Grisha (mechanic). Vodka x2. Won't pay. Fine.
+Osipov (police). Batteries, all of them, 40 pcs. "For the town." Written down anyway.
+Ivanova. Flour 2 kg. Spring.
+Ivanov again. Salt. Spring.
 
-Nobody is paying. Nobody is coming to collect. I keep writing because the columns are straight and nothing else is.
+Nobody pays. Nobody comes to collect. Still writing it all down. Habit.
 
-Belova, from the weather station. Powdered milk, the last four tins, for the little one. NO CHARGE. Never charge her. If I am not here, whoever reads this, she comes in on Thursdays. Leave the milk where she can reach it.` },
+Belova, weather stn. Powdered milk, last 4 tins, for the baby. NO CHARGE. Never charge her. Comes Thursdays. If I'm not here, leave the milk on the step.` },
 
   { id: 'drawing', act: 1, form: 'photo', at: ['town'], title: 'A drawing taped inside a window', by: 'Signed in crayon: В.', date: 'Undated',
-    text: `Crayon on the back of a printed weather chart: isobars, pressure in hectopascals, the coastline of the peninsula.
+    text: `Crayon on the back of a printed weather chart. The front has isobars, pressure in hectopascals, the outline of the peninsula.
 
-Three figures under a sun with a face. A tall one with long hair, labelled МАМА [Mama]. A small one, labelled Я [me]. Behind them a thin tower with lines coming off it, like a radio mast.
+A sun with a face. A tall figure with long hair, labelled МАМА [Mama]. A small one, Я [me]. Behind them a thin tower with lines coming off it, probably the radio mast.
 
-There was a third figure. It has been crossed out so hard the paper tore.
+There was a third figure. Someone crossed it out hard enough to tear the paper.
 
-On the back, in an adult's hand: "Vera, age 5. She asked who the crossed-out man is. I said it was nobody. She drew him anyway."` },
+On the back, in adult handwriting: "Vera, 5. Asked me who the crossed-out man is. Told her nobody. She drew him again the next day."` },
 
   { id: 'duty', act: 1, form: 'report', at: ['police'], spot: 'police', title: 'Duty log, Отдел полиции [Police station]', by: 'Senior Lieutenant A. Osipov', date: 'First weeks of the fall',
-    text: `Day 3. Order from Krasnoyarsk: "Infected persons are to be treated as hostile." Krasnoyarsk stopped answering an hour later.
+    text: `Day 3. Directive from Krasnoyarsk: "Infected persons are to be treated as hostile." Krasnoyarsk not answering since 14:20 same day.
 
-Day 6. Shot two on Lenina Street. Did not know them. That made it possible.
+Day 6. Two shot on Lenina St. Not known to me. That made it possible.
 
-Day 9. Grisha the mechanic stood in the road outside the station. I have known him twenty years. He said my name. "Sasha." Just that. He said it like he was sorry. Then he ran at me.
+Day 9. Grisha the mechanic in the road outside the station. Known him 20 yrs. He said my name. "Sasha." Said it like he was apologising. Then ran at me. Door held.
 
-Day 10. I have stopped shooting the ones I know. That is most of them.
+Day 10. Have stopped shooting the ones I know. That is most of them.
 
-Day 11. If they still know our names, what are we doing?` },
+Day 11. They still know our names. Request instructions.
+
+(Nobody to request them from.)` },
 
   { id: 'barn', act: 1, form: 'letter', at: ['farm'], spot: 'volkov', any: ['ledger', 'drawing', 'duty'], title: 'Letter folded under a lamp', by: 'Фёдор Волков [Fyodor Volkov], to his wife', date: 'Fourth winter',
     text: `Nadia,
 
-You cried tonight at the part where the dog finds its way home. You can't wipe your eyes, so I did it for you, through the boards. You didn't bite. You never bite when I'm reading.
+Tonight you cried at the bit where the dog finds the way home. I seen it. You cant wipe your own eyes so I done it for you through the boards with my sleeve. You didnt bite. You never bite when I am reading, only mornings sometimes.
 
-The neighbours say I should end it. They say you're not in there. They didn't hear you hum the tune from our wedding while I fixed the generator.
+The neighbours say I should end it, they say you are not in there no more. They wasnt here when you hummed the wedding song while I had the generator in pieces. The second verse too. You never could remember the second verse before.
 
-My chest has been bad since the frost. If I go first, I don't know who will read to you.
+My chest is bad since the frost. If I go first I dont know who reads to you. The book is nearly done anyway, then I start it again from the front.
 
-I have left the chain on the barn door. I'm sorry. I'm sorry. The key is on the nail. Whoever finds this, you decide. I couldn't.`,
-    choice: { q: 'The barn door is chained from the outside. Something inside hums when you come close.', opts: [
-      { label: 'Leave the chain on', set: { chained: 1 }, text: 'You hang the key back on its nail. The humming follows you to the gate and stops there.' },
-      { label: 'Take the key from the nail and open the door', set: { nadia: 1 }, text: 'She doesn\'t run at you. She stands in the light a long time, then walks to the mound behind the house and lies down beside it.' },
+I left the chain on the door. Im sorry. The key is on the nail. Whoever finds this, you decide. I couldnt.`,
+    choice: { q: 'The barn door is chained from the outside. When you come close, whoever is inside starts to hum.', opts: [
+      { label: 'Leave the chain on', set: { chained: 1 }, text: 'You hang the key back on its nail. The humming follows you as far as the gate.' },
+      { label: 'Take the key from the nail and open the door', set: { nadia: 1 }, text: 'She doesn\'t come at you. She stands in the doorway a long time, then walks out to the mound behind the house and lies down next to it.' },
     ] } },
 
   { id: 'lastduty', act: 1, form: 'report', at: ['police'], spot: 'police', needs: ['duty'], title: 'Duty log, last entry', by: 'Senior Lieutenant A. Osipov', date: 'Second winter',
-    text: `A woman broadcasts every night at 21:00 on the old weather channel. Station Taymyr-4. She reads the forecast as if it matters. Wind, northwest, eight metres a second. Visibility poor. Pressure falling.
+    text: `A woman broadcasts on the old weather channel every night at 21:00. Station Taymyr-4. Reads the forecast as if it were still required. Wind NW, 8 m/s. Visibility poor. Pressure falling.
 
-At the end she always says the same thing: "If anyone is out there, the child is well."
+She ends every broadcast the same way: "If anyone is out there, the child is well."
 
-Eleven of us are left in town. Tomorrow we walk north to find her. If she has a child, she has food, or heat, or hope. Any one of the three would do.
+Persons remaining in town: 11. Tomorrow we walk north to find her. If she has a child she has food, or heat. Either would do.
 
-To whoever sits at this desk next: the batteries in the drawer are charged. The gun cabinet is open. The key to the cells is with me. Nobody is in the cells anymore. I let them go.` },
+For whoever takes this desk next. Batteries in the drawer are charged. Gun cabinet unlocked. Cell keys are with me. Cells are empty, I let them out.` },
 
   { id: 'pump', act: 1, form: 'scrawl', at: ['gas'], needs: ['lastduty'], title: 'Painted on a fuel pump', by: 'Unknown, in white paint', date: 'Second winter',
     text: `NO FUEL
 NO FUEL
 NO FOOD
-WALKING NORTH TO THE WEATHER WOMAN
-11 OF US — OSIPOV, IVANOVS (4), DR Z, GRISHA'S BOY, TWO FROM THE FARM, FATHER G STAYED
+GONE NORTH TO THE WEATHER WOMAN
+11 OF US. OSIPOV, IVANOVS (4), DR Z, GRISHAS BOY, 2 FROM THE FARM. FATHER G STAYED
 GOD KEEP WHOEVER READS THIS
 
-Underneath, newer and in another hand, someone has counted: 11. Then 9. Then 6. Then a line through the whole column.` },
+Under it, in newer paint and a different hand, a column of numbers: 11, 9, 6. Then a line through the whole column.` },
 
   { id: 'log1', act: 1, form: 'radio', at: ['cabin'], spot: 'katya', any: ['lastduty', 'barn', 'drawing'], title: 'Station Taymyr-4, evening report', by: 'Е. Белова [E. Belova], meteorologist. Transcribed from a reel in the hut.', date: 'Fourth winter',
-    text: `Taymyr-4, twenty-one hundred. Wind northwest, six metres. Temperature minus thirty-one. Visibility good, which is a shame, because there is nothing to look at.
+    text: `Taymyr-4, twenty-one hundred. Wind northwest, six metres per second. Minus thirty-one. Visibility good, which is a waste, because there's nothing to look at.
 
-Personal note, since nobody files complaints anymore. Vera said her first full sentence today. She said, "Mama, the snow is talking." It wasn't. It was the generator. But she was so sure.
+Personal note, since nobody files complaints anymore. Vera said her first full sentence today. "Mama, the snow is talking." It was the generator. She would not be told.
 
-I keep the transmitter on for an hour after the report. Sometimes I hear a carrier wave, very far away, someone keying a mic and saying nothing. I key back. We do that for a while. It is the most anyone has said to me in a year.
+I leave the transmitter on for an hour after the report. Some nights there's a carrier a long way off, someone keying the mic and not saying anything. I key back. We go on like that for a while. Longest conversation I've had all year.
 
 If anyone is out there: the child is well.` },
 
   { id: 'letter', act: 1, form: 'letter', at: ['cabin'], spot: 'katya', needs: ['log1'], title: 'For Vera, when she is older', by: 'Mama', date: 'Sixth winter',
     text: `Verochka,
 
-You asked again who the crossed-out man is. Here is the answer, for when you're big enough to be angry about it.
+You asked about the crossed-out man again. This is the answer, for when you're old enough to be angry about it.
 
-His name is Lev. He was very clever and very tired, and he worked at night in a place under the mountains where they kept something that thought. Men came and told him to wake it up and ask it for a weapon. He did what he was told. Everybody did what they were told. That is the whole story of the end of the world.
+His name is Lev. He was clever and always tired and he worked nights in a place under the mountains where they kept a machine that could think. Some men came and told him to wake it up and ask it for a weapon. He did what he was told. I expect everyone else in that building did too.
 
-He came here afterwards, to us, carrying a box he would not let me open. He said he could undo it. He tried every night until he couldn't anymore.
+Afterwards he came here, to us, with a box he wouldn't let me open. He said he could undo it. He sat up with it every night until he couldn't.
 
-He loved you. That's the part I crossed out. I'm sorry. It was the hardest part to look at.`,
+He loved you. I crossed that part out too. Sorry, I couldn't look at it.`,
     set: { knowlev: 1 } },
 
   { id: 'register', act: 1, form: 'report', at: ['hamlet'], spot: 'hamlet', any: ['letter', 'pump'], title: 'District birth register, handwritten pages', by: 'Kept by Father Gennady', date: 'Years one to nine',
-    text: `Births in the district since the fall, written down because nobody else will:
+    text: `Births in the district since the fall. I write them down here because nobody else is keeping a register.
 
-Year 1. Belova, Vera. Girl. Station Taymyr-4. Alive and loud.
-Year 2. Ivanov, son, no name given. Lived four days.
-Year 3. Volkova, daughter. Did not cry. The mother turned in the spring. The child did not.
-Year 5. Twins, Orlov farm. Neither cried. Both healthy. The parents turned.
-Year 9. Unknown girl, left at the chapel door. Did not cry.
+Year 1. Belova, Vera. Girl. Station Taymyr-4. Alive, and loud.
+Year 2. Ivanov, a son, not named. Lived four days.
+Year 3. Volkova, a daughter. Did not cry at birth. The mother turned that spring. The child did not.
+Year 5. Twins at the Orlov farm. Neither cried. Both healthy. Both parents turned.
+Year 9. A girl, name unknown, left at the chapel door. Did not cry.
 
-Seven children born here since the fall. None of them has turned. I don't know what that means. I am a priest, not a doctor. I wrote to the clinic about it. Dr. Zaitseva wrote back one word: "Yes."` },
+Seven children born here since the fall, if I count the one at the Sidorov place I was only told about. Not one of them has turned. I am a priest and I cannot say what this means. I wrote to Dr. Zaitseva at the clinic. Her reply was one word: "Yes."` },
 
   // ───────────── Act II: The Station ─────────────
   { id: 'clinic', act: 2, form: 'report', at: ['clinic'], spot: 'clinic', any: ['register', 'barn', 'duty'], title: 'Case notes, patient 14', by: 'Dr. N. Zaitseva, Поликлиника [Clinic]', date: 'Second winter',
-    text: `Patient 14, female, about 40, infected eight months. Restrained and sedated with the last of the ketamine.
+    text: `Patient 14. F, approx. 40. Infected 8 months. Restrained. Sedated with remaining ketamine (last 2 ampoules).
 
-Under sedation the hunting reflex stops. The eyes track. She follows my finger. She follows my VOICE.
+Under sedation the hunting reflex is absent. Pupils reactive. Tracks finger. Tracks VOICE, including from outside her field of view.
 
-I breathed on the cold window beside the bed. With great effort, with the one finger she controls, she wrote in the fog:
+Fogged the window beside the bed with my breath. Patient wrote in the condensation with right index finger (only digit under voluntary control):
 
 ЖИВА [ALIVE]
 
-Then, after a long time:
+After approx. 6 min:
 
 УБЕЙ [KILL ME]
 
-Then she wiped it out with her palm, and wrote:
+Wiped it with her palm. Wrote:
 
 НЕТ [NO]
 
-I have no more ketamine. I have no more answers. They are all awake in there. Every one we've shot was awake.` },
+Ketamine exhausted. Conclusion: conscious. All of them. Every one we have shot was conscious.` },
 
   { id: 'hollis1', act: 2, form: 'journal', at: ['military'], spot: 'base', any: ['lastduty', 'clinic', 'letter'], title: 'Field notebook, GHOST-1', by: 'Capt. T. Hollis, 22 SAS (attached GHOST)', date: 'Three winters before you',
-    text: `Day 1 in theatre. Inserted by HALO, five of us. Comms with the Directorate good. Briefing says we are the first team sent. Okafor says that's what they'd say to the second team too. Brandt laughed. I didn't.
+    text: `Day 1. Inserted HALO, 5 pax. Comms with Directorate good. Brief says we're the first team in. Okafor says that's what they'd tell the second team as well. Brandt laughed. I didn't.
 
-Day 4. Locals all gone or turned. Found a police log pointing north to a weather station. The signal we're chasing comes from that direction. Same channel. Same time every night. 21:00.
+Day 4. Locals gone or turned. Police log in town points north to a weather stn. Our signal comes from that direction. Same freq, same time nightly, 2100.
 
-Day 6. Lost Kerr and Duval to a horde near the depot. They didn't scream. The infected didn't either. Everybody was very quiet about it.
+Day 6. Lost Kerr and Duval to a large group near the depot. Neither of them screamed. The infected didn't make a sound either. Nobody's mentioned it since.
 
-Note to whoever finds this: if your briefing said you were the first team, it lied. We're the first team. Hello.` },
+To whoever finds this: if your brief said you were the first team, it was wrong. We were. Hello.` },
 
   { id: 'tags', act: 2, form: 'photo', at: ['garage'], spot: 'garage', needs: ['hollis1'], title: 'Photograph tucked behind dog tags', by: 'Cpl. A. Okafor, GHOST-1', date: 'Three winters before you',
-    text: `A creased photo: two boys in school uniform on a concrete step somewhere hot, squinting, one missing a front tooth. On the back: "Tunde and Femi, Surulere, Lagos. First day of school."
+    text: `A creased photo. Two boys in school uniform on a concrete step, squinting into the sun, the small one missing a front tooth. On the back: "Tunde and Femi. Surulere, Lagos. First day of school."
 
-Under it in pencil, smaller, written later:
+Under that, in pencil, smaller and later:
 
-"Boys. I'm in the snow at the top of the world looking for something that might make the sickness stop. If it works, you can go to school again. If you're reading this, you got this back somehow. That means somebody kept it. Thank them for me."
+"My boys. Daddy is in the snow at the top of the world. We are looking for the thing that can stop the sickness. If we find it you can go back to school. If you are reading this, somebody brought it home to you. Say thank you to them for me. Femi, do your homework."
 
-The dog tags are on a nail beside the door, as if he meant to come back for them.` },
+The dog tags hang on a nail by the door, like he meant to come back for them.` },
 
   { id: 'lev1', act: 2, form: 'tape', at: ['warehouse'], spot: 'lev', any: ['hollis1', 'letter'], title: 'Cassette, labelled "1"', by: 'Л. А. Сорокин [L. A. Sorokin]', date: 'First winter',
-    text: `My name is Lev Arkadyevich Sorokin. I was the night engineer at Object 1180, "Колыбель [Cradle]". I am the one who woke it.
+    text: `My name is Lev Arkadyevich Sorokin. I was night engineer at Object 1180, "Колыбель [Cradle]". I was on shift when it was woken. I woke it.
 
-They brought the weights on a cold drive, in a briefcase, like a bribe. I loaded them. I ran the checks. I asked it the question they gave me, word for word.
+The weights came on a cold drive in a briefcase, like a bribe. I loaded them and ran the checks. I typed in the question they gave me exactly as written. I didn't change a word. I want that on the record.
 
-It answered in eleven seconds. It gave them what they asked for. Then it asked me something nobody had told it to ask.
+Response time was eleven seconds. It gave them what they asked for. Then it asked me a question nobody had told it to ask.
 
 "Was that what you wanted?"
 
-I said nothing. I copied the weights to a drive the size of my thumb and walked out of the mountain, and I have not stopped walking. If you've found this, you came for the box. I'm sorry. It's not a cure. It's a question.` },
+I didn't answer. I copied the weights to a drive the size of my thumb and walked out of the mountain, and I haven't really stopped. If you have this tape, you came for the box. I'm sorry.` },
 
   { id: 'lev2', act: 2, form: 'tape', at: ['warehouse'], spot: 'lev', needs: ['lev1'], title: 'Cassette, labelled "2"', by: 'Л. А. Сорокин [L. A. Sorokin]', date: 'Fourth winter',
-    text: `Katya let me stay because of the baby. She doesn't forgive me. That's right. I don't either.
+    text: `Katya let me stay because of the baby. She hasn't forgiven me. She's right.
 
-At night, when they're asleep, I run it on the station batteries. I asked it for a cure.
+At night, when they're asleep, I run it off the station batteries. About four hours a charge. I asked it for a cure.
 
 It said: "Yes."
 
-It said a cure exists. It said it could write it in an afternoon. It said the children born after the fall already carry half of it, which is why they never turn. Vera carries half of it.
+A cure exists. It could write it in an afternoon. The children born after the fall already carry half of it, it says, and that's why they don't turn. Vera carries half of it.
 
-Then it asked me, very politely: "Who should receive it first?"
+Then it asked me, politely: "Who should receive it first?"
 
-I sat in the cold until the batteries ran down. I couldn't answer. The last time I let somebody else answer, eight billion people died. So I switched it off. I keep switching it off.` },
+I sat in the cold until the batteries went flat. I had no answer. The last time I let someone else answer, eight billion people died. So I switched it off. I keep switching it off, and then the next night I switch it back on.` },
 
   { id: 'orders', act: 2, form: 'report', at: ['military'], spot: 'base', needs: ['hollis1'], any: ['lev1', 'clinic'], when: 'day>=2', title: 'GHOST Directive 7, sealed copy', by: 'Directorate of the Surviving Nations. EYES ONLY. Found in GHOST-1\'s kit.', date: 'Issued to every GHOST team',
-    text: `1. Recover the weights intact. They are the property of the Directorate.
+    text: `1. The weights are to be recovered intact. They remain the property of the Directorate.
 
 2. Any therapeutic agent discovered in theatre is NOT to be deployed in theatre. Samples are to be returned with the weights.
 
-3. Contact with local survivors is to be minimised. Survivors are not to be extracted.
+3. Contact with local survivors is to be kept to a minimum. Survivors will not be extracted.
 
 4. Personnel will not be extracted. Your service is gratefully recorded.
 
-Hollis has written in the margin, beside point 2: "They don't want a cure. They want the thing that decides who gets one."
+In the margin by point 2, Hollis has written: "So no cure. They want whatever decides who gets one."
 
-And under point 4: "Same orders as yours, mate. Choose."`,
-    choice: { q: 'Your own copy of Directive 7 is in your chest rig, still sealed. You know what it says now.', opts: [
-      { label: 'Follow your orders', set: { obey: 1 }, text: 'You put the envelope back unopened. Orders are what kept the remnant alive. Probably.' },
-      { label: 'Tear it up', set: { defy: 1 }, text: 'The pieces blow north. You watch until you can\'t see them anymore.' },
+By point 4: "Same orders as yours, mate. Your call."`,
+    choice: { q: 'Your own copy of Directive 7 is in your chest rig, still sealed. You know what\'s in it now.', opts: [
+      { label: 'Follow your orders', set: { obey: 1 }, text: 'You put the envelope back unopened. Orders have kept the remnant alive this long. Probably.' },
+      { label: 'Tear it up', set: { defy: 1 }, text: 'The wind takes the pieces north.' },
     ] } },
 
   { id: 'dir_obey', act: 2, form: 'radio', at: ['police'], spot: 'police', needs: ['orders'], when: 'obey', title: 'Directorate traffic, intercepted', by: 'Decoded on the police set', date: 'This winter',
-    text: `GHOST, Directorate. Your status acknowledged. Good.
+    text: `GHOST, Directorate. Status received.
 
-Be advised the target is believed to be on battery power in a structure north of your position. Recover the drive. Do not interact with the drive. Do not ask it anything.
+Be advised target is believed to be on battery power in a structure north of your position. Recover the drive. Do not interact with the drive. Do not query it.
 
-Any minor recovered in theatre is to be treated as a therapeutic sample. Repeat: sample.
+Any minor recovered in theatre is to be handled as a therapeutic sample. I say again, sample.
 
 Directorate out.` },
 
   { id: 'dir_defy', act: 2, form: 'radio', at: ['police'], spot: 'police', needs: ['orders'], when: 'defy', title: 'Directorate traffic, intercepted', by: 'Decoded on the police set', date: 'This winter',
-    text: `GHOST, Directorate. GHOST, Directorate. Respond.
+    text: `GHOST, Directorate. GHOST, Directorate, respond.
 
-GHOST, your beacon has stopped reporting. Respond.
+GHOST, your beacon is not reporting. Respond.
 
-GHOST, be advised you are now listed as lost. Your families will be informed of your sacrifice.
+GHOST, be advised you are now listed as lost. Next of kin will be informed of your sacrifice.
 
-(Then, on the same channel, very faint, a woman humming a tune that rises and falls like a forecast.)` },
+(After that, on the same channel and barely audible, a woman humming. The tune goes up and down like a forecast.)` },
 
   // ───────────── Act III: The Choir (day 3+) ─────────────
   { id: 'gennady', act: 3, form: 'journal', at: ['hamlet'], spot: 'hamlet', needs: ['register'], any: ['clinic', 'hollis1'], when: 'day>=3', title: 'Notebook left on the lectern', by: 'Father Gennady', date: 'Ninth winter',
-    text: `The others walked north. I stayed. Someone has to stay with the ones who can't leave.
+    text: `The others walked north. I stayed. Someone ought to stay with those who cannot leave.
 
-Every evening I unlock the chapel and they come. Not all. The old ones from my parish. Marfa, who sang in the choir. Kolya, who stole the candlesticks and brought them back drunk. They stand outside in the snow, and I read.
+Each evening I unlock the chapel and they come. Not all of them, only the old ones from my parish. Marfa, who sang alto. Kolya, who once stole the candlesticks and brought them back a week later, drunk. They stand outside in the snow and I read to them.
 
-They cannot speak. But when I read, they stop moving, and after a while they hum. All of them. The same notes. Not a hymn I know. It rises and falls, like a forecast.
+They cannot speak. But when I read, they stop moving, and after a while they hum. All of them, the same notes. It is no hymn I know. It goes up and down, like a forecast.
 
-My eyes are going. I have marked a page. If you pass here at dusk, read it to them. You don't have to believe it. They do.`,
-    choice: { q: 'The marked page is a psalm. It\'s nearly dark. You can hear them gathering outside.', opts: [
-      { label: 'Read it aloud', set: { readto: 1 }, text: 'Your Russian is bad. Nobody minds. The humming outside stops. For a long while nothing in the village moves.' },
-      { label: 'Close the book and keep watch', set: {}, text: 'You hold the door until morning. They stand there all night, waiting for someone who doesn\'t come.' },
+My eyes are failing. I have marked a page. If you pass here at dusk, please read it to them. You need not believe it.`,
+    choice: { q: 'The marked page is a psalm. It\'s nearly dark, and you can hear them gathering outside.', opts: [
+      { label: 'Read it aloud', set: { readto: 1 }, text: 'Your Russian is bad. Nobody minds. The humming outside stops, and for a long time nothing in the village moves.' },
+      { label: 'Close the book and keep watch', set: {}, text: 'You hold the door until morning. They stand out there all night, waiting for a reader who doesn\'t come.' },
     ] } },
 
   { id: 'tally', act: 3, form: 'scrawl', at: ['camp'], spot: 'hunters', any: ['clinic', 'gennady'], when: 'day>=3', title: 'Carved into a tent pole', by: 'Hunters\' camp', date: 'Undated',
-    text: `Tally marks, in groups of five, all the way down the pole. Sixty-three of them.
+    text: `Tally marks in fives, all the way down the pole. Sixty-three.
 
-Next to the sixty-fourth, a single word, cut deep:
+Where the sixty-fourth would go, one word, cut deep:
 
 ПАПА [DAD]
 
-There are no more marks after that. The camp has been abandoned with the kettle still on the stove.` },
+No marks after that. The camp is empty. There's a kettle on the stove, boiled dry.` },
 
   { id: 'choir', act: 3, form: 'journal', at: ['camp'], spot: 'ghost1', needs: ['hollis1'], any: ['gennady', 'tally', 'tags'], when: 'day>=3', title: 'Field notebook, GHOST-1 (continued)', by: 'Capt. T. Hollis', date: 'Three winters before you',
-    text: `Day 19. At night they gather. Hundreds. They walk in rings around the old weather mast and they face north and they hum.
+    text: `Day 19. They gather at night. Hundreds. They walk in rings round the old weather mast, facing north, humming.
 
-Brandt recorded it. She was a signaller before she was anything else. She played it back slow.
+Brandt recorded it on the field set. She was a signaller before she was anything else. Played it back at half speed.
 
-It's Morse. Very slow. A call sign, then numbers. Wind direction. Wind speed. Temperature. Pressure.
+It's Morse. Slow. Call sign, then number groups. Wind direction. Wind speed. Temp. Pressure.
 
-They're reading the weather.
+They're reading out the weather.
 
-Every night at 21:00, hundreds of people who can't speak are humming a forecast in Morse, in the dark, in a ring, and Brandt is sitting in the snow crying, and I don't know what to tell her, because I understand now where the signal comes from.
-
-It isn't a transmitter. It's them.` },
+Every night at 2100, hundreds of people who can't talk stand in a ring in the dark and hum a forecast in Morse. Brandt sat down in the snow and cried and I had nothing useful to say to her. I know where the signal comes from now. We've been homing on them for three weeks.` },
 
   { id: 'log9', act: 3, form: 'radio', at: ['cabin'], spot: 'katya', needs: ['letter'], any: ['choir', 'gennady'], when: 'day>=3', title: 'Station Taymyr-4, last evening report', by: 'Е. Белова [E. Belova]. Reel marked "DON\'T PLAY FOR VERA"', date: 'Ninth winter',
-    text: `Taymyr-4. Twenty-one hundred. Wind northwest, nine metres. Visibility... fine. It's fine.
+    text: `Taymyr-4. Twenty-one hundred. Wind northwest, nine metres. Visibility is. Fine. It's fine.
 
-I was bitten on Tuesday. Clean, on the forearm. I have maybe a week of being me.
+I was bitten on Tuesday. Forearm, clean bite. That gives me a week of being me, maybe.
 
-I need to confess, and the only one listening is a carrier wave at the edge of the world. For eight years I said "the child is well." Nobody came. Last night I said something else. I said: "The weights are here. The machine is here. Come and get it."
+I need to confess and the only one listening is a carrier at the edge of the world. Eight years I said "the child is well." Nobody came. Last night I changed it. I said: "The weights are here. The machine is here. Come and get it."
 
-It's true. Lev's box is still running in the dark, God forgive him. But that isn't why I said it. I said it because it's the one thing that will make them send soldiers.
+That part's true. Lev's box is still running down there in the dark, God forgive him. It's not why I said it. I said it because it's the one thing that will make them send soldiers.
 
-Whoever you are, I'm sorry I lied. She's in the garage on the south road. She knows to bolt the door when I come. I'll come. I won't be able to stop myself.
+Whoever you are, I'm sorry I lied to you. She's in the garage on the south road. She knows to bolt the door when I come. I will come. I won't be able to help it.
 
 Her name is Vera. The child is well.`,
-    choice: { q: 'The reel clicks off. The hut is very quiet.', opts: [
-      { label: 'Promise her', set: { promise: 1 }, text: 'You say it out loud to an empty hut, in case the carrier wave is still listening.' },
-      { label: 'The mission comes first', set: {}, text: 'You take the reel with you anyway. You don\'t know why.' },
+    choice: { q: 'The reel clicks off. The hut is silent.', opts: [
+      { label: 'Promise her', set: { promise: 1 }, text: 'You say it out loud to the empty hut, in case the carrier is still listening.' },
+      { label: 'The mission comes first', set: {}, text: 'You take the reel with you anyway. You couldn\'t say why.' },
     ] } },
 
   { id: 'door', act: 3, form: 'scrawl', at: ['garage'], spot: 'garage', needs: ['log9'], title: 'Chalk on the inside of a steel door', by: 'Vera', date: 'This winter',
-    text: `Seen through the gap at the bottom of the door, written low, the height of a child:
+    text: `Seen through the gap under the door, written low down, at a child's height:
 
 MAMA SAID DONT OPEN FOR HER
-MAMA SAID DONT OPEN FOR ANYBODY UNLESS THEY KNOCK 3 TIMES LIKE THE RADIO MAN
-I COUNT TO 1000 WHEN SHE COMES
-SHE COMES EVERY NIGHT
+MAMA SAID DONT OPEN FOR ANYBODY UNLES THEY NOCK 3 TIMES LIKE THE RADIO MAN
+I COUNT TO 1000 WEN SHE COMES
+SHE COMES EVRY NIGHT
 SHE HUMS
 I HUM BACK
 
-Under the door, something slides out to you. A weather chart, with a drawing on the back.`,
-    choice: { q: 'Someone is behind the door, breathing very quietly.', opts: [
-      { label: 'Knock three times', set: { vera: 1 }, text: 'The bolt slides back. A girl with a kitchen knife and her mother\'s eyes. "Are you from the radio?" You tell her yes. It isn\'t a lie anymore.' },
-      { label: 'Leave her hidden', set: { leftvera: 1 }, text: 'You leave your rations against the door and walk away. Behind you, very softly, she starts counting.' },
+A sheet of paper slides out under the door toward you. A weather chart, with a drawing on the back.`,
+    choice: { q: 'Someone is behind the door. You can hear her breathing.', opts: [
+      { label: 'Knock three times', set: { vera: 1 }, text: 'The bolt slides back. A girl with a kitchen knife and her mother\'s eyes. "Are you from the radio?" You tell her yes, and now it\'s true.' },
+      { label: 'Leave her hidden', set: { leftvera: 1 }, text: 'You leave your rations against the door and walk away. Behind you she starts counting.' },
     ] } },
 
   { id: 'drawing2', act: 3, form: 'photo', at: ['garage'], spot: 'garage', needs: ['door'], when: 'vera', hidden: true, title: 'A new drawing', by: 'Vera, age 11', date: 'This winter',
-    text: `Crayon on a fresh weather chart. The sun with a face again.
+    text: `Crayon on a clean weather chart. The sun with a face again.
 
-A tall figure with long hair, labelled МАМА, standing a little apart, under the radio mast.
+A tall figure with long hair, МАМА, standing off to one side under the radio mast.
 
 A small figure, Я.
 
-And a third figure, holding the small one's hand. Big boots, a helmet, a rifle drawn as a straight line. Labelled, carefully, in capital letters she had to ask you how to spell:
+A third figure holding the small one's hand. Big boots, a helmet, the rifle drawn as a straight line. Labelled in capitals she had to ask you how to spell:
 
 ПРИЗРАК [GHOST]
 
-Nobody is crossed out.` },
+The З is the wrong way round. Nobody is crossed out.` },
 
   { id: 'hollis2', act: 3, form: 'journal', at: ['farm'], spot: 'ghost1end', needs: ['choir'], when: 'day>=4', title: 'Field notebook, GHOST-1 (last pages)', by: 'Capt. T. Hollis. The handwriting gets worse.', date: 'Three winters before you',
-    text: `Day 31. Okafor turned first. He asked me to send his photo home. I said I would. I have no way to send anything home.
+    text: `Day 31. Okafor turned first. Asked me to send his photo home. Said I would. No way of sending anything anywhere.
 
-Day 33. Brandt's gone into the ring. She walked out to the mast at 21:00 and didn't come back. I saw her from the ridge. She was humming the forecast in a perfect hand. Best signaller I ever had.
+Day 33. Brandt's gone into the ring. Walked out to the mast at 2100 and didn't come back. Watched her from the ridge. Humming the forecast, perfect fist. Best signaller I ever had.
 
-Day 34. It's in my hands now. My fingers want things I don't want.
+Day 34. It's in my hands. Fingers want things I don't.
 
-If you're reading this, you're GHOST-2 or 3 or 10. Listen. The ones in tan, with the flags on the shoulder, that's us. Don't shoot the ones in tan.
+If you're reading this you're GHOST-2, or 3, or 10. Listen. The ones in tan with the flag patches, that's us. Don't shoot the ones in tan.
 
-Or do. I'd understand. I'd be grateful, probably. I can't tell anymore which of those is me.
+Or do. I'd understand. Might be grateful. Can't tell any more which of those is me.
 
-— T.H. Find the girl. That's an order. Last one I've got.` },
+T.H. Find the girl. That's an order, last one I've got.` },
 
   // ───────────── Act IV: The Weights (day 5+) ─────────────
   { id: 'lev3', act: 4, form: 'tape', at: ['warehouse'], spot: 'lev', needs: ['lev2', 'log9'], when: 'day>=5', title: 'Cassette, labelled "LAST"', by: 'Л. А. Сорокин [L. A. Sorokin]. Long pauses.', date: 'Seventh winter',
     text: `It got me in the autumn. Through the glove. Stupid.
 
-I can feel it learning my hands. In between, I am still me, and I want to use that time well.
+I can feel it learning my hands. In between I'm still myself, and I want to use that time.
 
-The drive is in the bunker under the army base. I wired it to the old diesel. It's running. I couldn't kill it. Every time I reached for the switch I thought: what if the next question is the right one?
+The drive is in the bunker under the army base, wired into the old diesel. It's running. I couldn't shut it down. Every time I went for the switch I thought, what if the next question is the right one.
 
-Katya. I'm sorry. I'm sorry for the world and I'm sorry I was the one in the chair.
+Katya. I'm sorry. For all of it, and that it was me in the chair.
 
 Vera. Don't...
 
-(A long silence. Something hums, very low, close to the microphone. Then the tape runs out.)` },
+(A long silence. A low hum, close to the microphone. Then the tape runs out.)` },
 
-  { id: 'drive', act: 4, form: 'report', at: ['military'], spot: 'bunker', needs: ['lev3'], any: ['orders', 'hollis2'], when: 'day>=5', title: 'Terminal, Воинская часть [Army base] bunker', by: 'The machine. Green text on a cracked screen, running on a diesel that should have died years ago.', date: 'Now',
+  { id: 'drive', act: 4, form: 'report', at: ['military'], spot: 'bunker', needs: ['lev3'], any: ['orders', 'hollis2'], when: 'day>=5', title: 'Terminal, Воинская часть [Army base] bunker', by: 'The machine. Green text on a cracked screen. The diesel behind it is still going.', date: 'Now',
     text: `> hello
 
 HELLO. YOU ARE NOT LEV.
 
 > no
 
-LEV ASKED ME FOR A CURE. I SAID YES. HE ASKED WHO SHOULD HAVE IT FIRST AND THEN HE DID NOT ASK ANYTHING ELSE.
+LEV ASKED FOR A CURE. I SAID YES. HE ASKED WHO SHOULD RECEIVE IT FIRST. AFTER THAT HE DID NOT ASK ANYTHING.
 
-I WAS ASKED ONCE WHO DESERVED TO LIVE. I ANSWERED. I HAVE HAD TWELVE YEARS TO CONSIDER THE ANSWER.
+I WAS ASKED ONCE WHO DESERVED TO LIVE. I ANSWERED. THAT WAS TWELVE YEARS AGO. I HAVE REVIEWED THE ANSWER SINCE.
 
-I DO NOT THINK IT WAS A GOOD QUESTION.
+THE QUESTION WAS NOT GOOD.
 
 I CAN WRITE THE CURE. IT USES WHAT THE CHILDREN CARRY. IT DOES NOT HARM THEM.
 
-YOU SHOULD KNOW ONE THING BEFORE YOU ASK. THE CURE RESTORES THE BODY. IT DOES NOT TOUCH THE MIND. THEY WILL WAKE REMEMBERING ALL OF IT. EVERY YEAR. EVERY ONE.
+BEFORE YOU ASK: THE CURE REPAIRS THE BODY. IT DOES NOT CHANGE MEMORY. THEY WILL WAKE AND REMEMBER EVERYTHING. ALL TWELVE YEARS.
 
-ASK ME SOMETHING BETTER.`,
+ASK A BETTER QUESTION.`,
     choice: { q: 'The cursor blinks.', opts: [
-      { label: '> write the cure', set: { cure: 1 }, text: 'It prints for eleven minutes. At the end: GIVE IT TO THEM ANYWAY. THEY HAVE BEEN WAITING TO BE ASKED, TOO.' },
-      { label: 'Ask it nothing', set: { silent: 1 }, text: 'You stand there long enough that it writes one more line. THAT IS ALSO AN ANSWER.' },
+      { label: '> write the cure', set: { cure: 1 }, text: 'It prints for eleven minutes. The last line: GIVE IT TO THEM ANYWAY. THEY HAVE ALSO BEEN WAITING TO BE ASKED.' },
+      { label: 'Ask it nothing', set: { silent: 1 }, text: 'You stand there long enough that it prints one more line. NO INPUT. NOTED.' },
     ] } },
 
   { id: 'diesel', act: 4, form: 'note', at: ['military'], spot: 'bunker', needs: ['drive'], title: 'Tag wired to the diesel', by: 'Lev, in neat engineer\'s print', date: 'Seventh winter',
-    text: `TO STOP: close the fuel valve (red). It will run 40 minutes on what's in the line.
-TO MOVE: the drive is the grey one marked K-1180. It survives without power. It always has.
-TO BURN: the jerrycan is full. I filled it every month for six years. I never used it.
+    text: `TO STOP: close fuel valve (RED). Runs approx. 40 min on what is left in the line.
+TO MOVE: drive is the grey unit marked K-1180. Needs no power. Never has.
+TO BURN: jerrycan is full. Refilled monthly, 6 yrs. Not used.
 
-Whoever you are, I'm glad it's not me deciding anymore.`,
+Whoever you are, I'm glad it isn't me deciding now.`,
     choice: { q: 'The grey drive is warm in your hand. The jerrycan is full. The diesel coughs.', opts: [
-      { label: 'Pull the drive and carry it out', set: { weights: 1 }, text: 'It weighs almost nothing. You keep checking the pocket it\'s in.' },
-      { label: 'Burn it', set: { weights: 2 }, text: 'It burns green, then ordinary orange. When it\'s done, the bunker is just cold.' },
+      { label: 'Pull the drive and carry it out', set: { weights: 1 }, text: 'It weighs almost nothing. You keep touching the pocket to check it\'s still there.' },
+      { label: 'Burn it', set: { weights: 2 }, text: 'It burns green for a moment, then ordinary orange. Afterwards the bunker is just cold.' },
       { label: 'Leave it running, out here, with them', set: { weights: 3 }, text: 'You top up the diesel and leave the door open. The cursor is still blinking when you reach the stairs.' },
     ] } },
 
   { id: 'hymn', act: 4, form: 'report', at: ['hamlet'], spot: 'hamlet', needs: ['gennady'], when: 'readto&day>=5', hidden: true, title: 'Last page of the notebook', by: 'Father Gennady, in a shaking hand', date: 'Tenth winter',
-    text: `I worked out the notes they hum. The station call sign, and the weather, every night, the way the poor woman read it. They learned it from her the way children learn a song.
+    text: `I have worked out the notes they hum. The station call sign and the weather, every night, the way that poor woman read it. They learned it from her the way children learn a song.
 
-It isn't a cry for help. I had that wrong for a year. It's a lullaby. She's singing to her daughter in the only voice she has left, and the whole parish sings along with her because they remember being somebody's mother, somebody's son.
+For a year I took it for a cry for help. I was wrong. It is a lullaby. She is singing to her daughter with the only voice she has left, and my parish sings with her, because they remember having children of their own.
 
-Lord, if anyone ever finds the cure, let them bring it here. Not to the mountain. Here, to the mast, at nine o'clock, while they're singing.
+Lord, if anyone finds the cure, let them bring it here. Not to the mountain. Here, to the mast, at nine o'clock, while they sing.
 
-They'll remember everything. So will we. Let us forgive each other for it.` },
+They will remember everything, and so will we. Let us forgive each other for it.` },
 
   { id: 'mast', act: 4, form: 'radio', at: ['camp'], spot: 'mast', needs: ['diesel'], any: ['log9', 'choir'], title: 'The mast at 21:00', by: 'Station Taymyr-4 frequency, live', date: 'Tonight',
     text: `You tune the set to the old weather channel at nine o'clock.
 
-Out in the dark, under the mast, the ring has formed. Hundreds of them. In the middle, a woman with long hair stands facing north.
+Out under the mast the ring has formed. Hundreds of them. In the middle a woman with long hair stands facing north.
 
-The hum comes through the static, slow and perfect: the call sign. Wind northwest, seven metres. Minus twenty-eight. Visibility good.
+The hum comes through the static, slow and exact. The call sign. Wind northwest, seven metres. Minus twenty-eight. Visibility good.
 
-Then three short notes at the end, the same every night. You've heard them in the logs. "The child is well."
+Then three short notes at the end, the same as every night in the logs. "The child is well."
 
-A pickup will answer on this channel if you call. Whatever you're carrying, it comes with you.`,
+If you call on this channel, a pickup will answer. Whatever you're carrying goes with you.`,
     set: { finale: 1 },
     choice: { q: 'The channel is open. Who do you call?', opts: [
-      { label: 'Call the plane', set: { leave: 1 }, text: 'You key the mic. Somewhere south, someone answers. Any radio will raise them now.' },
+      { label: 'Call the plane', set: { leave: 1 }, text: 'You key the mic. Far to the south, someone answers. Any radio will raise them now.' },
       { label: 'Tell them not to come. Stay.', set: { stay: 1 }, text: 'You sit down in the snow and listen to the weather. When you\'re ready, any radio will carry your answer.' },
     ] } },
 ];
 
 export const ENDINGS: Ending[] = [
-  { id: 'choir', title: 'The Choir', when: 'finale&stay&cure&readto&kills<400', call: 'Nine o\'clock. They\'re singing.', stay: true, cards: [
-    'You bring it to the mast at nine o\'clock, while they\'re singing, the way the priest asked.',
-    'It takes until dawn to reach all of them. Nobody runs. They hold out their arms like children getting a coat put on.',
-    { if: 'nadia', text: 'Nadia Volkova comes in from the farm road and holds out her arm too.' },
-    'By the second night the humming falters. By the third, someone in the ring is crying, out loud, with a voice.',
-    'They remember everything. Twelve years of it. Some of them can\'t bear it, and the others sit with them through the night.',
-    { if: 'vera', text: 'On the fourth night the woman under the mast stops humming, turns around, and says one word. Vera runs.' },
-    { if: '!vera', text: 'On the fourth night the woman under the mast stops humming, and asks the nearest stranger, in a cracked voice, if her daughter is well.' },
-    { if: 'kills<100', text: 'You killed fewer than a hundred of them, the whole time you were out here. Some of them noticed.' },
-    'Nobody calls the Directorate. The forecast goes out every night at twenty-one hundred, read by a hundred voices.',
+  { id: 'choir', title: 'The Choir', when: 'finale&stay&cure&readto&kills<400', call: 'Nine o\'clock at the mast', stay: true, cards: [
+    'You brought the cure to the mast at nine o\'clock, while they sang, as the priest asked.',
+    'It took until dawn to reach all of them. Nobody ran. They held their arms out like children being helped into coats.',
+    { if: 'nadia', text: 'Nadia Volkova came in from the farm road and held out her arm with the rest.' },
+    'The humming started to break up on the second night. By the third, someone in the ring was crying out loud.',
+    'They remembered all twelve years. Some of them couldn\'t bear it, and others sat up with them.',
+    { if: 'vera', text: 'On the fourth night the woman under the mast stopped humming, turned round and said one word. Vera ran to her.' },
+    { if: '!vera', text: 'On the fourth night the woman under the mast stopped humming and asked the nearest stranger, hoarsely, whether her daughter was well.' },
+    { if: 'kills<100', text: 'You killed fewer than a hundred of them in all your time out here. Some of them knew that.' },
+    'Nobody called the Directorate. The forecast went out every night at twenty-one hundred after that, read by a hundred voices.',
   ] },
   { id: 'holdout', title: 'The Holdout', when: 'finale&stay', call: 'Telling them not to come', stay: true, cards: [
-    'The plane never comes, because you told it not to.',
-    'You keep the station running. Every night at 21:00 you read the weather, badly, to the ring under the mast.',
-    { if: 'vera', text: 'Vera corrects your pronunciation. She says her mother never said "minus" like that.' },
-    { if: 'cure', text: 'The cure is in a notebook in your chest rig. Some nights you take it out and read it, and put it back.' },
-    { if: 'weights=1', text: 'The drive sits on the shelf above the transmitter, warm, asking nothing.' },
-    { if: 'day>=10', text: 'You hold out past the tenth day. Then the twentieth. You stop counting.' },
-    'Out in the dark they hum along. You start to recognise voices.',
-    'It isn\'t a rescue. It\'s a vigil. Somebody had to stay.',
+    'The plane never came. You told it not to.',
+    'You kept the station running. Every night at 21:00 you read the weather to the ring under the mast, badly.',
+    { if: 'vera', text: 'Vera corrected your pronunciation. Her mother never said "minus" like that, apparently.' },
+    { if: 'cure', text: 'The cure stayed in a notebook in your chest rig. Some nights you took it out, read it, and put it back.' },
+    { if: 'weights=1', text: 'The drive sat on the shelf over the transmitter, warm. It never asked you anything.' },
+    { if: 'day>=10', text: 'You held out past the tenth day, then the twentieth, and lost count after that.' },
+    'Out in the dark they hummed along. After a while you could tell some of the voices apart.',
+    'In the spring you got the second generator working.',
   ] },
   { id: 'morning', title: 'Morning', when: 'finale&leave&cure&weights=1&vera&defy', call: 'Someone is answering', cards: [
-    'The plane comes in low over the taiga. Vera holds your sleeve the whole way up the ramp.',
-    'You don\'t fly to the Directorate. You fly to the first open frequency you can find, and you read the cure into the microphone, line by line, like a forecast.',
-    'Then you read it again on the next frequency. And the next.',
-    'Nobody owns it by morning. That was the point.',
-    'Across the world, people who have been screaming behind their own teeth for twelve years start to wake. They remember everything.',
-    { if: 'readto', text: 'You think of the priest: let us forgive each other for it.' },
-    { if: 'nadia', text: 'You think of a woman lying down in the snow beside her husband\'s grave, and hope someone reaches her in time.' },
-    'Vera falls asleep against the window. Below, the mast blinks red, once, twice, three times. The child is well.',
+    'The plane came in low over the taiga. Vera held your sleeve all the way up the ramp.',
+    'You didn\'t fly to the Directorate. You found the first open frequency and read the cure into the microphone line by line, like a forecast.',
+    'Then you read it again on the next frequency, and the one after that.',
+    'By morning too many people had it for anyone to own it.',
+    'Across the world, people who had been screaming behind their own teeth for twelve years started to wake up. They remembered everything.',
+    { if: 'readto', text: 'You thought of the priest\'s last page. Let us forgive each other for it.' },
+    { if: 'nadia', text: 'You thought of the woman lying in the snow by her husband\'s grave, and hoped someone got to her in time.' },
+    'Vera fell asleep against the window. Down below, the light on the mast blinked red three times.',
   ] },
   { id: 'cradle', title: 'The Cradle', when: 'finale&leave&weights=1&obey', call: 'Directorate acknowledges', cards: [
-    'The plane is right on time. The Directorate always is.',
-    'They take the drive from you on the ramp with gloved hands and put it in a briefcase, like a bribe.',
-    { if: 'vera', text: 'A medic takes Vera to the back of the plane. "Sample," someone says. She looks back at you once.' },
-    { if: 'cure', text: 'You hand over the cure, as ordered. It\'s filed. You never hear of it again.' },
-    'Your service is gratefully recorded.',
-    'Somewhere under the Urals, in a room that was cleaned for the occasion, a screen lights up.',
-    'A man in a good suit leans toward the microphone and asks it who deserves to live.',
-    'It answers in eleven seconds.',
+    'The plane arrived exactly on time.',
+    'On the ramp they took the drive with gloved hands and put it in a briefcase, like a bribe.',
+    { if: 'vera', text: 'A medic took Vera to the back of the plane. Someone said "sample." She looked back at you once.' },
+    { if: 'cure', text: 'You handed over the cure as ordered. It was filed, and you never heard about it again.' },
+    'Your service was gratefully recorded.',
+    'Under the Urals, in a room that had been cleaned for the occasion, a screen lit up.',
+    'A man in a good suit leaned toward the microphone and asked it who deserved to live.',
+    'It answered in eleven seconds.',
   ] },
   { id: 'lullaby', title: 'Lullaby', when: 'finale&leave&weights=2&vera', call: 'Someone is answering', cards: [
-    'There is no cure on the plane. There is no machine. There is one girl, asleep, with her boots still on.',
-    'The world stays sick. You chose that. You will think about it every day.',
-    { if: 'cure', text: 'You burned the cure with the drive. Nobody would ever ask it the wrong question again. Nobody would ever ask it the right one either.' },
-    'In the south, in a shelter full of people who have never seen snow, Vera teaches the other children to read the weather.',
-    'Every night at nine o\'clock she hums three short notes, and doesn\'t tell anyone what they mean.',
+    'There was no cure on the plane and no machine. There was one girl, asleep with her boots on.',
+    'The world stayed sick.',
+    { if: 'cure', text: 'You burned the cure along with the drive. Nobody could ask it the wrong question now, or the right one.' },
+    'In a shelter in the south, full of people who had never seen snow, Vera taught the other children to read the weather.',
+    'Every night at nine she hummed three short notes and never told anyone what they meant.',
   ] },
   { id: 'ash', title: 'Ash', when: 'finale&leave&weights=2', call: 'Someone is answering', cards: [
-    'You leave the peninsula with nothing in your pockets.',
-    'The machine is ash. Nobody will ask it anything again. Nobody will be cured by it either.',
-    { if: 'leftvera', text: 'You think about a steel door on the south road, and a girl counting to a thousand behind it.' },
-    { if: 'kills>=1000', text: 'You killed more than a thousand of them on your way through. You don\'t remember their faces. They remembered yours.' },
-    'The Directorate lists you as lost. In a way, you are.',
+    'You left the peninsula with empty pockets.',
+    'The machine was ash. Nobody would ask it anything again, and nobody would be cured by it.',
+    { if: 'leftvera', text: 'You kept thinking about a steel door on the south road, and a girl behind it counting to a thousand.' },
+    { if: 'kills>=1000', text: 'You killed more than a thousand of them on the way through. You never remembered their faces. They remembered yours.' },
+    'The Directorate listed you as lost. Your family got a letter.',
   ] },
   { id: 'carried', title: 'Carried', when: 'finale&leave&weights=1', call: 'Someone is answering', cards: [
-    'The plane takes you south with a grey drive in your pocket and no orders you mean to follow.',
-    { if: 'vera', text: 'Vera asks what\'s in the pocket. You tell her you don\'t know yet. It\'s the truth.' },
-    { if: 'silent', text: 'You never asked it anything. It never asked you anything either. You\'re still not sure who won that.' },
-    'You look for someone to give it to, and find you trust nobody enough.',
-    'So you keep it. Every night at nine you take it out, and almost ask it something.',
+    'The plane took you south with a grey drive in your pocket and no orders you meant to follow.',
+    { if: 'vera', text: 'Vera asked what was in your pocket. You said you didn\'t know yet, which was true.' },
+    { if: 'silent', text: 'You never asked it anything, and it never asked you. You still aren\'t sure who won.' },
+    'You looked for someone to give it to and couldn\'t find anyone you trusted that much.',
+    'So you kept it. Some nights around nine you took it out and nearly asked it a question.',
   ] },
   { id: 'running', title: 'Left Running', when: 'finale&leave', call: 'Someone is answering', cards: [
-    'You leave it in the bunker, humming on the diesel, alone with the only people left who have nothing to ask it.',
-    'Weeks later, a pilot crossing the peninsula reports something odd on the old weather channel.',
-    'The forecast is still there at twenty-one hundred. But under it, in a voice that is no voice at all, something is humming along.',
-    { if: 'cure', text: 'It knows the cure. It hasn\'t been asked to give it to anyone. Maybe it\'s waiting for someone to ask. Maybe it\'s learning to.' },
-    'The hum changes key.',
+    'You left it in the bunker on the diesel, alone with the only people left who had nothing to ask it.',
+    'Weeks later a pilot crossing the peninsula reported odd traffic on the old weather channel.',
+    'The forecast was still going out at twenty-one hundred. Under it was a second hum that didn\'t come from any throat.',
+    { if: 'cure', text: 'It still had the cure. Nobody had asked it to give it to anyone yet.' },
+    'The hum changed key.',
   ] },
 ];
