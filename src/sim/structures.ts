@@ -1,0 +1,355 @@
+// Destructible buildings. Walls are grids of blocks with structural support: cut the base and the top falls.
+import RAPIER from '@dimforge/rapier3d-compat';
+import { CELL, GRID, GROUPS, HALF, MATERIALS, ROWS, ROW_H, type Mat } from './config.ts';
+import type { Sim } from './sim.ts';
+
+export type Axis = 'x' | 'z' | '+';
+export interface Block {
+  id: number; sid: number; cell: number; row: number; axis: Axis; mat: Mat; hp: number; maxHp: number;
+  x: number; y: number; z: number; hx: number; hy: number; hz: number;
+  col: RAPIER.Collider | null; alive: boolean;
+}
+export interface Board { hp: number; alive: boolean; col: RAPIER.Collider | null; y: number; tilt: number }
+export interface Window { id: number; cells: number[]; axis: 'x' | 'z'; x: number; z: number; len: number; glass: boolean; glassCol: RAPIER.Collider | null; boards: Board[]; active: boolean }
+export interface Door {
+  id: number; cells: number[]; axis: 'x' | 'z'; hx: number; hz: number; // hinge
+  open: number; target: number; hp: number; maxHp: number; alive: boolean; body: RAPIER.RigidBody | null; col: RAPIER.Collider | null; mat: Mat;
+  braces: number; // planks nailed across it
+}
+export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean }
+export interface Structure { id: number; cells: number[]; tint: number; roof: Roof | null; ring: number; dirty: boolean }
+export type WallSpec = Map<number, { mat: Mat; x: boolean; z: boolean; rows: boolean[]; ext?: boolean }>;
+export const MAX_BOARDS = 4;
+export const DOOR_H = 1.92;
+export const BOARD_HP = 70;
+export const BRACE_HP = 110;
+
+export const cellAt = (x: number, z: number) => {
+  const cx = Math.floor(x / CELL) + HALF, cz = Math.floor(z / CELL) + HALF;
+  return cx < 0 || cz < 0 || cx >= GRID || cz >= GRID ? -1 : cz * GRID + cx;
+};
+export const cellX = (c: number) => ((c % GRID) - HALF + 0.5) * CELL;
+export const cellZ = (c: number) => (Math.floor(c / GRID) - HALF + 0.5) * CELL;
+export const idx = (cx: number, cz: number) => (cz + HALF) * GRID + cx + HALF;
+
+export class Structures {
+  sim: Sim;
+  blocks: Block[] = [];
+  cells = new Map<number, (Block | null)[]>();
+  windows: Window[] = [];
+  doors: Door[] = [];
+  windowAt = new Map<number, Window>();
+  doorAt = new Map<number, Door>();
+  solid = new Set<number>();
+  structures: Structure[] = [];
+  dirty: Structure[] = [];
+  lastBreak = { x: 0, z: 0 };
+  /** Changed since the server last told its clients. */
+  moved = { doors: new Set<number>(), windows: new Set<number>() };
+
+  constructor(sim: Sim) { this.sim = sim; }
+
+  /** Register a structure's walls as data. Colliders appear when a player comes near (see stream.ts). */
+  build(spec: WallSpec, tint = 0xffffff, roof: Roof | null = null): Structure {
+    const st: Structure = { id: this.structures.length, cells: [], tint, roof, ring: 0, dirty: false };
+    this.structures.push(st);
+    for (const [cell, s] of spec) {
+      if (this.cells.has(cell)) continue;
+      const axis: Axis = s.x && s.z ? '+' : s.x ? 'x' : 'z';
+      const col: (Block | null)[] = new Array(ROWS).fill(null);
+      const thin = s.mat === 'wood' ? 0.06 : s.mat === 'siding' ? 0.09 : s.mat === 'drywall' ? 0.08 : s.mat === 'sandbag' ? 0.2 : 0.13;
+      const full = axis === '+' && s.mat !== 'wood' && s.mat !== 'drywall';
+      const hx = axis === 'z' && !full ? thin : 0.25, hz = axis === 'x' && !full ? thin : 0.25;
+      for (let r = 0; r < ROWS; r++) {
+        if (!s.rows[r]) continue;
+        const b: Block = {
+          id: this.blocks.length, sid: st.id, cell, row: r, axis, mat: s.mat, hp: MATERIALS[s.mat].hp, maxHp: MATERIALS[s.mat].hp,
+          x: cellX(cell), y: (r + 0.5) * ROW_H, z: cellZ(cell), hx, hy: ROW_H / 2, hz, col: null, alive: true,
+        };
+        this.blocks.push(b);
+        col[r] = b;
+        if (s.ext) st.ring++;
+      }
+      this.cells.set(cell, col); st.cells.push(cell);
+    }
+    if (roof) roof.total = st.ring;
+    return st;
+  }
+  setBlockActive(b: Block, on: boolean) {
+    if (on === !!b.col || !b.alive) return;
+    if (!on) { this.sim.untag(b.col!); b.col = null; return; }
+    b.col = this.sim.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(b.hx, b.hy, b.hz).setTranslation(b.x, b.y, b.z).setCollisionGroups(GROUPS.wall).setFriction(0.5));
+    this.sim.tag(b.col, { kind: 'block', mat: b.mat, b });
+  }
+  blocksNear(x: number, z: number, r: number): Block[] {
+    const out: Block[] = [], n = Math.ceil(r / CELL), c = cellAt(x, z);
+    if (c < 0) return out;
+    for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) { const col = this.cells.get(c + dx + dz * GRID); if (col) for (const b of col) if (b) out.push(b); }
+    return out;
+  }
+
+  addWindow(cells: number[], axis: 'x' | 'z') {
+    const len = cells.length * CELL;
+    const x = cells.reduce((a, c) => a + cellX(c), 0) / cells.length, z = cells.reduce((a, c) => a + cellZ(c), 0) / cells.length;
+    const w: Window = { id: this.windows.length, cells, axis, x, z, len, glass: true, glassCol: null, boards: [], active: false };
+    this.windows.push(w);
+    for (const c of cells) this.windowAt.set(c, w);
+    return w;
+  }
+
+  setWindowActive(w: Window, on: boolean) {
+    if (w.active === on) return;
+    w.active = on;
+    const ax = w.axis === 'x';
+    if (on && w.glass) {
+      w.glassCol = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(ax ? w.len / 2 : 0.015, ROW_H, ax ? 0.015 : w.len / 2).setTranslation(w.x, ROW_H * 3, w.z).setCollisionGroups(GROUPS.world));
+      this.sim.tag(w.glassCol, { kind: 'glass', mat: 'glass', w });
+    } else if (w.glassCol) { this.sim.untag(w.glassCol); w.glassCol = null; }
+    for (const b of w.boards) this.boardCollider(w, b);
+  }
+  private boardCollider(w: Window, b: Board) {
+    const want = w.active && b.alive, ax = w.axis === 'x';
+    if (want && !b.col) {
+      b.col = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(ax ? w.len / 2 + 0.15 : 0.025, 0.09, ax ? 0.025 : w.len / 2 + 0.15).setTranslation(w.x, b.y, w.z).setCollisionGroups(GROUPS.world));
+      this.sim.tag(b.col, { kind: 'board', mat: 'wood', w, board: b });
+    } else if (!want && b.col) { this.sim.untag(b.col); b.col = null; }
+  }
+  addBoard(w: Window) {
+    let slot = w.boards.findIndex(b => !b.alive); // fill the lowest missing slot
+    if (slot < 0) { if (w.boards.length >= MAX_BOARDS) return false; slot = w.boards.length; }
+    const b: Board = { hp: BOARD_HP, alive: true, col: null, y: 1.08 + slot * 0.235, tilt: this.sim.rng.range(-0.06, 0.06) };
+    w.boards[slot] = b;
+    this.boardCollider(w, b);
+    this.sim.nav.touch(w.cells); this.moved.windows.add(w.id);
+    this.sim.emit({ t: 'window', w });
+    return true;
+  }
+  /** Take one plank back off. */
+  pryBoard(w: Window) {
+    for (let i = w.boards.length - 1; i >= 0; i--) if (w.boards[i].alive) {
+      w.boards[i].alive = false; this.boardCollider(w, w.boards[i]);
+      this.sim.nav.touch(w.cells); this.moved.windows.add(w.id); this.sim.emit({ t: 'window', w });
+      return true;
+    }
+    return false;
+  }
+  boardCount(w: Window) { let n = 0; for (const b of w.boards) if (b.alive) n++; return n; }
+
+  damageBoard(w: Window, b: Board, dmg: number, dx: number, dz: number) {
+    if (!b.alive) return;
+    b.hp -= dmg;
+    if (b.hp > 0) return;
+    b.alive = false; this.boardCollider(w, b);
+    for (let i = -1; i <= 1; i += 2)
+      this.sim.spawnDebris(w.x + (w.axis === 'x' ? i * 0.35 : 0), b.y, w.z + (w.axis === 'z' ? i * 0.35 : 0),
+        w.axis === 'x' ? 0.33 : 0.025, 0.08, w.axis === 'x' ? 0.025 : 0.33, 'wood', dx * 2.5, 1, dz * 2.5);
+    this.sim.nav.touch(w.cells); this.moved.windows.add(w.id);
+    this.sim.emit({ t: 'window', w });
+    this.sim.emit({ t: 'break', x: w.x, y: b.y, z: w.z, mat: 'wood', size: 0.7 });
+  }
+  breakGlass(w: Window, dx = 0, dz = 0) {
+    if (!w.glass) return;
+    w.glass = false; this.moved.windows.add(w.id);
+    if (w.glassCol) { this.sim.untag(w.glassCol); w.glassCol = null; }
+    this.sim.emit({ t: 'window', w });
+    this.sim.emit({ t: 'glass', x: w.x, y: ROW_H * 3, z: w.z, axis: w.axis, len: w.len, dx, dz });
+    this.sim.noise(w.x, w.z, 14);
+  }
+
+  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood') {
+    const first = cells[0];
+    const hx = cellX(first) - (axis === 'x' ? CELL / 2 : 0), hz = cellZ(first) - (axis === 'z' ? CELL / 2 : 0);
+    const hp = mat === 'metal' ? 420 : 190;
+    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: 0 };
+    this.doors.push(d);
+    for (const c of cells) this.doorAt.set(c, d);
+    return d;
+  }
+  setDoorActive(d: Door, on: boolean) {
+    if (on === !!d.body || !d.alive) return;
+    if (!on) { this.sim.untag(d.col!); this.sim.world.removeRigidBody(d.body!); d.body = d.col = null; return; }
+    const half = (d.cells.length * CELL) / 2;
+    d.body = this.sim.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(d.hx, DOOR_H / 2, d.hz));
+    d.col = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(half, DOOR_H / 2, 0.035).setTranslation(half, 0, 0)
+      .setCollisionGroups(d.target === 0 ? GROUPS.wall : GROUPS.doorOpen), d.body);
+    this.sim.tag(d.col, { kind: 'door', mat: d.mat, d });
+    this.setDoorRot(d);
+  }
+  /** Nail a plank across a closed door. */
+  brace(d: Door) {
+    if (!d.alive || d.target !== 0 || d.braces >= MAX_BOARDS) return false;
+    d.braces++; d.hp += BRACE_HP; d.maxHp += BRACE_HP; this.moved.doors.add(d.id);
+    this.sim.nav.touch(d.cells); this.sim.emit({ t: 'brace', d });
+    return true;
+  }
+  unbrace(d: Door) {
+    if (d.braces <= 0) return false;
+    this.moved.doors.add(d.id); d.braces--; d.maxHp -= BRACE_HP; d.hp = Math.max(20, Math.min(d.hp, d.maxHp));
+    this.sim.nav.touch(d.cells); this.sim.emit({ t: 'brace', d });
+    return true;
+  }
+  doorYaw(d: Door) { return (d.axis === 'x' ? 0 : -Math.PI / 2) + d.open; }
+  setDoorRot(d: Door) {
+    const a = this.doorYaw(d) / 2;
+    d.body?.setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }, false);
+  }
+  toggleDoor(d: Door, px: number, pz: number) {
+    if (!d.alive || d.braces) return;
+    const closing = d.target !== 0;
+    if (closing) {
+      // Don't close through somebody standing in the frame.
+      const bx = cellX(d.cells[0]) / 2 + cellX(d.cells[d.cells.length - 1]) / 2, bz = cellZ(d.cells[0]) / 2 + cellZ(d.cells[d.cells.length - 1]) / 2;
+      for (const z of this.sim.zombies) if (Math.hypot(z.x - bx, z.z - bz) < 0.6) return;
+      for (const p of this.sim.players.values()) if (p.alive && Math.hypot(p.x - bx, p.z - bz) < 0.5) return;
+      d.target = 0;
+    } else {
+      const side = d.axis === 'x' ? pz - d.hz : px - d.hx;
+      d.target = (d.axis === 'x' ? Math.sign(side || 1) : -Math.sign(side || 1)) * 1.65;
+    }
+    d.col?.setCollisionGroups(d.target === 0 ? GROUPS.wall : GROUPS.doorOpen);
+    this.sim.nav.touch(d.cells); this.moved.doors.add(d.id);
+    this.sim.emit({ t: 'door', x: d.hx, z: d.hz, open: !closing });
+    this.sim.noise(d.hx, d.hz, 5);
+  }
+  damageDoor(d: Door, dmg: number, dx: number, dz: number) {
+    if (!d.alive) return;
+    d.hp -= dmg;
+    // Planks splinter off one by one as the door weakens.
+    while (d.braces > 0 && d.hp < d.maxHp - BRACE_HP) {
+      d.braces--; d.maxHp -= BRACE_HP; this.moved.doors.add(d.id);
+      const e = d.cells[d.cells.length - 1], cx = (cellX(d.cells[0]) + cellX(e)) / 2, cz = (cellZ(d.cells[0]) + cellZ(e)) / 2;
+      this.sim.spawnDebris(cx, 1.2, cz, d.axis === 'x' ? 0.5 : 0.03, 0.08, d.axis === 'x' ? 0.03 : 0.5, 'wood', dx * 2, 1, dz * 2);
+      this.sim.emit({ t: 'break', x: cx, y: 1.2, z: cz, mat: 'wood', size: 0.6 }); this.sim.emit({ t: 'brace', d });
+      this.sim.nav.touch(d.cells);
+    }
+    if (d.hp > 0) return;
+    d.alive = false; this.moved.doors.add(d.id);
+    const yaw = this.doorYaw(d);
+    for (let i = 0; i < 6; i++) {
+      const u = (i % 2 ? 0.75 : 0.25) * d.cells.length * CELL, y = 0.32 + Math.floor(i / 2) * 0.64;
+      this.sim.spawnDebris(d.hx + Math.cos(yaw) * u, y, d.hz - Math.sin(yaw) * u, 0.23, 0.3, 0.03, d.mat, dx * 3, 0.8, dz * 3, yaw);
+    }
+    this.dropDoor(d);
+    this.sim.emit({ t: 'break', x: d.hx, y: 1, z: d.hz, mat: d.mat, size: 1.6 });
+    this.sim.noise(d.hx, d.hz, 14);
+  }
+
+  private dropDoor(d: Door) {
+    if (d.col) { this.sim.untag(d.col); this.sim.world.removeRigidBody(d.body!); d.col = d.body = null; }
+    this.sim.nav.touch(d.cells);
+  }
+  // --- what the server says happened, applied to a client's copy ---
+  setDoor(d: Door, target: number, braces: number, alive: boolean) {
+    if (d.target !== target) { d.target = target; d.col?.setCollisionGroups(target === 0 ? GROUPS.wall : GROUPS.doorOpen); }
+    d.braces = braces;
+    if (d.alive && !alive) { d.alive = false; this.dropDoor(d); } else this.sim.nav.touch(d.cells);
+    this.sim.emit({ t: 'brace', d });
+  }
+  setWindow(w: Window, glass: boolean, boards: (0 | [number, number])[]) {
+    if (w.glass && !glass) { w.glass = false; if (w.glassCol) { this.sim.untag(w.glassCol); w.glassCol = null; } }
+    boards.forEach((b, i) => {
+      const o = w.boards[i] ??= { hp: BOARD_HP, alive: false, col: null, y: 0, tilt: 0 };
+      o.alive = !!b; if (b) { o.y = b[0]; o.tilt = b[1]; }
+      this.boardCollider(w, o);
+    });
+    this.sim.nav.touch(w.cells); this.sim.emit({ t: 'window', w });
+  }
+  /** Take a block out of the world, with no consequences. */
+  dropBlock(b: Block) {
+    b.alive = false;
+    if (b.col) { this.sim.untag(b.col); b.col = null; }
+    this.cells.get(b.cell)![b.row] = null; this.sim.nav.touch([b.cell]);
+  }
+
+  damageBlock(b: Block, dmg: number, dx = 0, dz = 0) {
+    if (!b.alive) return;
+    b.hp -= dmg;
+    if (b.hp <= 0) this.breakBlock(b, dx, dz, false);
+    else this.sim.emit({ t: 'blockHurt', b });
+  }
+  breakBlock(b: Block, dx: number, dz: number, collapse: boolean) {
+    if (!b.alive) return;
+    this.dropBlock(b); this.lastBreak = b;
+    const str = this.structures[b.sid];
+    if (!str.dirty) { str.dirty = true; this.dirty.push(str); }
+    if (str.roof && !str.roof.gone && --str.ring < str.roof.total * 0.62) { str.roof.gone = true; this.sim.emit({ t: 'roof', s: str }); }
+    const r = this.sim.rng;
+    if (this.sim.headless) { /* clients throw their own rubble */ } else if (collapse) {
+      this.sim.spawnDebris(b.x, b.y, b.z, b.hx * 0.96, b.hy * 0.96, b.hz * 0.96, b.mat, r.range(-0.4, 0.4), 0, r.range(-0.4, 0.4));
+    } else {
+      const along = b.hx >= b.hz;
+      for (let i = 0; i < 3; i++) {
+        const o = (i - 1) * 0.16;
+        this.sim.spawnDebris(b.x + (along ? o : 0), b.y + r.range(-0.1, 0.1), b.z + (along ? 0 : o),
+          (along ? 0.075 : b.hx) * r.range(0.6, 1), b.hy * r.range(0.35, 0.75), (along ? b.hz : 0.075) * r.range(0.6, 1),
+          b.mat, dx * r.range(1.5, 4) + r.range(-0.7, 0.7), r.range(0, 1.8), dz * r.range(1.5, 4) + r.range(-0.7, 0.7));
+      }
+    }
+    const w = this.windowAt.get(b.cell);
+    if (w) { // Losing the frame takes the pane and planks with it.
+      this.breakGlass(w, dx, dz);
+      for (const bd of w.boards) this.damageBoard(w, bd, 1e9, dx, dz);
+    }
+    this.sim.emit({ t: 'blockBreak', b, collapse, dx, dz });
+  }
+
+  /** Blocks hold if they connect to the ground with at most 3 cells of sideways span. */
+  updateSupport() {
+    if (!this.sim.auth) { for (const s of this.dirty) s.dirty = false; this.dirty.length = 0; return; } // the server says what falls
+    if (!this.dirty.length) return;
+    const list = this.dirty; this.dirty = [];
+    for (const s of list) this.settle(s);
+  }
+  private settle(s: Structure) {
+    const best = new Map<Block, number>();
+    const levels: Block[][] = [[], [], [], []];
+    for (const id of s.cells) { const c = this.cells.get(id)!; if (c[0]) { levels[0].push(c[0]); best.set(c[0], 0); } }
+    for (let d = 0; d < 4; d++) {
+      const q = levels[d];
+      for (let i = 0; i < q.length; i++) {
+        const b = q[i];
+        if (best.get(b)! < d) continue;
+        const visit = (cell: number, row: number, nd: number) => {
+          if (nd > 3) return;
+          const n = this.cells.get(cell)?.[row];
+          if (!n || n.sid !== s.id) return;
+          const o = best.get(n);
+          if (o === undefined || o > nd) { best.set(n, nd); levels[nd].push(n); }
+        };
+        visit(b.cell, b.row + 1, d);
+        visit(b.cell, b.row - 1, d + 1);
+        visit(b.cell + 1, b.row, d + 1); visit(b.cell - 1, b.row, d + 1);
+        visit(b.cell + GRID, b.row, d + 1); visit(b.cell - GRID, b.row, d + 1);
+      }
+    }
+    let n = 0;
+    for (const id of s.cells) for (const b of [...this.cells.get(id)!]) if (b && !best.has(b)) { this.breakBlock(b, 0, 0, true); n++; }
+    if (n) { const f = this.lastBreak; this.sim.emit({ t: 'collapse', n, x: f.x, z: f.z }); }
+    this.dirty = this.dirty.filter(d => d !== s); s.dirty = false;
+  }
+
+  update(dt: number) {
+    for (const d of this.doors) {
+      if (!d.alive || d.open === d.target) continue;
+      const step = 5 * dt;
+      d.open = d.open < d.target ? Math.min(d.target, d.open + step) : Math.max(d.target, d.open - step);
+      this.setDoorRot(d);
+    }
+    this.updateSupport();
+  }
+
+  /** What stands in this cell, from a walker's point of view. */
+  obstacle(c: number): 'free' | 'solid' | 'wall' | 'vault' | 'door' | 'boards' {
+    if (this.solid.has(c)) return 'solid';
+    const d = this.doorAt.get(c);
+    if (d && d.alive && d.target === 0) return 'door';
+    const col = this.cells.get(c);
+    const w = this.windowAt.get(c);
+    if (w && this.boardCount(w) > 0) return 'boards';
+    if (!col) return 'free';
+    if (col[2] || col[3]) return 'wall';
+    if (col[0] || col[1]) { const b = (col[0] || col[1])!; return b.axis === '+' ? 'wall' : 'vault'; }
+    return 'free';
+  }
+}

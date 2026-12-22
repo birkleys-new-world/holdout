@@ -1,0 +1,148 @@
+// Every model in the game, built in code. Local origins match the simulation's colliders.
+import * as THREE from 'three';
+import type { ContainerKind, Item, ItemId } from '../sim/items.ts';
+import { Rng } from '../sim/rng.ts';
+import type { PropKind } from '../sim/sim.ts';
+import type { Roof } from '../sim/structures.ts';
+import { Kit, mesh } from './geo.ts';
+
+export const propGeo: Record<PropKind, () => THREE.BufferGeometry> = {
+  crate: () => { const k = new Kit().box(0.68, 0.68, 0.68, 0, 0, 0, 0x8a6a44); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.72, 0.09, 0.09, 0, a * 0.315, b * 0.315, 0x6d5133).box(0.09, 0.72, 0.09, a * 0.315, 0, b * 0.315, 0x6d5133).box(0.09, 0.09, 0.72, a * 0.315, b * 0.315, 0, 0x6d5133); return k.box(0.07, 0.05, 0.85, 0, 0.33, 0, 0x6d5133, 0, 0.78).build(); },
+  barrel: () => new Kit().cyl(0.28, 0.28, 0.86, 0, 0, 0, 0x8f2f20, 0, 0, 0, 20).cyl(0.295, 0.295, 0.04, 0, 0.15, 0, 0x6d2216, 0, 0, 0, 20).cyl(0.295, 0.295, 0.04, 0, -0.15, 0, 0x6d2216, 0, 0, 0, 20).cyl(0.29, 0.29, 0.03, 0, 0.42, 0, 0xb9a23a, 0, 0, 0, 20).cyl(0.24, 0.24, 0.035, 0, 0.425, 0, 0x7a281b, 0, 0, 0, 20).cyl(0.04, 0.04, 0.04, 0.12, 0.44, 0, 0x222222).build(),
+  table: () => { const k = new Kit().box(1.3, 0.06, 0.8, 0, 0.35, 0, 0x7a5636); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.07, 0.7, 0.07, a * 0.57, -0.03, b * 0.32, 0x5c3f27); return k.build(); },
+  chair: () => { const k = new Kit().box(0.42, 0.05, 0.42, 0, 0.02, 0, 0x805b3a).box(0.42, 0.4, 0.04, 0, 0.25, -0.19, 0x6e4c2f); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.045, 0.45, 0.045, a * 0.18, -0.22, b * 0.18, 0x5c3f27); return k.build(); },
+  sofa: () => new Kit().round(1.9, 0.36, 0.84, 0.05, 0, -0.2, 0, 0x4f5a4c).round(1.9, 0.42, 0.22, 0.06, 0, 0.17, -0.31, 0x465044).round(0.2, 0.3, 0.84, 0.06, -0.85, 0.1, 0, 0x465044).round(0.2, 0.3, 0.84, 0.06, 0.85, 0.1, 0, 0x465044).round(0.74, 0.14, 0.58, 0.05, -0.38, 0.05, 0.1, 0x5d6a59).round(0.74, 0.14, 0.58, 0.05, 0.38, 0.05, 0.1, 0x5d6a59).build(),
+  shelf: () => { const k = new Kit(); for (let i = 0; i < 4; i++) k.box(1.5, 0.035, 0.4, 0, -0.72 + i * 0.48, 0, 0x74563a); k.box(0.04, 1.5, 0.4, -0.74, 0, 0, 0x5f452d).box(0.04, 1.5, 0.4, 0.74, 0, 0, 0x5f452d); const r = new Rng(5), c = [0x96432f, 0x3f5f70, 0xa48e4c, 0x58704c, 0x8c8c84]; for (let i = 0; i < 3; i++) for (let a = -0.6; a < 0.65; a += 0.17) if (r.next() < 0.65) k.box(0.12, r.range(0.12, 0.3), 0.2, a, -0.58 + i * 0.48, r.range(-0.05, 0.05), r.pick(c)); for (let a = -0.6; a < 0.6; a += 0.24) if (r.next() < 0.6) k.box(0.18, 0.14, 0.24, a, 0.8, 0, r.pick(c)); return k.build(); },
+  bed: () => new Kit().box(1.4, 0.25, 0.9, 0, -0.17, 0, 0x5a4029).round(1.34, 0.24, 0.84, 0.06, 0, 0.06, 0, 0x8f8a7c).round(0.9, 0.1, 0.87, 0.04, 0.2, 0.15, 0, 0x5b4a50).round(0.3, 0.12, 0.6, 0.05, -0.48, 0.2, 0, 0xa8a496).build(),
+};
+
+/** Containers stand on the floor; front faces +z. */
+export const boxGeo: Record<ContainerKind, () => THREE.BufferGeometry> = {
+  cabinet: () => { const k = new Kit().box(1, 0.8, 0.46, 0, 0.42, 0, 0x7c5a3a).box(1.04, 0.05, 0.5, 0, 0.83, 0, 0x8f6b47); for (const a of [-1, 1]) k.box(0.45, 0.62, 0.02, a * 0.24, 0.42, 0.235, 0x8a6542).box(0.02, 0.12, 0.03, a * 0.05, 0.45, 0.25, 0xc2ab6a); return k.build(); },
+  cupboard: () => { const k = new Kit().box(1.2, 0.85, 0.52, 0, 0.43, 0, 0xb8b7a6).box(1.22, 0.05, 0.56, 0, 0.88, 0, 0x5a5d5c); for (const a of [-1, 0, 1]) k.box(0.36, 0.66, 0.02, a * 0.39, 0.42, 0.265, 0xc9c8b8).box(0.1, 0.02, 0.03, a * 0.39, 0.68, 0.28, 0x55585a); return k.box(0.4, 0.03, 0.34, 0.2, 0.9, 0, 0x8f9596).cyl(0.02, 0.02, 0.18, 0.2, 0.98, -0.18, 0xa7adae).build(); },
+  dresser: () => { const k = new Kit().box(1, 0.88, 0.46, 0, 0.45, 0, 0x6c4a31).box(1.05, 0.04, 0.5, 0, 0.9, 0, 0x80593b); for (let i = 0; i < 3; i++) k.box(0.92, 0.24, 0.02, 0, 0.2 + i * 0.27, 0.235, 0x7a5438).box(0.14, 0.025, 0.03, -0.22, 0.2 + i * 0.27, 0.25, 0xb79b55).box(0.14, 0.025, 0.03, 0.22, 0.2 + i * 0.27, 0.25, 0xb79b55); return k.box(0.2, 0.02, 0.28, -0.28, 0.93, 0, 0x8c8f88).cyl(0.05, 0.06, 0.16, 0.3, 1, 0, 0x4f6b70).build(); },
+  wardrobe: () => new Kit().box(1, 1.82, 0.54, 0, 0.92, 0, 0x5f4330).box(1.06, 0.05, 0.6, 0, 1.84, 0, 0x7a583d).box(0.46, 1.6, 0.02, -0.24, 0.92, 0.275, 0x6f5039).box(0.46, 1.6, 0.02, 0.24, 0.92, 0.275, 0x6f5039).box(0.02, 0.2, 0.03, -0.04, 0.95, 0.29, 0xc2ab6a).box(0.02, 0.2, 0.03, 0.04, 0.95, 0.29, 0xc2ab6a).build(),
+  fridge: () => new Kit().round(0.7, 1.68, 0.6, 0.03, 0, 0.85, 0, 0xb4b9b4).box(0.64, 0.02, 0.02, 0, 1.15, 0.305, 0x4a4d4b).box(0.03, 0.4, 0.04, 0.27, 0.87, 0.32, 0x5b5f5d).build(),
+  medcab: () => new Kit().box(0.78, 1.5, 0.38, 0, 0.75, 0, 0xc9cfca).box(0.7, 0.6, 0.02, 0, 1.08, 0.195, 0xdfe5e0).box(0.26, 0.08, 0.03, 0, 1.1, 0.205, 0xb02a22).box(0.08, 0.26, 0.03, 0, 1.1, 0.206, 0xb02a22).box(0.3, 0.09, 0.02, 0, 1.51, 0, 0xb02a22).box(0.09, 0.02, 0.3, 0, 1.512, 0, 0xb02a22).box(0.7, 0.6, 0.02, 0, 0.4, 0.195, 0xbcc4bf).build(),
+  locker: () => { const k = new Kit().box(0.58, 1.88, 0.5, 0, 0.95, 0, 0x51636b).box(0.5, 1.78, 0.02, 0, 0.95, 0.255, 0x5f747d).box(0.04, 0.16, 0.04, 0.18, 0.95, 0.275, 0x23292c); for (let i = 0; i < 4; i++) k.box(0.3, 0.02, 0.03, 0, 1.5 + i * 0.06, 0.265, 0x2c363b); return k.build(); },
+  toolbox: () => { const k = new Kit().box(0.94, 0.78, 0.5, 0, 0.42, 0, 0xa02f22).box(0.97, 0.05, 0.53, 0, 0.83, 0, 0x2a2c2d); for (let i = 0; i < 4; i++) k.box(0.88, 0.02, 0.02, 0, 0.18 + i * 0.17, 0.26, 0x2a2c2d).box(0.5, 0.025, 0.04, 0, 0.25 + i * 0.17, 0.26, 0xb9bcbc); return k.box(0.3, 0.05, 0.06, -0.2, 0.88, 0.05, 0x8d9294, 0, 0.5).box(0.05, 0.04, 0.25, 0.2, 0.88, 0, 0xc2963c, 0, 0.3).build(); },
+  goods: () => { const k = new Kit().box(1.5, 0.1, 0.44, 0, 0.05, 0, 0x8a8d88).box(1.5, 1.4, 0.04, 0, 0.72, 0, 0x9a9d97), r = new Rng(9), c = [0xa8402e, 0x3f6a86, 0xc2a13e, 0x55803f, 0xcfcabb, 0x7c4a7a]; for (let i = 0; i < 3; i++) { k.box(1.5, 0.03, 0.44, 0, 0.44 + i * 0.44, 0, 0x8a8d88); for (const s of [-1, 1]) for (let a = -0.65; a < 0.7; a += 0.16) if (r.next() < 0.62) k.box(0.12, r.range(0.12, 0.28), 0.13, a, 0.22 + i * 0.44, s * 0.12, r.pick(c)); } for (let a = -0.6; a < 0.65; a += 0.2) if (r.next() < 0.75) k.box(0.15, 0.12, 0.3, a, 1.4, 0, r.pick(c)); return k.build(); },
+  gunlocker: () => new Kit().box(1, 1.88, 0.54, 0, 0.95, 0, 0x2f3a33).box(0.46, 1.74, 0.03, -0.24, 0.95, 0.28, 0x3b4a41).box(0.46, 1.74, 0.03, 0.24, 0.95, 0.28, 0x3b4a41).cyl(0.07, 0.07, 0.05, 0.06, 1, 0.31, 0xb8bcb8, Math.PI / 2).box(0.8, 0.02, 0.1, 0, 1.895, 0, 0xc9a43a).box(0.8, 0.02, 0.1, 0, 1.895, 0.2, 0x161816).build(),
+  ammobox: () => new Kit().box(0.84, 0.5, 0.56, 0, 0.25, 0, 0x4b5a37).box(0.88, 0.09, 0.6, 0, 0.53, 0, 0x5a6b42).box(0.12, 0.12, 0.62, -0.28, 0.46, 0, 0x2a2f22).box(0.12, 0.12, 0.62, 0.28, 0.46, 0, 0x2a2f22).box(0.34, 0.005, 0.2, 0, 0.578, 0, 0xc9c19a).build(),
+  duffel: () => new Kit().round(0.76, 0.3, 0.38, 0.13, 0, 0.16, 0, 0x3f4a56).box(0.7, 0.015, 0.03, 0, 0.312, 0, 0x1c2024).box(0.05, 0.02, 0.4, -0.18, 0.31, 0, 0x22272c).box(0.05, 0.02, 0.4, 0.18, 0.31, 0, 0x22272c).build(),
+  crate: () => { const k = new Kit().box(0.86, 0.74, 0.72, 0, 0.38, 0, 0x98764c); for (const a of [-1, 1]) { k.box(0.9, 0.1, 0.03, 0, 0.4 + a * 0.3, 0.365, 0x7a5c39).box(0.9, 0.1, 0.03, 0, 0.4 + a * 0.3, -0.365, 0x7a5c39).box(0.1, 0.03, 0.76, a * 0.36, 0.765, 0, 0x7a5c39); } return k.box(0.5, 0.01, 0.22, 0, 0.757, 0, 0x2d2418).build(); },
+  airdrop: () => new Kit().box(1.8, 0.1, 1.2, 0, 0.05, 0, 0x5c4a32).box(1.7, 0.95, 1.1, 0, 0.58, 0, 0x4f5d3e).box(1.74, 0.05, 1.14, 0, 1.08, 0, 0x66764f).box(0.1, 1.1, 1.22, -0.5, 0.57, 0, 0xd8702a).box(0.1, 1.1, 1.22, 0.5, 0.57, 0, 0xd8702a).box(0.7, 0.01, 0.16, 0, 1.11, 0, 0xe8e3d0).build(),
+  bag: () => boxGeo.duffel(),
+};
+/** Field radio on a folding table. */
+export const radioGeo = () => { const k = new Kit().box(0.84, 0.04, 0.5, 0, 0.74, 0, 0x59603f); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.04, 0.72, 0.04, a * 0.36, 0.36, b * 0.2, 0x3b3f36);
+  return k.round(0.5, 0.26, 0.28, 0.03, -0.1, 0.9, 0, 0x3a4434).box(0.2, 0.12, 0.02, -0.2, 0.92, 0.145, 0x11150f).cyl(0.03, 0.03, 0.03, 0, 0.95, 0.15, 0xb9b59c, Math.PI / 2).cyl(0.03, 0.03, 0.03, 0.08, 0.95, 0.15, 0xb9b59c, Math.PI / 2).cyl(0.006, 0.012, 1.5, -0.3, 1.75, -0.08, 0xb8bcb8).round(0.07, 0.05, 0.2, 0.02, 0.28, 0.79, 0.05, 0x1b1e1c).build(); };
+export const METAL = new Set<string>(['barrel', 'fridge', 'locker', 'toolbox', 'gunlocker', 'medcab']);
+
+export function carGeo(color: number) {
+  const dark = 0x14181b, k = new Kit()
+    .round(1.8, 0.5, 4.3, 0.12, 0, 0.62, 0, color).round(1.62, 0.5, 2.0, 0.14, 0, 1.08, -0.25, dark).round(1.5, 0.06, 1.55, 0.03, 0, 1.34, -0.28, color)
+    .box(0.05, 0.5, 0.08, 0.76, 1.1, 0.5, color, -0.4).box(0.05, 0.5, 0.08, -0.76, 1.1, 0.5, color, -0.4)
+    .box(1.7, 0.02, 0.02, 0, 0.88, 0.92, 0x0c0c0c).box(1.3, 0.16, 0.05, 0, 0.6, 2.14, 0x1c1f21).box(1.74, 0.12, 0.1, 0, 0.42, 2.14, 0x2a2d2f).box(1.74, 0.12, 0.1, 0, 0.42, -2.14, 0x2a2d2f);
+  for (const a of [-1, 1]) { k.box(0.3, 0.12, 0.05, a * 0.68, 0.7, 2.14, 0xcfcab2).box(0.3, 0.1, 0.05, a * 0.68, 0.7, -2.14, 0x6a1a14); for (const b of [-1.35, 1.35]) k.cyl(0.33, 0.33, 0.22, a * 0.82, 0.33, b, 0x0e0e0f, 0, 0, Math.PI / 2, 16).cyl(0.17, 0.17, 0.23, a * 0.825, 0.33, b, 0x6f7275, 0, 0, Math.PI / 2, 10); }
+  return k.build();
+}
+
+export function treeGeo(r: Rng) { // bare trees: they keep the top-down view clear
+  const k = new Kit(), col = new THREE.Color(0x3a3128);
+  k.cyl(0.09, 0.2, 3.4, 0, 1.7, 0, 0x3d342a, 0, 0, 0, 7);
+  const branch = (x: number, y: number, z: number, yaw: number, tilt: number, len: number, rad: number, d: number) => {
+    const dx = Math.sin(yaw) * Math.sin(tilt), dy = Math.cos(tilt), dz = Math.cos(yaw) * Math.sin(tilt);
+    const g = new THREE.CylinderGeometry(rad * 0.5, rad, len, 4, 1, true).toNonIndexed(); g.translate(0, len / 2, 0); g.rotateX(tilt); g.rotateY(yaw); g.translate(x, y, z);
+    const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); k.parts.push(g);
+    if (d > 0) for (let i = 0; i < 3; i++) { const t = r.range(0.45, 0.95); branch(x + dx * len * t, y + dy * len * t, z + dz * len * t, yaw + r.range(-1.1, 1.1), tilt + r.range(-0.45, 0.45), len * 0.6, rad * 0.5, d - 1); }
+  };
+  for (let i = 0; i < 6; i++) branch(0, 1.9 + i * 0.25, 0, i * 2.4, r.range(0.7, 1.15), r.range(1.1, 1.7), 0.05, d2(i));
+  return k.build();
+}
+const d2 = (i: number) => i % 2 ? 1 : 2;
+export function rockGeo() {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, r = new Rng(4), n = p.count, seen = new Map<string, number>();
+  for (let i = 0; i < n; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(2)).join(), s = seen.get(k) ?? r.range(0.78, 1.15); seen.set(k, s); p.setXYZ(i, p.getX(i) * s, p.getY(i) * s * 0.75, p.getZ(i) * s); }
+  g.computeVertexNormals(); return g;
+}
+export function tentGeo(big: boolean) {
+  if (big) { const k = new Kit().box(4, 1.5, 5.6, 0, 0.75, 0, 0x4d5638); for (const s of [-1, 1]) k.box(2.35, 0.06, 5.9, s * 1.05, 1.92, 0, 0x5a6442, 0, 0, -s * 0.46); return k.box(0.1, 0.1, 5.9, 0, 2.42, 0, 0x3d4530).box(1.2, 1.3, 0.04, 0, 0.65, 2.82, 0x2b3021).build(); }
+  const k = new Kit(); for (const s of [-1, 1]) k.box(1.5, 0.04, 2.5, s * 0.5, 0.58, 0, s > 0 ? 0xa8622c : 0x9a5827, 0, 0, -s * 0.86);
+  return k.box(0.05, 0.05, 2.6, 0, 1.15, 0, 0x2a2420).box(1.5, 0.02, 2.2, 0, 0.02, 0, 0x3a3f34).build();
+}
+export const fireGeo = () => { const k = new Kit(); for (let i = 0; i < 9; i++) { const a = i * 0.698; k.round(0.2, 0.16, 0.16, 0.05, Math.cos(a) * 0.5, 0.07, Math.sin(a) * 0.5, 0x5b5a56, 0, a); } return k.cyl(0.05, 0.06, 0.8, 0, 0.12, 0, 0x2a1d14, Math.PI / 2 - 0.15, 0.4).cyl(0.05, 0.06, 0.8, 0, 0.14, 0, 0x22170f, Math.PI / 2 - 0.1, 2).build(); };
+export const pumpGeo = () => new Kit().box(0.6, 1.5, 0.45, 0, 0.75, 0, 0xb5b0a2).box(0.62, 0.3, 0.47, 0, 1.45, 0, 0x9a2b20).box(0.4, 0.25, 0.02, 0, 1.1, 0.235, 0x171b1c).box(0.1, 0.3, 0.12, 0.34, 0.95, 0, 0x22262a).box(1.1, 0.12, 1.6, 0, 0.06, 0, 0x77776f).build();
+export const lampGeo = (y: number) => new Kit().cyl(0.06, 0.09, y, 0, y / 2, 0, 0x2b2f31, 0, 0, 0, 8).box(0.08, 0.08, 1.5, 0, y, 0.7, 0x2b2f31).box(0.24, 0.08, 0.5, 0, y - 0.02, 1.5, 0x33383a).build();
+
+export function doorGeo(len: number, metal: boolean, h: number) {
+  const k = new Kit().box(len - 0.03, h - 0.03, 0.06, len / 2, 0, 0, metal ? 0x59656b : 0x6b4a30);
+  if (metal) k.box(len - 0.2, 0.2, 0.08, len / 2, -0.75, 0, 0x7b858a); else for (const y of [-0.45, 0.42]) k.box(len - 0.3, 0.6, 0.075, len / 2, y, 0, 0x7d5839);
+  return k.cyl(0.03, 0.03, 0.16, len - 0.1, 0, 0, 0xb79b55, Math.PI / 2).build();
+}
+
+/** Roof with world-scaled UVs. Origin at world zero. */
+export function roofGeo(r: Roof) {
+  const pos: number[] = [], uv: number[] = [], quad = (a: number[], b: number[], c: number[], d: number[], u: number, v: number) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); uv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v); };
+  const o = r.kind === 'gable' ? 0.35 : 0.12, x0 = r.x0 - o, x1 = r.x1 + o, z0 = r.z0 - o, z1 = r.z1 + o, y = 2.46, w = x1 - x0, d = z1 - z0;
+  if (r.kind === 'flat') {
+    const t = y + 0.28; quad([x0, t, z1], [x1, t, z1], [x1, t, z0], [x0, t, z0], w, d);
+    quad([x0, y, z1], [x1, y, z1], [x1, t, z1], [x0, t, z1], w, 0.3); quad([x1, y, z0], [x0, y, z0], [x0, t, z0], [x1, t, z0], w, 0.3); quad([x1, y, z1], [x1, y, z0], [x1, t, z0], [x1, t, z1], d, 0.3); quad([x0, y, z0], [x0, y, z1], [x0, t, z1], [x0, t, z0], d, 0.3);
+  } else if (w >= d) {
+    const t = y + d * 0.27, m = (z0 + z1) / 2, s = Math.hypot(d / 2, t - y);
+    quad([x0, y, z1], [x1, y, z1], [x1, t, m], [x0, t, m], w, s); quad([x1, y, z0], [x0, y, z0], [x0, t, m], [x1, t, m], w, s);
+    pos.push(x1, y, z1, x1, y, z0, x1, t, m, x0, y, z0, x0, y, z1, x0, t, m); uv.push(0, 0, d, 0, d / 2, 1.5, 0, 0, d, 0, d / 2, 1.5);
+  } else {
+    const t = y + w * 0.27, m = (x0 + x1) / 2, s = Math.hypot(w / 2, t - y);
+    quad([x1, y, z1], [x1, y, z0], [m, t, z0], [m, t, z1], d, s); quad([x0, y, z0], [x0, y, z1], [m, t, z1], [m, t, z0], d, s);
+    pos.push(x0, y, z1, x1, y, z1, m, t, z1, x1, y, z0, x0, y, z0, m, t, z0); uv.push(0, 0, w, 0, w / 2, 1.5, 0, 0, w, 0, w / 2, 1.5);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  return g;
+}
+
+/** Guns. Hands and reload animation anchor to the points given here. */
+export interface GunModel { root: THREE.Group; mag?: THREE.Mesh; pump?: THREE.Mesh; grip: THREE.Vector3; magAt: THREE.Vector3; rack: THREE.Vector3; hold: number; len: number }
+const BLK = 0x1d1f21, GRY = 0x34383a, WD = 0x5b3d26;
+export function gunModels(mat: THREE.Material): Record<string, GunModel> {
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const mk = (body: Kit, o: Omit<GunModel, 'root' | 'mag' | 'pump'>, mag?: Kit, pump?: Kit): GunModel => {
+    const root = new THREE.Group(); root.add(mesh(body.build(), mat));
+    const r: GunModel = { root, ...o };
+    if (mag) { r.mag = mesh(mag.build(), mat); root.add(r.mag); }
+    if (pump) { r.pump = mesh(pump.build(), mat); root.add(r.pump); }
+    return r;
+  };
+  return {
+    carbine: mk(new Kit().box(0.045, 0.075, 0.24, 0, 0.02, 0.06, BLK).box(0.05, 0.06, 0.24, 0, 0.025, 0.3, GRY).cyl(0.011, 0.011, 0.2, 0, 0.03, 0.5, BLK, Math.PI / 2).cyl(0.016, 0.016, 0.05, 0, 0.03, 0.59, BLK, Math.PI / 2).box(0.035, 0.1, 0.045, 0, -0.055, -0.02, BLK, 0.3).box(0.035, 0.05, 0.14, 0, 0.015, -0.13, BLK).box(0.04, 0.11, 0.08, 0, -0.005, -0.21, GRY).box(0.035, 0.05, 0.07, 0, 0.085, 0.07, BLK).box(0.026, 0.026, 0.006, 0, 0.088, 0.036, 0x552211).box(0.03, 0.03, 0.09, 0.04, 0.03, 0.36, GRY),
+      { grip: V(0, -0.015, 0.3), magAt: V(0, -0.09, 0.1), rack: V(0.03, 0.05, -0.05), hold: 0.31, len: 0.6 }, new Kit().box(0.026, 0.16, 0.06, 0, -0.08, 0.105, GRY, 0.18)),
+    shotgun: mk(new Kit().box(0.045, 0.07, 0.22, 0, 0.015, 0.04, BLK).cyl(0.015, 0.015, 0.52, 0, 0.035, 0.4, BLK, Math.PI / 2).cyl(0.014, 0.014, 0.42, 0, 0, 0.35, GRY, Math.PI / 2).box(0.04, 0.06, 0.2, 0, -0.03, -0.13, WD, -0.22).box(0.042, 0.1, 0.1, 0, -0.06, -0.24, WD),
+      { grip: V(0, -0.01, 0.34), magAt: V(0, -0.05, 0.08), rack: V(0, -0.01, 0.26), hold: 0.33, len: 0.67 }, undefined, new Kit().box(0.05, 0.05, 0.17, 0, -0.002, 0.34, WD)),
+    pistol: mk(new Kit().box(0.032, 0.035, 0.2, 0, 0.03, 0.07, BLK).box(0.028, 0.02, 0.16, 0, 0.005, 0.06, GRY).box(0.03, 0.11, 0.045, 0, -0.045, -0.01, BLK, 0.2),
+      { grip: V(0.02, -0.05, 0.01), magAt: V(0, -0.12, -0.01), rack: V(0, 0.05, 0.02), hold: 0.5, len: 0.2 }, new Kit().box(0.02, 0.1, 0.03, 0, -0.055, -0.012, GRY, 0.2)),
+    smg: mk(new Kit().box(0.045, 0.08, 0.26, 0, 0.02, 0.06, BLK).round(0.055, 0.065, 0.16, 0.02, 0, 0.005, 0.25, BLK).cyl(0.012, 0.012, 0.12, 0, 0.035, 0.36, GRY, Math.PI / 2).box(0.035, 0.1, 0.045, 0, -0.06, -0.03, BLK, 0.3).box(0.015, 0.015, 0.2, 0.02, 0.02, -0.16, GRY).box(0.015, 0.015, 0.2, -0.02, 0.02, -0.16, GRY).box(0.04, 0.1, 0.03, 0, 0, -0.26, BLK).box(0.02, 0.03, 0.02, 0, 0.075, 0.3, BLK),
+      { grip: V(0, -0.02, 0.25), magAt: V(0, -0.1, 0.12), rack: V(0.03, 0.05, 0.2), hold: 0.34, len: 0.42 }, new Kit().box(0.024, 0.17, 0.045, 0, -0.09, 0.13, GRY, 0.28)),
+    rifle: mk(new Kit().box(0.045, 0.05, 0.34, 0, -0.005, 0.12, WD).box(0.04, 0.06, 0.16, 0, -0.03, -0.12, WD, -0.22).box(0.042, 0.11, 0.14, 0, -0.06, -0.25, WD).cyl(0.014, 0.011, 0.62, 0, 0.035, 0.45, BLK, Math.PI / 2).box(0.035, 0.035, 0.2, 0, 0.03, 0.04, BLK).cyl(0.022, 0.022, 0.24, 0, 0.095, 0.06, BLK, Math.PI / 2).cyl(0.03, 0.022, 0.06, 0, 0.095, 0.2, BLK, Math.PI / 2).box(0.015, 0.04, 0.015, 0, 0.07, 0.0, BLK).box(0.015, 0.04, 0.015, 0, 0.07, 0.12, BLK),
+      { grip: V(0, -0.02, 0.28), magAt: V(0, 0.05, 0.06), rack: V(-0.05, 0.03, 0.02), hold: 0.33, len: 0.76 }, undefined, new Kit().cyl(0.008, 0.008, 0.07, -0.045, 0.03, -0.03, 0xa4a8aa, 0, 0, Math.PI / 2).cyl(0.014, 0.014, 0.02, -0.08, 0.02, -0.03, 0xa4a8aa, 0, 0, Math.PI / 2)),
+    hands: mk(new Kit().box(0.001, 0.001, 0.001, 0, 0, 0, BLK), { grip: V(0.18, -0.02, 0.02), magAt: V(0, 0, 0), rack: V(0, 0, 0), hold: 0.4, len: 0.1 }),
+  };
+}
+
+const magGeo = (w: number, l: number) => () => new Kit().box(w, 0.04, l, 0, 0.02, 0, 0x3a3d40).box(w * 0.7, 0.03, 0.03, 0, 0.03, l / 2, 0xc39a45).build();
+const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
+  pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22),
+  shells: () => new Kit().box(0.18, 0.1, 0.13, 0, 0.05, 0, 0x9a2b20).box(0.185, 0.03, 0.135, 0, 0.05, 0, 0xd8cfa8).build(), r308: () => new Kit().box(0.18, 0.09, 0.12, 0, 0.045, 0, 0x35523f).box(0.185, 0.03, 0.125, 0, 0.05, 0, 0xc39a45).build(),
+  bandage: () => new Kit().cyl(0.06, 0.06, 0.1, 0, 0.06, 0, 0xe2ddcc, Math.PI / 2, 0.4).box(0.16, 0.01, 0.09, 0.06, 0.006, 0, 0xd2ccb8).build(), medkit: () => new Kit().round(0.34, 0.14, 0.26, 0.03, 0, 0.07, 0, 0xb02a22).box(0.18, 0.01, 0.05, 0, 0.142, 0, 0xeeeeea).box(0.05, 0.01, 0.18, 0, 0.142, 0, 0xeeeeea).build(),
+  frag: () => new Kit().round(0.1, 0.12, 0.1, 0.04, 0, 0.06, 0, 0x3a4a2c).cyl(0.02, 0.02, 0.05, 0, 0.14, 0, 0x8d8d80).build(), plank: () => new Kit().box(1, 0.04, 0.14, 0, 0.02, 0, 0x8f6f48).box(1, 0.04, 0.14, 0.04, 0.06, 0.05, 0x9a7a52, 0, 0.12).build(),
+  vest1: () => new Kit().round(0.44, 0.1, 0.5, 0.04, 0, 0.05, 0, 0x2b3138).box(0.3, 0.02, 0.1, 0, 0.1, 0.08, 0x8e9499).build(), vest2: () => new Kit().round(0.46, 0.13, 0.52, 0.04, 0, 0.065, 0, 0x6d6048).box(0.1, 0.05, 0.14, -0.13, 0.14, -0.1, 0x57503c).box(0.1, 0.05, 0.14, 0, 0.14, -0.1, 0x57503c).box(0.1, 0.05, 0.14, 0.13, 0.14, -0.1, 0x57503c).build(),
+  pack1: () => new Kit().round(0.34, 0.18, 0.42, 0.07, 0, 0.09, 0, 0x8a3038).round(0.24, 0.08, 0.2, 0.03, 0, 0.18, 0.08, 0x6f252c).build(), pack2: () => new Kit().round(0.38, 0.22, 0.52, 0.08, 0, 0.11, 0, 0x3a5f6e).round(0.28, 0.1, 0.24, 0.04, 0, 0.22, 0.1, 0x2c4a56).build(), pack3: () => new Kit().round(0.46, 0.26, 0.6, 0.07, 0, 0.13, 0, 0x565c3e).round(0.14, 0.12, 0.2, 0.03, -0.14, 0.26, 0.1, 0x464b32).round(0.14, 0.12, 0.2, 0.03, 0.14, 0.26, 0.1, 0x464b32).build(),
+};
+const itemCache = new Map<string, THREE.BufferGeometry>();
+/** A model for something lying on the floor. */
+export function itemModel(it: Item, mat: THREE.Material): THREE.Object3D {
+  if (it.gun) { const g = gunModels(mat)[it.gun.def.id].root, o = new THREE.Group(); g.rotation.z = Math.PI / 2; g.position.y = 0.05; g.scale.setScalar(1.25); o.add(g); return o; }
+  let g = itemCache.get(it.id); if (!g) { g = ITEM[it.id as Exclude<ItemId, 'gun'>](); itemCache.set(it.id, g); }
+  const m = mesh(g, mat); m.scale.setScalar(it.id === 'plank' ? 1 : 1.3); return m;
+}
+export const chuteGeo = () => { const g = new THREE.SphereGeometry(2.6, 14, 6, 0, Math.PI * 2, 0, 1.1).toNonIndexed(), n = g.attributes.position.count, c = new Float32Array(n * 3), a = new THREE.Color(0xd8702a), b = new THREE.Color(0xd8d2c0); for (let i = 0; i < n; i++) { const t = i - i % 3, seg = Math.floor((Math.atan2(g.attributes.position.getZ(t) + 0.01, g.attributes.position.getX(t)) + 3.15) / 0.449) % 2, q = seg ? a : b; c.set([q.r, q.g, q.b], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };

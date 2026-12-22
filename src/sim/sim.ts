@@ -1,0 +1,558 @@
+// The game simulation. No rendering, no DOM, no wall-clock: feed it one PlayerInput per player per tick.
+// It plays three roles. solo: everything in one place. server: decides everything, skips the scenery (debris, ragdolls).
+// client: a copy that obeys the server, predicts its own player and makes its own scenery (see net/replica.ts).
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Vector3 } from 'three';
+import { BOUND, CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { clamp, Rng } from './rng.ts';
+import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
+import { Field, Nav, UNREACHABLE } from './nav.ts';
+import { generate, type WorldMap } from './worldgen.ts';
+import { Stream, type StoredProp } from './stream.ts';
+import { CONTAINERS, gunItem, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
+import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
+import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
+import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
+import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
+import { updateCorpses, type Corpse } from './ragdoll.ts';
+
+export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed';
+export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat }> = {
+  crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
+  barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
+  table: { h: [0.65, 0.38, 0.4], mass: 30, hp: 80, mat: 'wood' },
+  chair: { h: [0.22, 0.45, 0.22], mass: 7, hp: 30, mat: 'wood' },
+  sofa: { h: [0.95, 0.38, 0.42], mass: 65, hp: 120, mat: 'fabric' },
+  shelf: { h: [0.75, 0.75, 0.2], mass: 70, hp: 130, mat: 'wood' },
+  bed: { h: [0.7, 0.3, 0.45], mass: 60, hp: 120, mat: 'fabric' },
+};
+export interface Prop { id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean }
+export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
+export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number }
+/** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
+export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
+export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
+export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean }
+export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
+
+export type Tag =
+  | { kind: 'block'; mat: Mat; b: Block } | { kind: 'glass'; mat: Mat; w: Window } | { kind: 'board'; mat: Mat; w: Window; board: Board }
+  | { kind: 'door'; mat: Mat; d: Door } | { kind: 'prop'; mat: Mat; p: Prop } | { kind: 'car'; mat: Mat; car: number } | { kind: 'static'; mat: Mat };
+
+export type SimEvent =
+  | { t: 'shot'; p: number; weapon: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; shot: Shot }
+  | { t: 'trace'; a: Vector3; b: Vector3 }
+  | { t: 'impact'; x: number; y: number; z: number; nx: number; ny: number; nz: number; mat: Mat; block: number }
+  | { t: 'ricochet'; x: number; y: number; z: number }
+  | { t: 'blood'; x: number; y: number; z: number; dx: number; dy: number; dz: number; amount: number }
+  | { t: 'sever'; x: number; y: number; z: number; head: boolean }
+  | { t: 'ragdoll'; z: number; x: number; mask: number; v: number[]; part: number; push: number[]; gib: boolean }
+  | { t: 'debris'; x: number; a: [number, number, number, number, number, number, Mat, number, number, number, number] }
+  | { t: 'kill'; p: number; type: ZType; x: number; z: number; head: boolean }
+  | { t: 'break'; x: number; y: number; z: number; mat: Mat; size: number }
+  | { t: 'glass'; x: number; y: number; z: number; axis: 'x' | 'z'; len: number; dx: number; dz: number }
+  | { t: 'blockHurt'; b: Block } | { t: 'blockBreak'; b: Block; collapse: boolean; dx: number; dz: number } | { t: 'collapse'; n: number; x: number; z: number }
+  | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
+  | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
+  | { t: 'explosion'; x: number; y: number; z: number; r: number }
+  | { t: 'sound'; id: string; x: number; z: number; p?: number }
+  | { t: 'step'; x: number; z: number; loud: number; p: number }
+  | { t: 'groan'; x: number; z: number; kind: ZType; mood: 'idle' | 'alert' | 'attack' }
+  | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
+  | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
+  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number }
+  | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
+  | { t: 'msg'; p: number; text: string }
+  | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
+  | { t: 'plane'; x: number; z: number; yaw: number };
+
+export type PingKind = 'go' | 'danger' | 'loot';
+/** A gunshot's own effects: every client works these out from the shot itself. */
+const FROM_SHOTS = new Set(['trace', 'impact', 'ricochet', 'blood']);
+export type Role = 'solo' | 'server' | 'client';
+
+export const SEEN = 64; // map fog: 64 x 64 cells of 8 m
+
+const MAX_DEBRIS = 260;
+/** Seconds on the ground before you are lost; less each time you go down in a day. */
+export const DOWN = { time: 45, less: 10, least: 15 };
+
+export class Sim {
+  world: RAPIER.World;
+  kcc: RAPIER.KinematicCharacterController;
+  rng: Rng;
+  tick = 0; time = 0;
+  st: Structures; nav: Nav;
+  tags = new Map<number, Tag>();
+  players = new Map<number, Player>();
+  zombies: Zombie[] = [];
+  corpses: Corpse[] = [];
+  props: Prop[] = [];
+  debris: Debris[] = [];
+  nades: Nade[] = [];
+  ground: Ground[] = [];
+  cars: Car[] = [];
+  containers: Container[] = [];
+  projectiles: Projectile[] = [];
+  events: SimEvent[] = [];
+  map: WorldMap;
+  stream: Stream;
+  noiseField = new Field();
+  noiseAt: { x: number; z: number; t: number } | null = null;
+  seen = new Uint8Array(SEEN * SEEN);
+
+  day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
+  toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0; stay = false;
+  private camp: { x: number; z: number } | null = null;
+  private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
+  /** Testing switches, driven by dev.ts. */
+  dev = { god: false, ammo: false, clock: 1 };
+  kills = 0; over = false;
+  /** auth: this copy decides what happens. headless: nobody is looking at it, so leave out the scenery. */
+  auth: boolean; headless: boolean;
+  /** Client only: re-running old input after a correction, so no sounds or shots. */
+  replaying = false;
+  /** Server only: the player whose own prediction already covers what is being emitted. */
+  quiet = 0;
+  inShots = false; shooter = 0;
+  /** Client only: where the world is loaded around, and how much of the horde the server says is left. */
+  view: { x: number; z: number } | null = null; left = 0;
+  radios: Radio[] = []; call: Call | null = null;
+  /** Containers whose contents changed since the server last told its clients. */
+  touched = new Set<number>();
+  nextId = 1;
+  private fuses: { x: number; y: number; z: number; t: number; r: number; dmg: number; owner: number }[] = [];
+  private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  private navVer = -1;
+
+  /** RAPIER.init() must have resolved before constructing. */
+  constructor(seed = 1, build = generate, role: Role = 'solo') {
+    this.auth = role !== 'client'; this.headless = role === 'server';
+    this.rng = new Rng(seed);
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = TICK;
+    this.kcc = this.world.createCharacterController(0.02);
+    this.kcc.setApplyImpulsesToDynamicBodies(true);
+    this.kcc.setCharacterMass(85);
+    this.st = new Structures(this);
+    this.nav = new Nav(this.st);
+    this.stream = new Stream(this);
+    const g = this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setCollisionGroups(GROUPS.world).setFriction(0.9));
+    this.tag(g, { kind: 'static', mat: 'fabric' });
+    this.map = build(this, seed);
+    this.nav.rebuild();
+    this.stream.index();
+    placeRadios(this);
+    this.dropAt = CYCLE.day(1) * 0.45;
+  }
+
+  emit(e: SimEvent) {
+    if (this.replaying) return;
+    if (this.headless) {
+      if (this.inShots && FROM_SHOTS.has(e.t)) return;
+      if (this.quiet) (e as any).own = this.quiet;
+    }
+    this.events.push(e);
+  }
+  tag(c: RAPIER.Collider, t: Tag) { this.tags.set(c.handle, t); }
+  untag(c: RAPIER.Collider) { this.tags.delete(c.handle); this.world.removeCollider(c, true); }
+
+  addPlayer(id: number, x?: number, z?: number) {
+    const mate = [...this.players.values()].find(p => p.alive && !p.away && !p.down), by = mate ?? this.map.start, r = mate ? 1.3 : 0; // beside a friend, each on their own side
+    const s = x !== undefined && z !== undefined ? { x, z } : this.openNear(by.x + Math.sin(id * 1.7) * r, by.z + Math.cos(id * 1.7) * r);
+    const p = createPlayer(this, id, s.x, s.z);
+    this.players.set(id, p); this.settle(p);
+    return p;
+  }
+  /** Move a body at once instead of waiting for the next physics step, to run several inputs in one tick. */
+  place(p: Player) { p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, false); this.world.propagateModifiedBodyPositionsToColliders(); }
+  /** Points the world is kept loaded around. */
+  focus(): { x: number; z: number }[] {
+    if (this.view) return [this.view];
+    const up = [...this.players.values()].filter(p => p.alive && !p.away);
+    return up.length ? up : [...this.players.values()];
+  }
+  /** Load the surroundings at once, after a spawn or a teleport. */
+  private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
+  teleport(p: Player, x: number, z: number) {
+    const s = this.openNear(clamp(x, -BOUND + 2, BOUND - 2), clamp(z, -BOUND + 2, BOUND - 2));
+    p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1;
+    p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
+    this.settle(p);
+  }
+  openNear(x: number, z: number) {
+    for (let r = 0; r < 12; r += 0.5) for (let a = 0; a < 6.28; a += r ? 0.5 / r : 7) {
+      const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, c = cellAt(u, v);
+      if (c >= 0 && this.nav.cost[c] === 1) return { x: u, z: v };
+    }
+    return { x, z };
+  }
+  nearestPlayer(x: number, z: number) {
+    let best: Player | null = null, bd = 1e9;
+    for (const p of this.players.values()) if (p.alive) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    return { p: best as Player | null, d: bd };
+  }
+  /** Who a zombie goes for: the nearest, but it prefers people who are still standing. */
+  prey(x: number, z: number) {
+    let best: Player | null = null, bs = 1e9, d = 1e9;
+    for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = Math.hypot(p.x - x, p.z - z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
+    return { p: best as Player | null, d };
+  }
+  indoors(x: number, z: number) { const c = cellAt(x, z), g = c < 0 ? 0 : this.map.ground[c]; return g >= 4 && g <= 6; }
+  /** Open ground in a ring around a point, reachable on foot, outdoors. */
+  findSpot(cx: number, cz: number, min: number, max: number, dir?: number, f?: Field) {
+    for (let i = 0; i < 40; i++) {
+      const a = dir === undefined ? this.rng.range(0, 6.283) : dir + this.rng.range(-0.35, 0.35) * (1 + i * 0.12), R = this.rng.range(min, max);
+      const x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R;
+      if (Math.abs(x) > BOUND || Math.abs(z) > BOUND || !this.nav.isOpen(x, z) || this.indoors(x, z) || this.nearestPlayer(x, z).d < min * 0.9) continue;
+      if (f) { const l = f.local(cellAt(x, z)); if (l >= 0 && f.dist[l] >= UNREACHABLE) continue; }
+      return { x, z };
+    }
+    return null;
+  }
+  removeZombie(z: Zombie) { this.world.removeRigidBody(z.body); this.zombies.splice(this.zombies.indexOf(z), 1); z.alive = false; }
+
+  // --- queries ---
+  castRay(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, groups: number, ignore?: RAPIER.Collider) {
+    const r = this.ray;
+    r.origin.x = ox; r.origin.y = oy; r.origin.z = oz; r.dir.x = dx; r.dir.y = dy; r.dir.z = dz;
+    return this.world.castRayAndGetNormal(r, max, false, undefined, groups, ignore);
+  }
+  canSee(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz);
+    if (d < 0.3) return true;
+    const r = this.ray;
+    r.origin.x = ax; r.origin.y = ay; r.origin.z = az; r.dir.x = dx / d; r.dir.y = dy / d; r.dir.z = dz / d;
+    return this.world.castRay(r, d - 0.05, true, undefined, GROUPS.qSight) === null;
+  }
+
+  // --- world interactions ---
+  noise(x: number, z: number, radius: number) {
+    if (!this.auth) return;
+    let heard = false;
+    for (const zb of this.zombies) if (Math.hypot(zb.x - x, zb.z - z) < radius) {
+      heard = true;
+      if (!zb.aware) zb.alert = Math.max(zb.alert, 12);
+    }
+    if (heard && (!this.noiseAt || radius > 6)) this.noiseAt = { x, z, t: 12 };
+  }
+
+  spawnProp(s: StoredProp) {
+    const d = PROPS[s.kind];
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(s.x, s.y < 0 ? d.h[1] + 0.005 : s.y, s.z)
+      .setRotation(s.q).setLinearDamping(0.6).setAngularDamping(0.8).setSleeping(true));
+    const desc = s.kind === 'barrel' ? RAPIER.ColliderDesc.cylinder(d.h[1], d.h[0]) : RAPIER.ColliderDesc.cuboid(...d.h);
+    const col = this.world.createCollider(desc.setMass(d.mass).setFriction(0.8).setCollisionGroups(GROUPS.prop), body);
+    const p: Prop = { id: this.nextId++, kind: s.kind, body, col, hp: s.hp < 0 ? d.hp : s.hp, alive: true };
+    this.tag(col, { kind: 'prop', mat: d.mat, p });
+    this.props.push(p);
+    return p;
+  }
+  addProp(kind: PropKind, x: number, z: number, yaw = 0) { return this.spawnProp({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
+  removeProp(p: Prop) { p.alive = false; this.untag(p.col); this.world.removeRigidBody(p.body); this.props.splice(this.props.indexOf(p), 1); }
+
+  addCar(x: number, z: number, yaw: number, color: number, alarm: boolean) {
+    const id = this.cars.length;
+    this.cars.push({ id, x, z, yaw, color, alarm: alarm ? 0 : -1, hits: 0 });
+    this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
+  }
+  addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[]) {
+    const h = CONTAINERS[kind].h, c: Container = { id: this.containers.length, kind, x, z, yaw, items, searched: false };
+    this.containers.push(c); this.touched.add(c.id);
+    if (kind !== 'bag') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
+    return c;
+  }
+  dropItem(item: Item, x: number, z: number, auto = -1) {
+    if (!this.auth) return;
+    this.ground.push({ id: this.nextId++, item, x: x + this.rng.range(-0.25, 0.25), z: z + this.rng.range(-0.25, 0.25), yaw: this.rng.range(0, 6.28), auto });
+    if (this.ground.length > 250) this.ground.shift();
+  }
+
+  damageProp(p: Prop, dmg: number, dx: number, dz: number) {
+    if (!p.alive) return;
+    p.hp -= dmg;
+    if (p.hp > 0) return;
+    const t = { ...p.body.translation() }, d = PROPS[p.kind];
+    this.removeProp(p);
+    if (p.kind === 'barrel') this.fuses.push({ x: t.x, y: 0.6, z: t.z, t: 0.06 + this.rng.next() * 0.12, r: 6, dmg: 260, owner: this.shooter });
+    const r = this.rng;
+    for (let i = 0; i < 7; i++) this.spawnDebris(t.x + r.range(-1, 1) * d.h[0] * 0.6, t.y + r.range(-0.5, 0.6) * d.h[1], t.z + r.range(-1, 1) * d.h[2] * 0.6,
+      d.h[0] * r.range(0.2, 0.55), 0.03, r.range(0.05, 0.12), d.mat, dx * 2 + r.range(-1.5, 1.5), r.range(0.5, 2.5), dz * 2 + r.range(-1.5, 1.5), r.range(0, 3));
+    this.emit({ t: 'break', x: t.x, y: t.y, z: t.z, mat: d.mat, size: 1 });
+    this.noise(t.x, t.z, 12);
+  }
+  spawnDebris(x: number, y: number, z: number, hx: number, hy: number, hz: number, mat: Mat, vx: number, vy: number, vz: number, yaw = 0) {
+    if (this.headless) { this.emit({ t: 'debris', x, a: [x, y, z, hx, hy, hz, mat, vx, vy, vz, yaw] }); return; }
+    if (this.view && Math.hypot(this.view.x - x, this.view.z - z) > 45) return;
+    if (this.debris.length >= MAX_DEBRIS) this.world.removeRigidBody(this.debris.shift()!.body);
+    const r = this.rng;
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(vx, vy, vz)
+      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
+      .setAngvel({ x: r.range(-5, 5), y: r.range(-5, 5), z: r.range(-5, 5) }).setAngularDamping(0.6).setLinearDamping(0.1));
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx * 0.95, hy * 0.95, hz * 0.95).setDensity(MATERIALS[mat].density)
+      .setFriction(0.8).setRestitution(0.1).setCollisionGroups(GROUPS.debris), body);
+    this.debris.push({ id: this.nextId++, body, hx, hy, hz, mat, seed: r.next() });
+  }
+
+  hitCar(id: number) {
+    const c = this.cars[id];
+    c.hits++;
+    if (c.alarm === 0) { c.alarm = 14; for (const p of this.players.keys()) this.emit({ t: 'msg', p, text: 'Car alarm! Everything heard that.' }); }
+  }
+
+  /** Throw loose scenery about. */
+  blast(x: number, y: number, z: number, r: number) {
+    for (const d of this.debris) this.push(d.body, 9, x, y, z, r);
+    for (const c of this.corpses) if (c.bodies) for (const b of c.bodies) if (b) this.push(b, 10, x, y, z, r);
+  }
+  private push(b: RAPIER.RigidBody, k: number, x: number, y: number, z: number, r: number) {
+    const t = b.translation(), dx = t.x - x, dy = t.y - y + 0.6, dz = t.z - z, d = Math.hypot(dx, dy, dz) + 0.05;
+    if (d > r * 1.2) return;
+    const f = k * b.mass() * (1 - d / (r * 1.2));
+    b.applyImpulse({ x: dx / d * f, y: dy / d * f + f * 0.25, z: dz / d * f }, true);
+  }
+  explode(x: number, y: number, z: number, r: number, dmg: number, owner = 0) {
+    this.shooter = owner;
+    this.emit({ t: 'explosion', x, y, z, r });
+    this.noise(x, z, 60);
+    for (const b of this.st.blocksNear(x, z, r * 0.6 + 0.5)) {
+      if (!b.alive) continue;
+      const dx = b.x - x, dy = b.y - y, dz = b.z - z, d = Math.hypot(dx, dy, dz);
+      if (d < r * 0.6) this.st.damageBlock(b, dmg * 1.5 * (1 - d / (r * 0.6)) ** 1.1, dx / (d + 0.1) * 2, dz / (d + 0.1) * 2);
+    }
+    for (const w of this.st.windows) {
+      const d = Math.hypot(w.x - x, w.z - z);
+      if (d < r * 1.8) { this.st.breakGlass(w); for (const b of w.boards) this.st.damageBoard(w, b, dmg * Math.max(0, 1 - d / r), 0, 0); }
+    }
+    for (const d of this.st.doors) {
+      const k = Math.hypot(d.hx - x, d.hz - z);
+      if (k < r * 0.8) this.st.damageDoor(d, dmg * 1.6 * (1 - k / (r * 0.8)), (d.hx - x) / (k + 0.1), (d.hz - z) / (k + 0.1));
+    }
+    this.blast(x, y, z, r);
+    for (const p of [...this.props]) {
+      if (!p.alive) continue;
+      this.push(p.body, 10, x, y, z, r);
+      const t = p.body.translation(), d = Math.hypot(t.x - x, t.z - z);
+      if (d < r) this.damageProp(p, dmg * (1 - d / r), (t.x - x) / (d + 0.1), (t.z - z) / (d + 0.1));
+    }
+    const dir = new Vector3();
+    for (const zb of [...this.zombies]) {
+      const d = Math.hypot(zb.x - x, zb.z - z);
+      if (d > r) continue;
+      const cover = this.canSee(x, y + 0.3, z, zb.x, 1.2, zb.z) ? 1 : 0.35;
+      const f = (1 - d / r) * cover;
+      dir.set((zb.x - x) / (d + 0.1), 0.5, (zb.z - z) / (d + 0.1));
+      const parts = [1, 7, 9, 3, 5, 8, 10, 0];
+      const n = f > 0.45 ? 4 : f > 0.2 ? 2 : 1;
+      for (let i = 0; i < n && zb.alive; i++) damageZombie(this, zb, this.rng.pick(parts), dmg * f * 1.2, dir, 620 * f, true);
+    }
+    for (const p of this.players.values()) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < r && p.alive) {
+        const cover = this.canSee(x, y + 0.3, z, p.x, p.prone > 0.5 ? 0.3 : p.crouch > 0.5 ? 0.8 : 1.3, p.z) ? 1 : 0.2;
+        this.hurtPlayer(p, 130 * (1 - d / r) ** 1.4 * cover * (owner && owner !== p.id ? FRIENDLY : 1), 0.5, (p.x - x) / (d + 0.1), (p.z - z) / (d + 0.1));
+      }
+    }
+    this.st.updateSupport(); this.shooter = 0;
+  }
+
+  hurtPlayer(p: Player, dmg: number, bleed: number, dx: number, dz: number) {
+    if (!this.auth || !p.alive || p.away || p.air > 0 || dmg < 0.5 || this.dev.god) return;
+    if (p.down) { // hits on the ground cost time, not health
+      p.down -= dmg * 0.3; this.emit({ t: 'hurt', p: p.id, dmg, dx, dz }); this.emit({ t: 'blood', x: p.x, y: 0.3, z: p.z, dx, dy: 0, dz, amount: 0.6 });
+      if (p.down <= 0) this.killPlayer(p);
+      return;
+    }
+    if (p.vest) {
+      const v = VESTS[p.vest.id]!;
+      p.vest.dura! -= dmg; dmg *= 1 - v.block; bleed *= 0.5;
+      if (p.vest.dura! <= 0) { p.vest = null; this.emit({ t: 'msg', p: p.id, text: 'Your armour is ruined' }); }
+    }
+    p.hp -= dmg; p.pain = Math.min(1, p.pain + dmg / 30);
+    p.vx += dx * 1.6; p.vz += dz * 1.6;
+    if (this.rng.next() < bleed) p.bleed = Math.min(3, p.bleed + 1);
+    this.emit({ t: 'hurt', p: p.id, dmg, dx, dz });
+    this.emit({ t: 'blood', x: p.x, y: 1.2, z: p.z, dx, dy: 0, dz, amount: 0.6 });
+    if (p.hp <= 0) this.dropPlayer(p);
+  }
+  /** Out of health. With a friend still on their feet you go down and can be helped up; otherwise that was it. */
+  dropPlayer(p: Player) {
+    if (!this.auth) { p.hp = 0.01; return; }
+    const ps = [...this.players.values()];
+    if (!ps.some(q => q !== p && q.alive && !q.down)) { for (const q of ps) if (q.alive) this.killPlayer(q); return; }
+    p.hp = 0; p.bleed = 0; p.down = Math.max(DOWN.least, DOWN.time - DOWN.less * p.downs++); p.helped = 0;
+    p.open = -1; p.reload = null; p.action = null; p.climb = null;
+    this.emit({ t: 'down', p: p.id });
+  }
+  killPlayer(p: Player) {
+    p.hp = 0; p.alive = false; p.down = 0; p.open = -1; p.action = null; p.reload = null; p.climb = null;
+    this.emit({ t: 'died', p: p.id });
+    if (![...this.players.values()].some(q => q.alive)) { this.over = true; this.emit({ t: 'over' }); return; }
+    // The gear stays where they fell.
+    const items: Item[] = [];
+    for (const g of p.guns) if (g) items.push(gunItem(g));
+    for (const i of [p.pack, p.vest, ...p.inv]) if (i) stash(items, i);
+    p.guns = [null, null, null]; p.pack = p.vest = null; p.inv = [];
+    if (items.length) { const c = this.addContainer('bag', p.x, p.z, p.yaw, items); c.searched = true; this.emit({ t: 'container', c }); }
+    this.banner(`${p.name} is gone`, 'Call for help on a radio to bring them back');
+  }
+
+  // --- day, night and the horde ---
+  get phaseLen() { return this.phase === 'day' ? CYCLE.day(this.day) : CYCLE.night(this.day); }
+  /** Hour of the day, 0 to 24. */
+  get hour() { const k = clamp(1 - this.phaseT / this.phaseLen, 0, 1); return this.phase === 'day' ? 6 + 14 * k : (20 + 10 * k) % 24; }
+  /** Daylight, 0 to 1. */
+  get light() {
+    if (this.phase === 'night') return this.toSpawn.length ? 0 : 0.35 * clamp(1 - this.phaseT / 14, 0, 1);
+    return Math.min(clamp(0.35 + (this.phaseLen - this.phaseT) / 15, 0, 1), clamp(this.phaseT / CYCLE.warn, 0, 1));
+  }
+  private centre() {
+    let x = 0, z = 0, n = 0;
+    for (const p of this.players.values()) if (p.alive) { x += p.x; z += p.z; n++; }
+    return n ? { x: x / n, z: z / n } : null;
+  }
+  banner(big: string, small: string) { this.emit({ t: 'banner', big, small }); }
+
+  startNight() {
+    const n = this.day, c = this.centre(), r = this.rng;
+    this.phase = 'night'; this.phaseT = CYCLE.night(n);
+    this.stay = !!(c && this.camp && Math.hypot(c.x - this.camp.x, c.z - this.camp.z) < CYCLE.stayRadius);
+    const count = Math.round(CYCLE.horde(n) * (this.stay ? 1 + CYCLE.stayBonus : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
+    this.toSpawn = Array.from({ length: count }, (): ZType => r.next() < run ? 'runner' : 'walker');
+    for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
+    this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
+    this.waveDir = r.range(0, 6.283);
+    for (const p of this.players.values()) p.light = true;
+    this.emit({ t: 'phase', phase: 'night', day: n });
+    this.banner(`Night ${n}`, this.stay ? 'They remember this place: a bigger horde is coming' : `${count} of them have your scent`);
+  }
+  startDay() {
+    const c = this.centre(), r = this.rng;
+    this.camp = c; this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false; this.toSpawn = [];
+    for (const z of this.zombies) z.horde = false; // survivors of the night become wanderers
+    this.dropAt = this.phaseT * r.range(0.55, 0.8);
+    // The dead drift back in, a little nastier every day. Loot does not.
+    for (let i = 0; i < 30 + this.day * 8; i++) {
+      const x = r.range(-240, 240), z = r.range(-240, 240);
+      if (!this.nav.isOpen(x, z) || this.nearestPlayer(x, z).d < 80) continue;
+      this.stream.addPop(x, z, r.next() < CYCLE.runners(this.day) ? 'runner' : r.next() < 0.01 * this.day ? 'brute' : 'walker');
+    }
+    for (const p of this.players.values()) { p.light = false; p.downs = 0; }
+    this.emit({ t: 'phase', phase: 'day', day: this.day });
+    this.banner(`Day ${this.day}`, 'Stay here tonight and they come in greater numbers');
+  }
+  /** A horde zombie that fell too far behind rejoins the queue. */
+  recycle(type: ZType) { if (this.phase === 'night') this.toSpawn.push(type); }
+  aliveHorde() { if (!this.auth) return this.left; let n = this.toSpawn.length; for (const z of this.zombies) if (z.horde) n++; return n; }
+
+  private director(dt: number) {
+    if (this.over) return;
+    if (this.phase === 'day') {
+      this.phaseT -= dt * this.dev.clock;
+      if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
+      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. The horde comes with the dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
+      if (this.phaseT <= 0) this.startNight();
+      return;
+    }
+    const len = this.phaseLen, gap = len * 0.72 / this.pulses, elapsed = len - this.phaseT;
+    if (this.pulse < this.pulses && elapsed >= this.pulse * gap + 4) {
+      this.pulse++;
+      if (this.pulse > 1) { this.waveDir += this.rng.sign() * this.rng.range(0.5, 2.2); this.emit({ t: 'sound', id: 'howl', x: 0, z: 0, p: 0 }); }
+    }
+    this.spawnT -= dt;
+    const ps = [...this.players.values()].filter(p => p.alive);
+    const hold = this.pulse >= this.pulses ? 0 : Math.round(CYCLE.horde(this.day) * (1 - this.pulse / this.pulses)); // kept back for later pulses
+    if (ps.length && this.toSpawn.length > hold && this.spawnT <= 0 && this.zombies.length < 150) {
+      this.spawnT = Math.max(0.1, 0.4 - this.day * 0.025);
+      const p = this.rng.pick(ps), s = this.findSpot(p.x, p.z, 30, 42, this.rng.next() < 0.75 ? this.waveDir : undefined, p.field);
+      if (s) spawnZombie(this, this.toSpawn.pop()!, s.x, s.z, true);
+    }
+    // Once the last one drops, the rest of the night passes quickly.
+    const clear = this.pulse >= this.pulses && !this.aliveHorde();
+    if (clear && this.phaseT > 8) this.phaseT = Math.max(8, this.phaseT - dt * 14);
+    this.phaseT -= dt * this.dev.clock;
+    if (this.phaseT <= 0) this.startDay();
+  }
+
+  callDrop() {
+    const c = this.centre(); if (!c || this.drop) return;
+    let s: { x: number; z: number } | null = null;
+    for (let i = 0; i < 60 && !s; i++) {
+      const q = this.findSpot(c.x, c.z, 55, 130);
+      if (q && Math.abs(q.x) < 225 && Math.abs(q.z) < 225 && [[2, 0], [-2, 0], [0, 2], [0, -2]].every(([a, b]) => this.nav.isOpen(q.x + a, q.z + b))) s = q;
+    }
+    if (!s) return;
+    this.drop = { ...s, y: 70, t: 0, yaw: this.rng.range(0, 6.28) };
+    this.dropMark = s;
+    this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw });
+    this.banner('Supply drop', 'Marked on your map. The noise will draw them in');
+  }
+  /** Lower the crate. Returns true on landing. */
+  sinkDrop(dt: number) { const d = this.drop!; d.t += dt; if (d.t > 4) d.y -= dt * 4.2; return d.y <= 0; }
+  private updateDrop(dt: number) {
+    const d = this.drop!;
+    if (!this.sinkDrop(dt)) return;
+    this.drop = null;
+    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, rollLoot(this.rng, 'airdrop'));
+    this.emit({ t: 'container', c });
+    this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
+    this.noise(d.x, d.z, 60);
+    for (let i = 0; i < 5 + this.day * 2; i++) this.stream.addPop(d.x + this.rng.range(-16, 16), d.z + this.rng.range(-16, 16), this.rng.next() < CYCLE.runners(this.day + 1) ? 'runner' : 'walker');
+  }
+
+  /** Uncover the map around a player and note new places. */
+  explore(p: { x: number; z: number }) {
+    const R = this.light > 0.4 ? 4 : 3, cx = Math.floor(p.x / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) { const a = cx + x, b = cz + z; if (a >= 0 && b >= 0 && a < SEEN && b < SEEN) this.seen[b * SEEN + a] = 1; }
+    for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - p.x, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
+  }
+
+  /** A list of inputs for one player runs them all in this tick, for catching up after a network hiccup. */
+  step(inputs: Map<number, PlayerInput | PlayerInput[]>) {
+    const dt = TICK;
+    this.tick++; this.time += dt;
+    for (const p of this.players.values()) {
+      const i = inputs.get(p.id);
+      if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);
+    }
+    stepProjectiles(this, dt);
+    this.st.update(dt);
+
+    this.stream.update();
+    const stale = this.navVer !== this.nav.version;
+    let k = 0;
+    for (const p of this.players.values()) if (p.alive && ((this.tick + k++ * 4) % 15 === 0 || (stale && this.tick % 5 === 0))) this.nav.compute(p.field, p.x, p.z);
+    if (this.tick % 5 === 0) this.navVer = this.nav.version;
+    if (this.tick % 30 === 3) for (const p of this.players.values()) if (p.alive) this.explore(p);
+    if (this.noiseAt) {
+      if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
+      this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
+    }
+    updateZombies(this, dt);
+
+    for (let i = this.nades.length - 1; i >= 0; i--) {
+      const n = this.nades[i];
+      n.fuse -= dt;
+      if (n.fuse <= 0) {
+        const t = n.body.translation();
+        this.world.removeRigidBody(n.body); this.nades.splice(i, 1);
+        this.explode(t.x, Math.max(0.25, t.y), t.z, 6.5, 300, n.owner);
+      }
+    }
+    for (let i = this.fuses.length - 1; i >= 0; i--) {
+      const f = this.fuses[i];
+      if ((f.t -= dt) <= 0) { this.fuses.splice(i, 1); this.explode(f.x, f.y, f.z, f.r, f.dmg, f.owner); }
+    }
+    for (const c of this.cars) if (c.alarm > 0) {
+      c.alarm -= dt;
+      if (c.alarm <= 0) c.alarm = -1;
+      else if (this.tick % 30 === 0) { this.noise(c.x, c.z, 50); this.emit({ t: 'sound', id: 'alarm', x: c.x, z: c.z }); }
+    }
+    for (const g of this.ground) if (g.auto > 0) g.auto = Math.max(0, g.auto - dt);
+    if (this.drop) this.updateDrop(dt);
+    if (this.call) updateCall(this, dt);
+    this.director(dt);
+    this.world.step();
+    updateCorpses(this);
+  }
+}

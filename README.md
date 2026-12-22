@@ -1,25 +1,72 @@
-# Holdout (Godot)
+# Holdout (working title)
 
-Top-down tactical zombie survival, rebuilt in Godot 4.8 (GDScript). The web version in `Documents\Holdout` is unchanged.
+A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Three.js for rendering, Rapier for physics.
 
-**Play:** double-click `Play.cmd`. **Edit:** `Open in Godot.cmd`. **Tests:** `Run tests.cmd`.
+## Run it
 
-## Milestone 1: the core (this build)
-- Movement as settled in the web version: quick walking, weighty turning, sprint, crouch, prone (Z), slow walk (X), lean (hold Alt + A/D), vaulting (Space), planted feet, gun sway that settles when you hold still.
-- Guns: M9, MP5, M4, R870, hunting rifle. Real reload steps (mag out, stow or drop, mag in, rack), you only roughly know how full a magazine is unless you check (T), bullets with travel time and drop, wall penetration, ricochets, screen punch per gun.
-- Zombies: walkers, runners (run only at night), brutes. They hear and see you, path round walls, climb through windows, bash doors and walls, flinch from hits, lose limbs and crawl, and fall as ragdolls.
-- Destructible walls (brick, concrete, wood, siding, drywall, sandbags) that collapse when unsupported; doors (E), glass, grenades (G).
-- Line of sight: what your character can't see is veiled and zombies there aren't drawn. Leaning moves your eyes.
-- Test area: `scenes/main.tscn`, made by `tools/make_test_area.py`. Edit it in Godot freely; walls are `Wall` nodes (see the notes at the top of `scripts/wall.gd`).
+```
+npm install
+npm run dev      # then open http://localhost:5199
+npm test         # headless checks of the simulation
+npm run build    # type-check and produce dist/
+```
 
-Dev keys: F1 help, F2 more zombies, F3 god mode, F4 infinite ammo, Enter to restart after dying.
+## Play with friends
 
-## Layout
-- `scripts/config.gd`: every tuning number.
-- `scripts/player.gd`, `zombie.gd`, `ballistics.gd`, `wall.gd`, `grid.gd`: the rules.
-- `scripts/player_view.gd`, `gun_models.gd`, `fx.gd`, `sfx.gd`, `hud.gd`, `vision.gd`: looks and sound.
-- `scripts/world.gd`: the tick order, controls and camera.
-- Sounds are generated in code; drop `sounds/<name>.wav` in to replace one (names in `sfx.gd`).
+One person hosts; friends only need a browser. Once, on the host's PC:
 
-## Next phases
-Open world generation, day/night, loot and inventory, fortifying, then co-op over the Cloudflare tunnel, then an exported .exe.
+```
+winget install Cloudflare.cloudflared
+```
+
+Then double-click `Host game.cmd` (or `npm run host`). Your own page opens as the host, and after a few seconds the lobby shows a link to send to your friends. Keep the host window open while you play; closing it ends the game. The link is new every time.
+
+- 2 to 4 players, joining late is fine, and reloading the page puts you back in your own body.
+- Keep your own `#host=` address to yourself: whoever has it can start games and use the dev tools. Friends get the `#join=` link.
+- `npm run host -- --local` hosts without a public link, for testing with several tabs.
+
+## How it is organised
+
+- `src/sim/` is the whole game with no graphics: movement, guns, ballistics, zombies, destruction, loot, the day and night cycle. It advances in fixed 60 Hz steps from plain `PlayerInput` objects, and runs in Node (that is how the tests work).
+- `src/net/` is co-op: `room.ts` is the server's side of a game, `replica.ts` the browser's copy (prediction, smoothing), `protocol.ts` what they say to each other, `lobby.ts` the connection and lobby screen. `server/main.ts` is the program a host runs.
+- `src/view/` draws the simulation and plays sound. It only reads state and reacts to events.
+- `src/sim/config.ts` holds nearly all balance numbers: weapons, materials, zombie types, player speeds.
+- `src/sim/worldgen.ts` builds a world from a seed: roads, the town, farms, cabins, camps, forest and loot. `src/sim/items.ts` holds items and loot tables.
+- `src/sim/stream.ts` wakes physics and zombies in 32 m chunks around players, so the world can be 512 m across.
+
+## Testing quickly
+
+Press `` ` `` or F1 in game for dev tools: skip time, set the day, start a horde, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The main menu takes a seed, and `#seed=4` in the address does the same.
+
+`CYCLE` in `config.ts` sets day and night length, horde size and how hard staying in one place is punished.
+
+Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-op only the server decides them.
+
+## Roadmap
+
+### Phase 1: combat prototype (done)
+Movement, three guns with staged reloads, projectile ballistics, hit zones, dismemberment, ragdolls, destructible buildings, line of sight, noise, barricades, waves.
+
+### Phase 1.5: open world (done)
+Seeded random worlds, day and night with growing hordes, searching and limited carry weight, map, special locations, supply drops, nailing doors shut, dev tools.
+
+### Phase 2: co-op (done)
+Server on the host's PC, join by link, predicted movement and shots, downed and revive, gear bags, radio rescue, reduced friendly fire, pings, spectating. Radio rescue numbers are in `src/sim/rescue.ts`, downed time is `DOWN` in `sim.ts`.
+
+### Movement overhaul (done)
+Weighty movement: momentum on starting, stopping and turning, gear weight that slows and tires you, gun sway and inertia, planted feet, lean (hold Alt + A/D), prone (Z), slow walk (X). No stumbles. Numbers are in `PLAYER` in `src/sim/config.ts` and `act()` in `src/sim/player.ts`; footwork is `stepFeet` in `src/view/actors.ts`.
+
+### Phase 3: survival loop (next)
+- Crafting, food and water
+- Traps, sandbags, generators and lights
+- Save and load
+
+### Phase 4: depth
+- Weapon attachments, suppressors, malfunctions, magazine repacking, melee weapons, more guns
+- Injuries by body part
+- New zombie types, fire that spreads, multi-storey buildings
+
+### Phase 5: world and polish
+- More building types, missions, vehicles
+- Authored character models and animation, recorded audio, settings, gamepad
+- Desktop build for distribution

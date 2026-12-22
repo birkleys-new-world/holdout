@@ -1,0 +1,131 @@
+import * as THREE from 'three';
+import { CONTAINERS, countOf, itemName } from '../sim/items.ts';
+import { gunOf, type Player } from '../sim/player.ts';
+import { CALL, lost } from '../sim/rescue.ts';
+import type { Sim, SimEvent } from '../sim/sim.ts';
+import { TEAM } from './team.ts';
+
+const $ = (id: string) => document.getElementById(id)!;
+const v = new THREE.Vector3();
+const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
+const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel' };
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+export class Hud {
+  cv = $('overlay') as HTMLCanvasElement; g = this.cv.getContext('2d')!; pings: { x: number; z: number; t: number; loud: number }[] = []; hits: { a: number; t: number }[] = []; msgT = 0; bannerT = 0; kills: number = 0; marker = 0; marks: { p: number; x: number; z: number; kind: string; t: number }[] = [];
+  private cache = new Map<string, string>();
+  private set(id: string, s: string) { if (this.cache.get(id) !== s) { this.cache.set(id, s); $(id).innerHTML = s; } }
+  private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
+  resize(w: number, h: number) { const r = Math.min(devicePixelRatio, 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
+  message(s: string) { this.set('msg', s); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
+  banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = 4; }
+
+  onEvent(e: SimEvent, p: Player, visible: (x: number, z: number) => boolean) {
+    if (e.t === 'msg' && e.p === p.id) this.message(e.text);
+    else if (e.t === 'banner') this.banner(e.big, e.small);
+    else if (e.t === 'hurt' && e.p === p.id) this.hits.push({ a: Math.atan2(-e.dx, -e.dz), t: 1 });
+    else if (e.t === 'kill') { if (e.p === p.id) this.marker = 0.22; }
+    else if (e.t === 'ping') this.marks.push({ p: e.p, x: e.x, z: e.z, kind: e.kind, t: 9 });
+    else if ((e.t === 'groan' || e.t === 'bash' || e.t === 'glass') && this.pings.length < 24) {
+      const d = Math.hypot(e.x - p.x, e.z - p.z), range = e.t === 'groan' ? 15 : 26; // you hear what you can't see
+      if (d < range && !visible(e.x, e.z)) this.pings.push({ x: e.x, z: e.z, t: 1, loud: e.t === 'groan' ? 1 : 1.7 });
+    }
+  }
+
+  update(sim: Sim, p: Player, dt: number, cam: THREE.PerspectiveCamera, mouse: { x: number; y: number }, w: number, h: number, playing: boolean, marker: { x: number; z: number } | null, eye: Player = p) {
+    const team = sim.players.size > 1, out = team ? lost(sim) : [];
+    const g = this.g, gun = gunOf(p), d = gun.def, hands = d.id === 'hands';
+    if ((this.msgT -= dt) < 0) this.style('msg', 'opacity', '0');
+    if ((this.bannerT -= dt) < 0) this.style('banner', 'opacity', '0');
+    this.style('hp', 'width', `${Math.max(0, p.hp).toFixed(0)}%`); this.style('hp', 'background', p.hp < 35 ? '#c8402f' : p.hp < 65 ? '#c99a3c' : '#a9b59a');
+    this.style('st', 'width', `${p.stamina.toFixed(0)}%`); this.style('st', 'opacity', p.winded ? '.35' : '.8');
+    const mine = p.alive ? '' : 'hidden'; this.style('body', 'visibility', mine); this.style('weapon', 'visibility', mine);
+    if (p.down > 0) { this.style('hp', 'width', `${Math.min(100, p.down / 45 * 100).toFixed(0)}%`); this.style('hp', 'background', '#d4513d'); }
+    this.set('team', [...sim.players.values()].filter(q => q !== p).map(q => {
+      const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : [`${Math.round(Math.hypot(q.x - eye.x, q.z - eye.z))} m`];
+      return `<div class="c${q.id}"><b>${esc(q.name)}</b><span class="${note[1] ? 'bad' : ''}">${note[0]}</span><i><u style="width:${q.down > 0 ? Math.min(100, q.down / 45 * 100) : Math.max(0, q.hp)}%"></u></i></div>`;
+    }).join(''));
+    const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
+    this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold on, they have you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
+      : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your friends can call for help on a radio and bring you back. Click to watch someone else'}</small>`);
+    const state = [p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
+    this.set('cond', !p.alive || p.down ? '' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : state);
+    const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night';
+    const note = night ? (left ? `Wave ${Math.max(1, sim.pulse)} of ${sim.pulses} <i>${left} left</i>` : 'Clear until dawn') : `Night in ${Math.floor(sim.phaseT / 60)}:${String(Math.floor(sim.phaseT % 60)).padStart(2, '0')}`;
+    this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>`);
+
+    // You only know the exact count after checking or reloading. Otherwise you go by weight.
+    const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (d.capacity || 1);
+    const guess = hands ? 'Unarmed' : gun.mag === null ? 'No magazine' : total === 0 ? 'Empty' : f > 0.85 ? 'Full' : f > 0.55 ? 'Over half' : f > 0.25 ? 'Under half' : 'Nearly empty';
+    const q = gun.mag === null ? 0 : p.known > 0 ? f : f > 0.85 ? 1 : f > 0.55 ? 0.7 : f > 0.25 ? 0.4 : total ? 0.14 : 0;
+    this.set('ammo', `<strong>${p.known > 0 && gun.mag !== null ? `${gun.mag}<small>${gun.chamber ? '+1' : '+0'}</small>` : guess}</strong>`);
+    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>`}`);
+    const mags = p.inv.filter(i => i.id === d.ammo).map(i => i.rounds ?? 0).sort((a, b) => b - a);
+    this.set('mags', hands ? '' : d.feed === 'tube' ? `${countOf(p.inv, d.ammo)} ${d.ammo === 'shells' ? 'shells' : 'rounds'}` : mags.length ? mags.slice(0, 12).map(m => `<i><b style="height:${Math.round(m / d.capacity * 100)}%"></b></i>`).join('') + (mags.length > 12 ? ` +${mags.length - 12}` : '') : 'No spare magazines');
+    this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '') : 'empty'}</span>`).join(''));
+    this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
+    const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
+    this.set('kit', `<span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span><span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>`);
+    this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
+    const it = p.interact, st = p.reload?.steps[p.reload.i];
+    const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'); let tip = '';
+    if (it?.kind === 'door') tip = it.d.target ? `${E}Close door` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : ''}` : `${E}Open door${planks ? ', hold to nail it shut' : ''}`;
+    else if (it?.kind === 'loot') tip = it.c.searched ? it.c.items.length ? `${E}Open ${CONTAINERS[it.c.kind].name.toLowerCase()}` : `${CONTAINERS[it.c.kind].name} is empty` : `${E}Search ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
+    else if (it?.kind === 'item') tip = `${E}Take ${it.g.item.gun ? itemName(it.g.item) : itemName(it.g.item).toLowerCase()}`;
+    else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : `${E}Tap to pry a plank off`; }
+    else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
+    else if (it?.kind === 'radio') tip = sim.call ? 'Calling for help' : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
+    this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : st ? STEP[st.name] : tip);
+    const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
+
+    g.clearRect(0, 0, w, h);
+    const scr = (x: number, y: number, z: number) => { v.set(x, y, z).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; };
+    for (const s of this.pings) {
+      s.t -= dt * 0.9; if (s.t <= 0) continue; const [x, y] = scr(s.x, 0.8, s.z), r = (1 - s.t) * 34 * s.loud + 5;
+      g.strokeStyle = `rgba(226,214,184,${s.t * 0.55})`; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, r, 0, 6.29); g.stroke(); g.beginPath(); g.arc(x, y, r * 0.5, 0, 6.29); g.stroke();
+    }
+    this.pings = this.pings.filter(s => s.t > 0);
+    const onScreen = (x: number, y: number) => x > 30 && y > 30 && x < w - 30 && y < h - 30;
+    const write = (t: string, x: number, y: number, c: string, size = 14) => { g.font = `600 ${size}px Bahnschrift, "Roboto Condensed", sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(10,11,8,.75)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
+    // An arrow at the edge of the screen with the distance.
+    const point = (m: { x: number; z: number }, c: string, name = '') => {
+      const dx = m.x - eye.x, dz = m.z - eye.z, dd = Math.hypot(dx, dz); if (dd < 6) return;
+      const a = Math.atan2(dz, dx), R = Math.min(w, h) * 0.36, x = w / 2 + Math.cos(a) * R * Math.min(1.5, w / h), y = h / 2 + Math.sin(a) * R;
+      g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = c; g.beginPath(); g.moveTo(11, 0); g.lineTo(-5, 6); g.lineTo(-2, 0); g.lineTo(-5, -6); g.closePath(); g.fill(); g.restore();
+      write(`${name ? name + ' ' : ''}${Math.round(dd)} m`, x - Math.cos(a) * 24, y - Math.sin(a) * 18 + 5, c, 13);
+    };
+    for (const q of sim.players.values()) {
+      if (q === p || !q.alive) continue; const c = TEAM[q.id]?.ink ?? '#fff', [x, y] = scr(q.x, (q.down > 0 ? 0.6 : 1.9) + q.air * 1.5, q.z);
+      if (!onScreen(x, y)) { if (q !== eye) point(q, q.down > 0 && sim.time % 1 < 0.5 ? '#ff5a44' : c, q.name); continue; }
+      write(q.name, x, y - 12, c); if (q.down > 0) write(q.helped ? 'Being helped' : `Down: ${Math.ceil(q.down)}`, x, y - 28, '#ff6a52');
+    }
+    for (const m of this.marks) {
+      m.t -= dt; const c = TEAM[m.p]?.ink ?? '#fff', [x, y] = scr(m.x, 0.1, m.z); if (!onScreen(x, y)) { point(m, c, m.kind === 'danger' ? '!' : ''); continue; }
+      const k = m.t % 1.2 / 1.2; g.globalAlpha = Math.min(1, m.t); g.strokeStyle = m.kind === 'danger' ? '#ff5a44' : c; g.lineWidth = 2.5; g.beginPath(); g.ellipse(x, y, 9 + (1 - k) * 16, (9 + (1 - k) * 16) * 0.87, 0, 0, 6.29); g.stroke();
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6, y - 13); g.lineTo(x + 6, y - 13); g.closePath(); g.fill();
+      write(`${m.kind === 'danger' ? 'Danger' : m.kind === 'loot' ? 'Loot' : 'Here'}, ${Math.round(Math.hypot(m.x - eye.x, m.z - eye.z))} m`, x, y - 20, m.kind === 'danger' ? '#ff8a74' : c, 13); g.globalAlpha = 1;
+    }
+    this.marks = this.marks.filter(m => m.t > 0);
+    if (out.length && !call && !sim.over && sim.radios.length) point(sim.radios.reduce((a, b) => Math.hypot(b.x - eye.x, b.z - eye.z) < Math.hypot(a.x - eye.x, a.z - eye.z) ? b : a), '#ffffff', 'Radio');
+    if (call?.alone) point(sim.radios[call.r], '#ffffff', 'Radio');
+    if (!playing || !p.alive || p.down > 0 || p.air > 0) return;
+    const [cx, cy] = scr(p.x, 1, p.z);
+    for (const k of this.hits) { k.t -= dt * 1.3; const a = Math.atan2(Math.cos(k.a) * 0.87, Math.sin(k.a)); g.strokeStyle = `rgba(200,50,35,${Math.max(0, k.t)})`; g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, 92, a - 0.4, a + 0.4); g.stroke(); }
+    this.hits = this.hits.filter(k => k.t > 0);
+
+    if (marker) point(marker, '#f0b35a');
+    if (sim.dropMark && !sim.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === sim.dropMark!.x)) point(sim.dropMark, '#ff8a5a');
+    if (document.body.classList.contains('mouse')) return;
+
+    // Crosshair: the ring is the real shot cone at that range; the dot is where the barrel points now.
+    const dist = Math.max(0.5, Math.hypot(p.last.ax - p.muzzle.x, p.last.az - p.muzzle.z)), sp = d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread;
+    const gy = p.muzzle.y, ax = p.muzzle.x + Math.sin(p.gunYaw) * dist, az = p.muzzle.z + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
+    const [bx, by] = scr(ax, ay, az), [ex, ey] = scr(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
+    const r = Math.max(5, Math.hypot(ex - bx, ey - by)), ok = p.blocked < 0.5 && p.ready > 0.85 && !p.reload && !p.action && p.swap <= 0;
+    g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(mouse.x, mouse.y, r, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + Math.PI / 2 - 0.3); g.stroke(); }
+    g.fillStyle = ok ? '#f0b35a' : 'rgba(240,179,90,.35)'; g.beginPath(); g.arc(bx, by, 2.4, 0, 6.29); g.fill();
+    if (p.blocked >= 0.5) { g.strokeStyle = '#c8402f'; g.lineWidth = 2; g.beginPath(); g.moveTo(mouse.x - 6, mouse.y - 6); g.lineTo(mouse.x + 6, mouse.y + 6); g.moveTo(mouse.x + 6, mouse.y - 6); g.lineTo(mouse.x - 6, mouse.y + 6); g.stroke(); }
+    if ((this.marker -= dt) > 0) { g.strokeStyle = `rgba(214,70,50,${this.marker / 0.22})`; g.lineWidth = 2; for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(mouse.x + Math.cos(a) * (r + 4), mouse.y + Math.sin(a) * (r + 4)); g.lineTo(mouse.x + Math.cos(a) * (r + 11), mouse.y + Math.sin(a) * (r + 11)); g.stroke(); } }
+  }
+}

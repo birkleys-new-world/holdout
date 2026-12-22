@@ -1,0 +1,150 @@
+// Render pipeline: scene -> line-of-sight darkness -> bloom -> tone mapping -> grain.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GRID, PLAYER, ROW_H } from '../sim/config.ts';
+import type { Sim } from '../sim/sim.ts';
+import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
+
+const EXT = 30; // half-width of the visibility map, metres
+const MAXSEG = 9000;
+
+/** Draws what the player cannot see by extruding every wall's centre line away from them on the GPU. */
+class SightMask {
+  rt = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  scene = new THREE.Scene();
+  cam = new THREE.Camera();
+  mat: THREE.ShaderMaterial;
+  rows: THREE.BufferAttribute; pos: THREE.BufferAttribute; geo = new THREE.BufferGeometry();
+  private byCell = new Map<number, number[]>(); private n = 0; private at = { x: 1e9, z: 1e9 }; private doors: { d: Door; i: number }[] = [];
+  sim: Sim;
+  constructor(sim: Sim) {
+    this.sim = sim;
+    const ext = new Float32Array(MAXSEG * 4), index = new Uint32Array(MAXSEG * 6), geo = this.geo;
+    for (let s = 0; s < MAXSEG; s++) { const i = s * 4; ext.set([0, 0, 1, 1], i); index.set([i, i + 1, i + 2, i + 1, i + 3, i + 2], s * 6); }
+    this.pos = new THREE.BufferAttribute(new Float32Array(MAXSEG * 12), 3); this.rows = new THREE.BufferAttribute(new Float32Array(MAXSEG * 4), 1);
+    geo.setAttribute('position', this.pos); geo.setAttribute('aExt', new THREE.BufferAttribute(ext, 1)); geo.setAttribute('aRows', this.rows);
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    this.mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+      uniforms: { uP: { value: new THREE.Vector2() }, uRow: { value: 8 } },
+      vertexShader: `attribute float aExt, aRows; uniform vec2 uP; uniform float uRow;
+        void main(){ vec2 p = position.xz - uP; if (aExt > .5) p += normalize(p) * 90.;
+          gl_Position = vec4(p / ${EXT.toFixed(1)}, 0., 1.); if (mod(floor(aRows / uRow), 2.) < .5) gl_Position = vec4(0.,0.,2.,1.); }`,
+      fragmentShader: 'void main(){ gl_FragColor = vec4(0.,0.,0.,1.); }',
+    });
+    const m = new THREE.Mesh(this.geo, this.mat); m.frustumCulled = false; this.scene.add(m);
+  }
+  bits(cell: number) { let r = 0; this.sim.st.cells.get(cell)!.forEach((b, i) => { if (b) r |= 1 << i; }); return r; }
+  private seg(ax: number, az: number, bx: number, bz: number, r: number) {
+    if (this.n >= MAXSEG) return -1;
+    const i = this.n++ * 4; for (let k = 0; k < 4; k++) { this.pos.setXYZ(i + k, k % 2 ? bx : ax, 0, k % 2 ? bz : az); this.rows.setX(i + k, r); }
+    return i;
+  }
+  /** Collect the walls around the player. Redone every few metres. */
+  private gather(x: number, z: number) {
+    const st = this.sim.st, c = cellAt(x, z), R = (EXT + 7) * 2; this.at = { x, z }; this.n = 0; this.byCell.clear(); this.doors = [];
+    const cx = c % GRID, cz = Math.floor(c / GRID);
+    for (let b = Math.max(0, cz - R); b <= Math.min(GRID - 1, cz + R); b++) for (let a = Math.max(0, cx - R); a <= Math.min(GRID - 1, cx + R); a++) {
+      const cell = b * GRID + a, col = st.cells.get(cell), bl = col?.find(Boolean); if (!bl) continue;
+      const r = this.bits(cell), u = cellX(cell), v = cellZ(cell), list: number[] = [];
+      if (bl.axis !== 'z') list.push(this.seg(u - 0.26, v, u + 0.26, v, r));
+      if (bl.axis !== 'x') list.push(this.seg(u, v - 0.26, u, v + 0.26, r));
+      this.byCell.set(cell, list);
+    }
+    for (const d of st.doors) if (d.alive && Math.abs(d.hx - x) < EXT + 7 && Math.abs(d.hz - z) < EXT + 7) { const i = this.seg(0, 0, 0, 0, 0); if (i >= 0) this.doors.push({ d, i }); }
+    this.geo.setDrawRange(0, this.n * 6);
+  }
+  touch(cell: number) { const l = this.byCell.get(cell); if (!l) return; const r = this.bits(cell); for (const i of l) if (i >= 0) for (let k = 0; k < 4; k++) this.rows.setX(i + k, r); }
+  render(r: THREE.WebGLRenderer, x: number, z: number, eye: number) {
+    if (Math.abs(x - this.at.x) > 5 || Math.abs(z - this.at.z) > 5) this.gather(x, z);
+    for (const { d, i } of this.doors) {
+      const yaw = this.sim.st.doorYaw(d), l = d.cells.length * 0.5, ex = d.hx + Math.cos(yaw) * l, ez = d.hz - Math.sin(yaw) * l;
+      for (let k = 0; k < 4; k++) { this.pos.setXYZ(i + k, k % 2 ? ex : d.hx, 0, k % 2 ? ez : d.hz); this.rows.setX(i + k, d.alive ? 15 : 0); }
+    }
+    this.pos.needsUpdate = this.rows.needsUpdate = true;
+    this.mat.uniforms.uP.value.set(x, z);
+    this.mat.uniforms.uRow.value = 2 ** Math.floor(eye / ROW_H);
+    const old = r.getClearColor(new THREE.Color()), oa = r.getClearAlpha();
+    r.setRenderTarget(this.rt); r.setClearColor(0xffffff, 1); r.clear(); r.render(this.scene, this.cam);
+    r.setRenderTarget(null); r.setClearColor(old, oa);
+  }
+}
+
+const quad = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+
+export class Pipeline {
+  renderer: THREE.WebGLRenderer;
+  target: THREE.WebGLRenderTarget;
+  composer: EffectComposer;
+  sight: ShaderPass; grain: ShaderPass; bloom: UnrealBloomPass; mask: SightMask;
+  constructor(canvas: HTMLCanvasElement, sim: Sim) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
+    this.mask = new SightMask(sim);
+    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
+    this.sight = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null }, tScene: { value: null }, tDepth: { value: null }, tMask: { value: null }, uInv: { value: new THREE.Matrix4() },
+        uP: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2(0, 1) }, uPx: { value: new THREE.Vector2() }, uReveal: { value: 0 }, uDay: { value: 1 }, uWide: { value: 1 }, uLit: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+      },
+      vertexShader: quad,
+      fragmentShader: `
+        uniform sampler2D tScene, tDepth, tMask; uniform mat4 uInv; uniform vec2 uP, uDir, uPx; uniform float uReveal, uDay, uWide; uniform vec3 uLit[8]; varying vec2 vUv;
+        float m(vec2 p){ return texture2D(tMask, clamp(p, .0, 1.)).r; }
+        void main(){
+          vec3 c = texture2D(tScene, vUv).rgb;
+          float d = texture2D(tDepth, vUv).r;
+          vec4 w = uInv * vec4(vec3(vUv, d) * 2. - 1., 1.); w /= w.w;
+          vec2 rel = w.xz - uP; float dist = length(rel);
+          vec2 q = rel / ${(EXT * 2).toFixed(1)} + .5; float s = (.05 + dist * .006) / ${(EXT * 2).toFixed(1)};
+          float v = (m(q) * 2. + m(q+vec2(s,0.)) + m(q-vec2(s,0.)) + m(q+vec2(0.,s)) + m(q-vec2(0.,s)) + m(q+vec2(s,s)*.7) + m(q-vec2(s,s)*.7) + m(q+vec2(s,-s)*.7) + m(q-vec2(s,-s)*.7)) / 10.;
+          float a = dot(normalize(rel + 1e-4), uDir);
+          float cone = max(smoothstep(.12, .42, a), 1. - smoothstep(2.2, 3.6, dist));
+          cone = max(cone, uWide); // daylight and lamplight: only walls limit what you see
+          for (int i = 0; i < 8; i++) if (uLit[i].z > 0.) cone = max(cone, 1. - smoothstep(uLit[i].z * .7, uLit[i].z, distance(w.xz, uLit[i].xy)));
+          v = max(v * cone, uReveal); v = max(v, smoothstep(2.42, 2.62, w.y) * .8); // rooftops and branches are scenery, not secrets
+          float g = dot(c, vec3(.3, .55, .15));
+          vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.3, .36, .46), vec3(.62, .64, .68), uDay);
+          gl_FragColor = vec4(mix(hidden, c * 1.3, v), 1.);
+        }`,
+    });
+    this.composer.addPass(this.sight);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.42, 0.55, 1.1);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.grain = new ShaderPass({
+      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 } },
+      vertexShader: quad,
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow; varying vec2 vUv;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uT) * 43758.5453); }
+        void main(){ vec2 e = vUv - .5; float r = dot(e, e);
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          float g = dot(c, vec3(.33)); c = mix(c, vec3(g), uLow * .65);
+          c *= 1. - r * .75; c += (h(vUv * 900.) - .5) * .028;
+          c = mix(c, vec3(.34, .02, .01), clamp((uPain * .7 + uLow * .3) * smoothstep(.1, .5, r), 0., .6));
+          gl_FragColor = vec4(c, 1.); }`,
+    });
+    this.composer.addPass(this.grain);
+  }
+  resize(w: number, h: number) {
+    this.renderer.setSize(w, h, false);
+    const pr = this.renderer.getPixelRatio();
+    this.target.setSize(w * pr, h * pr); this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
+  }
+  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, p: { x: number; z: number; yaw: number; eye: number }, reveal: number, day: number, wide: number, lit: THREE.Vector3[]) {
+    const r = this.renderer;
+    this.mask.render(r, p.x, p.z, p.eye);
+    r.setRenderTarget(this.target); r.clear(); r.render(scene, cam); r.setRenderTarget(null);
+    const u = this.sight.uniforms;
+    u.tScene.value = this.target.texture; u.tDepth.value = this.target.depthTexture; u.tMask.value = this.mask.rt.texture;
+    u.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse);
+    u.uP.value.set(p.x, p.z); u.uDir.value.set(Math.sin(p.yaw), Math.cos(p.yaw)); u.uReveal.value = reveal; u.uDay.value = day; u.uWide.value = wide; u.uLit.value = lit;
+    this.composer.render();
+  }
+}

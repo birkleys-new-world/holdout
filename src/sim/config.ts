@@ -1,0 +1,131 @@
+// All tuning data lives here. The simulation never hard-codes balance numbers elsewhere.
+export const TICK = 1 / 60;
+export const CELL = 0.5;        // metres per grid cell
+export const GRID = 1024;       // cells per side: 512 m
+export const BOUND = 248;       // players and zombies stay inside this, metres
+export const HALF = GRID / 2;
+export const ROW_H = 0.48;      // wall block height
+export const ROWS = 5;
+
+export type Mat = 'brick' | 'drywall' | 'wood' | 'concrete' | 'metal' | 'glass' | 'fabric' | 'siding' | 'sandbag';
+
+/** hp: structural health of one block. pen: bullet energy needed to pass through. */
+export const MATERIALS: Record<Mat, { hp: number; pen: number; density: number; hard: boolean }> = {
+  brick:    { hp: 170, pen: 62,  density: 1800, hard: true },
+  concrete: { hp: 280, pen: 95,  density: 2300, hard: true },
+  drywall:  { hp: 48,  pen: 8,   density: 500,  hard: false },
+  wood:     { hp: 70,  pen: 15,  density: 600,  hard: false },
+  metal:    { hp: 300, pen: 48,  density: 2500, hard: true },
+  glass:    { hp: 4,   pen: 1,   density: 1500, hard: false },
+  fabric:   { hp: 60,  pen: 10,  density: 250,  hard: false },
+  siding:   { hp: 85,  pen: 17,  density: 600,  hard: false },
+  sandbag:  { hp: 420, pen: 120, density: 1600, hard: false },
+};
+
+export type FireMode = 'SEMI' | 'AUTO' | 'PUMP' | 'BOLT';
+export type GunId = 'pistol' | 'shotgun' | 'carbine' | 'smg' | 'rifle' | 'hands';
+export interface WeaponDef {
+  id: GunId;
+  /** Inventory item this gun feeds from. */
+  ammo: 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308';
+  side: boolean;        // sidearm slot
+  name: string;
+  feed: 'mag' | 'tube';
+  modes: FireMode[];
+  rpm: number;
+  capacity: number;
+  muzzleVel: number;
+  damage: number;
+  pellets: number;
+  pen: number;          // penetration energy
+  structural: number;   // damage to blocks
+  impulse: number;      // knock-back per projectile (N·s, exaggerated from real life)
+  spread: number;       // radians, shouldered
+  recoilPitch: number;
+  recoilYaw: number;
+  turnRate: number;     // rad/s: heavier guns swing slower
+  weight: number;       // movement multiplier
+  noise: number;        // metres
+  shake: number;        // screen punch per shot, metres of camera movement
+  barrel: number;       // body centre to muzzle, metres
+  t: { out: number; stow: number; in: number; rack: number; shell: number; pump: number; swap: number };
+}
+
+export const WEAPONS: WeaponDef[] = [
+  { id: 'carbine', ammo: 'rifleMag', side: false, name: 'M4 Carbine', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 780, capacity: 30,
+    muzzleVel: 880, damage: 46, pellets: 1, pen: 55, structural: 24, impulse: 44, spread: 0.0055,
+    recoilPitch: 0.011, recoilYaw: 0.013, turnRate: 10, weight: 0.94, noise: 48, shake: 0.1, barrel: 0.92,
+    t: { out: 0.5, stow: 0.55, in: 0.65, rack: 0.4, shell: 0, pump: 0, swap: 0.6 } },
+  { id: 'shotgun', ammo: 'shells', side: false, name: 'R870 Shotgun', feed: 'tube', modes: ['PUMP'], rpm: 400, capacity: 6,
+    muzzleVel: 400, damage: 24, pellets: 9, pen: 17, structural: 15, impulse: 30, spread: 0.042,
+    recoilPitch: 0.05, recoilYaw: 0.035, turnRate: 8.5, weight: 0.92, noise: 46, shake: 0.26, barrel: 1.0,
+    t: { out: 0.3, stow: 0, in: 0, rack: 0.5, shell: 0.52, pump: 0.52, swap: 0.65 } },
+  { id: 'pistol', ammo: 'pistolMag', side: true, name: 'M9 Pistol', feed: 'mag', modes: ['SEMI'], rpm: 420, capacity: 15,
+    muzzleVel: 380, damage: 33, pellets: 1, pen: 20, structural: 12, impulse: 32, spread: 0.011,
+    recoilPitch: 0.024, recoilYaw: 0.018, turnRate: 15, weight: 1, noise: 34, shake: 0.045, barrel: 0.72,
+    t: { out: 0.32, stow: 0.45, in: 0.5, rack: 0.32, shell: 0, pump: 0, swap: 0.35 } },
+  { id: 'smg', ammo: 'smgMag', side: false, name: 'MP5', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 800, capacity: 30,
+    muzzleVel: 400, damage: 31, pellets: 1, pen: 20, structural: 11, impulse: 26, spread: 0.009,
+    recoilPitch: 0.0065, recoilYaw: 0.009, turnRate: 12.5, weight: 0.98, noise: 34, shake: 0.05, barrel: 0.78,
+    t: { out: 0.42, stow: 0.5, in: 0.58, rack: 0.4, shell: 0, pump: 0, swap: 0.5 } },
+  { id: 'rifle', ammo: 'r308', side: false, name: 'Hunting Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 5,
+    muzzleVel: 820, damage: 150, pellets: 1, pen: 115, structural: 60, impulse: 130, spread: 0.0022,
+    recoilPitch: 0.055, recoilYaw: 0.025, turnRate: 7.5, weight: 0.92, noise: 52, shake: 0.34, barrel: 1.08,
+    t: { out: 0.35, stow: 0, in: 0, rack: 0.55, shell: 0.5, pump: 0.95, swap: 0.7 } },
+];
+
+/** Nothing in hand. Trigger shoves instead. */
+export const HANDS: WeaponDef = { id: 'hands', ammo: 'pistolMag', side: true, name: 'Empty hands', feed: 'mag', modes: ['SEMI'], rpm: 60, capacity: 0,
+  muzzleVel: 0, damage: 0, pellets: 0, pen: 0, structural: 0, impulse: 0, spread: 0, recoilPitch: 0, recoilYaw: 0, turnRate: 16, weight: 1, noise: 0, shake: 0, barrel: 0.45,
+  t: { out: 0, stow: 0, in: 0, rack: 0, shell: 0, pump: 0, swap: 0.3 } };
+
+export const PLAYER = {
+  radius: 0.27, hp: 100, stamina: 100,
+  walk: 3.1, sprint: 5.1, ads: 1.75, crouch: 1.45, slow: 1.3, prone: 0.6,
+  // Momentum, m/s². Walking is quick to start and stop; a sprint takes a moment to build and to bleed off.
+  accel: 14, decel: 18, sprintAccel: 8, sprintDecel: 13,
+  lean: 0.42, leanCrouch: 0.34, // how far the head moves out to the side
+  eye: 1.6, eyeCrouch: 0.85, eyeProne: 0.4, gunY: 1.38, gunYCrouch: 0.88, gunYProne: 0.3,
+};
+
+export type ZType = 'walker' | 'runner' | 'brute';
+export const ZOMBIES: Record<ZType, {
+  hp: number; head: number; limb: number; speed: [number, number]; scale: number;
+  dmg: number; reach: number; structure: number; mass: number; attack: number;
+}> = {
+  walker: { hp: 125, head: 30, limb: 50,  speed: [0.95, 1.7], scale: 1,    dmg: 11, reach: 1.0,  structure: 13, mass: 75,  attack: 1.0 },
+  runner: { hp: 85,  head: 28, limb: 38,  speed: [3.6, 4.4],  scale: 0.96, dmg: 8,  reach: 1.0,  structure: 8,  mass: 62,  attack: 0.7 },
+  brute:  { hp: 900, head: 170, limb: 340, speed: [1.25, 1.5], scale: 1.32, dmg: 32, reach: 1.35, structure: 75, mass: 230, attack: 1.35 },
+};
+
+// Rapier collision groups: membership in the high 16 bits, filter in the low 16.
+export const G = { WORLD: 1, PLAYER: 2, ZOMBIE: 4, PROP: 8, DEBRIS: 16, RAGDOLL: 32, NADE: 64, OPAQUE: 128 };
+export const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
+export const GROUPS = {
+  world: groups(G.WORLD, 0xffff),
+  wall: groups(G.WORLD | G.OPAQUE, 0xffff),
+  doorOpen: groups(G.WORLD | G.OPAQUE, 0xffff & ~(G.PLAYER | G.ZOMBIE)),
+  player: groups(G.PLAYER, G.WORLD | G.ZOMBIE | G.PROP),
+  zombie: groups(G.ZOMBIE, G.WORLD | G.PLAYER | G.ZOMBIE | G.PROP),
+  prop: groups(G.PROP, 0xffff),
+  debris: groups(G.DEBRIS, G.WORLD | G.DEBRIS | G.PROP),
+  ragdoll: groups(G.RAGDOLL, G.WORLD | G.PROP),
+  nade: groups(G.NADE, G.WORLD | G.PROP | G.ZOMBIE),
+  qBullet: groups(0xffff, G.WORLD | G.PROP),
+  qSight: groups(0xffff, G.OPAQUE),
+  qMove: groups(G.PLAYER, G.WORLD | G.ZOMBIE | G.PROP),
+};
+
+export const weapon = (id: GunId) => WEAPONS.find(w => w.id === id)!;
+
+/** The day/night cycle, in seconds. Days shrink, nights grow, hordes swell. n is the day number, from 1. */
+export const CYCLE = {
+  day: (n: number) => n === 1 ? 330 : Math.max(150, 310 - 20 * (n - 1)),
+  night: (n: number) => Math.min(240, 110 + 12 * (n - 1)),
+  horde: (n: number) => 14 + 9 * (n - 1),
+  runners: (n: number) => n < 2 ? 0 : Math.min(0.35, 0.05 + 0.035 * n),
+  brutes: (n: number) => n < 3 ? 0 : Math.floor(n / 2),
+  warn: 45,        // dusk warning
+  stayRadius: 45,  // spend consecutive nights within this range and the next horde is bigger
+  stayBonus: 0.3,
+};

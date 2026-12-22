@@ -1,0 +1,118 @@
+// World streaming. The whole map exists as data; physics bodies and zombies only exist in chunks near a player.
+import RAPIER from '@dimforge/rapier3d-compat';
+import { GROUPS, type Mat, type ZType } from './config.ts';
+import type { Sim, PropKind, Prop, Tag } from './sim.ts';
+import { cellAt, type Block, type Door, type Window } from './structures.ts';
+import { spawnZombie } from './zombies.ts';
+import { steadyMath as Math } from './rng.ts';
+
+export const CHUNK = 32, CHUNKS = 16;
+const ON = 44, OFF = 60;               // metres from a player to the chunk's edge
+const WAKE = 46, SLEEP = 72;           // zombies appear and are stored away at these distances
+
+export interface Solid {
+  x: number; z: number; yaw: number; mat: Mat; kind: 'static' | 'car' | 'container'; ref?: number; round?: boolean; look?: string;
+  boxes: [hx: number, hy: number, hz: number, y: number, oz?: number][]; cols?: RAPIER.Collider[];
+}
+export interface StoredProp { kind: PropKind; x: number; y: number; z: number; q: { x: number; y: number; z: number; w: number }; hp: number }
+export interface Pop { x: number; z: number; type: ZType; hp?: number }
+export interface Chunk { i: number; x: number; z: number; active: boolean; blocks: Block[]; windows: Window[]; doors: Door[]; solids: Solid[]; props: StoredProp[]; pop: Pop[] }
+
+export const chunkAt = (x: number, z: number) => {
+  const a = Math.min(CHUNKS - 1, Math.max(0, Math.floor(x / CHUNK) + CHUNKS / 2)), b = Math.min(CHUNKS - 1, Math.max(0, Math.floor(z / CHUNK) + CHUNKS / 2));
+  return b * CHUNKS + a;
+};
+
+export class Stream {
+  sim: Sim;
+  private ready = false;
+  chunks: Chunk[] = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => ({
+    i, x: (i % CHUNKS - CHUNKS / 2 + 0.5) * CHUNK, z: (Math.floor(i / CHUNKS) - CHUNKS / 2 + 0.5) * CHUNK, active: false, blocks: [], windows: [], doors: [], solids: [], props: [], pop: [] }));
+  constructor(sim: Sim) { this.sim = sim; }
+  at(x: number, z: number) { return this.chunks[chunkAt(x, z)]; }
+
+  addPop(x: number, z: number, type: ZType) { this.at(x, z).pop.push({ x, z, type }); }
+  clearPop(x: number, z: number, r: number) { for (const c of this.chunks) c.pop = c.pop.filter(p => Math.hypot(p.x - x, p.z - z) > r); }
+  addProp(kind: PropKind, x: number, z: number, yaw: number) { this.at(x, z).props.push({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
+  addSolid(s: Solid) {
+    const c = this.at(s.x, s.z), sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), cells: number[] = [];
+    c.solids.push(s);
+    for (const [hx, , hz, , oz = 0] of s.boxes) {
+      const st = this.sim.st.solid, k = cellAt(s.x, s.z); if (hx < 0.3) { if (k >= 0) { st.add(k); cells.push(k); } continue; }
+      for (let u = -hz + 0.1; u <= hz - 0.05; u += 0.25) for (let v = -hx + 0.1; v <= hx - 0.05; v += 0.25) { const q = cellAt(s.x + sn * (u + oz) + cs * v, s.z + cs * (u + oz) - sn * v); if (q >= 0) { st.add(q); cells.push(q); } }
+    }
+    if (this.ready) this.sim.nav.touch(cells);
+    if (c.active) this.solidOn(s);
+  }
+  /** Sort finished structures into chunks and drop zombies that landed inside walls. */
+  index() {
+    this.ready = true;
+    for (const b of this.sim.st.blocks) this.at(b.x, b.z).blocks.push(b);
+    for (const w of this.sim.st.windows) this.at(w.x, w.z).windows.push(w);
+    for (const d of this.sim.st.doors) this.at(d.hx, d.hz).doors.push(d);
+    for (const c of this.chunks) c.pop = c.pop.filter(p => this.sim.nav.isOpen(p.x, p.z));
+  }
+  private solidOn(s: Solid) {
+    if (s.cols) return;
+    const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), rot = { x: 0, y: Math.sin(s.yaw / 2), z: 0, w: Math.cos(s.yaw / 2) };
+    const tag: Tag = s.kind === 'car' ? { kind: 'car', mat: s.mat, car: s.ref! } : { kind: 'static', mat: s.mat };
+    s.cols = s.boxes.map(([hx, hy, hz, y, oz = 0]) => {
+      const d = s.round ? RAPIER.ColliderDesc.cylinder(hy, hx) : RAPIER.ColliderDesc.cuboid(hx, hy, hz);
+      const c = this.sim.world.createCollider(d.setTranslation(s.x + sn * oz, y, s.z + cs * oz).setRotation(rot).setCollisionGroups(GROUPS.world));
+      this.sim.tag(c, tag);
+      return c;
+    });
+  }
+  private set(c: Chunk, on: boolean) {
+    const { sim } = this;
+    c.active = on;
+    for (const b of c.blocks) sim.st.setBlockActive(b, on);
+    for (const w of c.windows) sim.st.setWindowActive(w, on);
+    for (const d of c.doors) sim.st.setDoorActive(d, on);
+    for (const s of c.solids) { if (on) this.solidOn(s); else if (s.cols) { for (const k of s.cols) sim.untag(k); s.cols = undefined; } }
+    if (!sim.auth) return; // props and zombies come from the server
+    if (on) { for (const p of c.props) sim.spawnProp(p); c.props = []; }
+    else for (const p of [...sim.props]) { const t = p.body.translation(); if (chunkAt(t.x, t.z) === c.i) this.storeProp(p, c); }
+  }
+  private storeProp(p: Prop, c: Chunk) {
+    const t = p.body.translation(), r = p.body.rotation();
+    c.props.push({ kind: p.kind, x: t.x, y: t.y, z: t.z, q: { x: r.x, y: r.y, z: r.z, w: r.w }, hp: p.hp });
+    this.sim.removeProp(p);
+  }
+  private edge(c: Chunk) {
+    let best = 1e9;
+    for (const p of this.sim.focus()) best = Math.min(best, Math.hypot(Math.max(0, Math.abs(p.x - c.x) - CHUNK / 2), Math.max(0, Math.abs(p.z - c.z) - CHUNK / 2)));
+    return best;
+  }
+  /** all: load everything in range now (start, teleport). Otherwise at most one chunk per tick, to avoid hitches. */
+  update(all = false) {
+    let next: Chunk | null = null, nd = ON;
+    for (const c of this.chunks) {
+      const d = this.edge(c);
+      if (c.active) { if (d > OFF) { this.set(c, false); if (!all) return; } }
+      else if (d < ON) { if (all) this.set(c, true); else if (d < nd) { nd = d; next = c; } }
+    }
+    if (next) this.set(next, true);
+    if (this.sim.auth && (all || this.sim.tick % 20 === 0)) this.zombies(all);
+  }
+  /** Distance to the closest player. When all are dead the world around them keeps going. */
+  private near(x: number, z: number) { let b = 1e9; for (const p of this.sim.focus()) b = Math.min(b, Math.hypot(p.x - x, p.z - z)); return b; }
+  private zombies(all: boolean) {
+    const { sim } = this;
+    for (let i = sim.zombies.length - 1; i >= 0; i--) {
+      const z = sim.zombies[i];
+      if (this.near(z.x, z.z) < SLEEP || z.climb) continue;
+      if (z.horde) { sim.recycle(z.type); } else if (!z.crawl) this.at(z.x, z.z).pop.push({ x: z.x, z: z.z, type: z.type, hp: z.hp });
+      sim.removeZombie(z);
+    }
+    for (const c of this.chunks) {
+      if (!c.active || !c.pop.length) continue;
+      c.pop = c.pop.filter(p => {
+        const d = this.near(p.x, p.z);
+        if (d > WAKE || (!all && d < 12) || sim.zombies.length > 150) return true;
+        const z = spawnZombie(sim, p.type, p.x, p.z, false); if (p.hp) z.hp = p.hp;
+        return false;
+      });
+    }
+  }
+}

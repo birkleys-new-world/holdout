@@ -1,0 +1,249 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
+import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
+import { Connection, isCoop, readSeed } from './net/lobby.ts';
+import { MAX_PLAYERS } from './net/protocol.ts';
+import { Replica } from './net/replica.ts';
+import { pickZombie } from './sim/ballistics.ts';
+import { clamp, wrap } from './sim/rng.ts';
+import { Sim } from './sim/sim.ts';
+import { HordeView, PlayerView } from './view/actors.ts';
+import { Audio } from './view/audio.ts';
+import { Fx } from './view/fx.ts';
+import { Hud } from './view/hud.ts';
+import { Panels } from './view/panels.ts';
+import { Pipeline } from './view/post.ts';
+import { flashlightCookie } from './view/textures.ts';
+import { WorldView } from './view/worldview.ts';
+
+const $ = (id: string) => document.getElementById(id)!;
+const SH = 29;
+
+// --- input: held state plus a latch, so a tap shorter than a frame still reaches the simulation -----------
+const held = new Set<string>(), tapped = new Set<string>();
+const mouse = { x: innerWidth / 2, y: innerHeight / 2 - 120 };
+let crouch = false, prone = false, walk = false, slot = -1, zoom = 22, playing = false;
+const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', KeyG: 'nade', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
+const press = (c: string) => { held.add(c); tapped.add(c); };
+addEventListener('keydown', e => {
+  if (playing && (e.key === 'Alt' || e.altKey)) e.preventDefault(); // Alt leans: keep the browser's menu bar and Alt+D (address bar) out of it
+  if (e.repeat || !playing || !game || (e.target as HTMLElement).tagName === 'INPUT') return;
+  if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
+  const ui = game.panels;
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
+  if (e.code === 'Tab' || e.code === 'KeyI') { ui.togglePack(game.p); return; }
+  if (e.code === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
+  if (e.code === 'Backquote' || e.code === 'F1') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
+  if (e.code === 'KeyQ') { game.ping(); return; }
+  press(e.code);
+  if (e.code === 'KeyC') { crouch = !crouch; prone = false; }
+  if (e.code === 'KeyZ') { prone = !prone; if (prone) crouch = false; }
+  if (e.code === 'KeyX') walk = !walk;
+  if (e.code.startsWith('Digit')) { const n = +e.code[5] - 1; if (n >= 0 && n < 3) slot = n; }
+});
+addEventListener('keyup', e => { held.delete(e.code); if (playing && e.key === 'Alt') e.preventDefault(); });
+addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('mousedown', e => { if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else press('Mouse' + e.button); });
+addEventListener('mouseup', e => held.delete('Mouse' + e.button));
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (!(e.target as HTMLElement).closest('#pack, #devpanel')) zoom = clamp(zoom + Math.sign(e.deltaY) * 1.4, 12, 29); }, { passive: true });
+addEventListener('blur', () => { held.clear(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
+
+const canvas = $('view') as HTMLCanvasElement;
+const audio = new Audio();
+let game: Game | null = null, net: Connection | null = null;
+
+const A = new THREE.Color(), B = new THREE.Color();
+const big = (w: string) => w === 'shotgun' || w === 'rifle';
+
+class Game {
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
+  sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
+  /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
+  punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
+  /** Tests and bots can replace the human here. */
+  override: ((i: PlayerInput) => void) | null = null;
+  /** Set in co-op: our copy of the server's game. */
+  rep: Replica | null; id: number; friends = new Map<number, PlayerView>();
+  constructor(seed: number, rep: Replica | null = null) {
+    this.rep = rep; this.id = rep?.id ?? 1;
+    const sim = this.sim = rep?.sim ?? new Sim(seed), { scene } = this;
+    if (!rep) sim.addPlayer(this.id);
+    this.pipe = new Pipeline(canvas, sim);
+    scene.background = new THREE.Color(0x070a0e); scene.fog = new THREE.Fog(0x070a0e, 26, 60);
+    this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
+    const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
+    const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
+    this.world = new WorldView(sim, scene); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0);
+    if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
+    this.fx = new Fx(scene);
+    this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
+    this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
+    this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
+    audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
+  }
+  get p() { return this.sim.players.get(this.id)!; }
+  /** Whose eyes we see through: our own, or a friend's when we are out. */
+  get eye(): Player { return this.rep?.eye ?? this.p; }
+  /** Point something out to the team: what is under the cursor, or a place on the open map. */
+  ping() {
+    if (!this.rep) return; const ui = this.panels, { sim } = this;
+    if (ui.map) { if (ui.over) ui.queue.push({ c: 'ping', x: ui.over.x, z: ui.over.z, kind: 'go' }); return; }
+    const { x, z } = this.aim, near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
+    ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
+  }
+  resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
+
+  /** 1 in daylight, when you can see all round; 0 at night, when you only see where you face. */
+  get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return k * k * (3 - 2 * k); }
+  /** Line of sight plus field of view: matches the darkness drawn on screen. */
+  visible = (x: number, z: number) => {
+    const p = this.eye; if (!p.alive) return true;
+    const h = headOf(p), dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz);
+    if (d > 3 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 1.32) return false;
+    return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
+  };
+
+  readInput(): PlayerInput {
+    if (!playing) { const i = emptyInput(); i.crouch = crouch; i.prone = prone; i.slow = walk; i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; i.cmds = this.panels.queue.splice(0); return i; } // co-op carries on behind the menu
+    const i = emptyInput(), down = (c: string) => held.has(c) || tapped.has(c);
+    // Holding Alt, A and D lean instead of stepping sideways.
+    const alt = held.has('AltLeft') || held.has('AltRight'), side = +down('KeyD') - +down('KeyA');
+    const mx = alt ? 0 : side, mz = +down('KeyS') - +down('KeyW'), l = Math.hypot(mx, mz) || 1;
+    i.mx = mx / l; i.mz = mz / l; i.crouch = crouch; i.prone = prone; i.slow = walk; i.lean = alt ? side : 0; i.slot = slot;
+    for (const k in KEYS) (i as any)[KEYS[k]] = down(k);
+    if (this.panels.busy) i.fire = i.ads = false;
+    if (this.panels.queue.length) { i.cmds = this.panels.queue; this.panels.queue = []; }
+    // Aim at whatever the cursor covers: a limb if it's on a zombie, else level with the gun.
+    if (this.panels.busy) { i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; return i; }
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2), this.steady);
+    const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
+    const hit = pickZombie(this.sim, o, d, 60, skip), gy = gunY(this.p);
+    this.aim.copy(o).addScaledVector(d, hit ? hit.t + 0.05 : (gy - o.y) / d.y);
+    i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z;
+    return i;
+  }
+
+  frame(dt: number, run: boolean) {
+    const { sim, p, rep } = this;
+    this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
+    if (run) {
+      this.acc = Math.min(this.acc + dt, TICK * 5);
+      while (this.acc >= TICK) {
+        this.acc -= TICK;
+        const inp = this.readInput(); this.override?.(inp);
+        if (rep) rep.step(inp); else sim.step(new Map([[this.id, inp]]));
+        tapped.clear(); slot = -1; const eye = this.eye;
+        for (const e of sim.events) {
+          if (e.t === 'shot') (e.p === this.id ? this.me : this.friends.get(e.p))?.fire(big(e.weapon));
+          if (e.t === 'shot' && e.p === this.id) {
+            const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
+            const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
+          }
+          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
+          if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
+        }
+        sim.events.length = 0;
+      }
+    }
+    const a = this.acc / TICK, eye = this.eye, own = eye === p, off = own && rep ? rep.err : { x: 0, z: 0, yaw: 0 };
+    const x = eye.px + (eye.x - eye.px) * a + off.x, z = eye.pz + (eye.z - eye.pz) * a + off.z;
+    audio.px = x; audio.pz = z;
+    // A jump this far is a teleport: move the camera and load everything at once.
+    const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, 0, z);
+    this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
+    this.world.update(sim.time, dt, x, z, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
+    if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
+    this.me.update(p, a, dt, sim.time, off);
+    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) v.update(q, a, dt, sim.time); }
+    this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
+    if (run) this.fx.update(dt);
+
+    // Camera leads towards the cursor; shouldering the weapon lets you look further out.
+    const lead = own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
+    const lx = clamp((this.aim.x - x) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
+    this.focus.x += (x + lx - this.focus.x) * k; this.focus.z += (z + lz - this.focus.z) * k;
+    const s = this.fx.shake ** 2 * 0.42, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = zoom;
+    this.cam.position.set(this.focus.x, Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
+    const q = this.punch, zs = dist / 22; q.t += dt; // same size on screen at any zoom
+    const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * zs, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * zs, roll = Math.sin(q.t * 71) * q.jitter * 0.045;
+    const settle = Math.exp(-dt * 11); q.x *= settle; q.z *= settle; q.jitter *= Math.exp(-dt * 9);
+    // Body sway: the camera rides a little on your weight shift, your footfalls and your lean.
+    const body = own && p.alive && !p.down, lean = body ? p.lean : 0, me = this.me;
+    const bx = body ? (me.shiftX * 0.5 - Math.cos(p.yaw) * lean * 0.45) * zs : 0, bz = body ? (me.shiftZ * 0.5 + Math.sin(p.yaw) * lean * 0.45) * zs : 0;
+    this.cam.position.set(this.focus.x + jx + bx + sh(), Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * zs : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
+    this.cam.rotation.set(-el + 0.02, 0, sh() * 0.015 + roll + lean * 0.02); this.cam.updateMatrixWorld();
+    this.light();
+    this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
+    const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
+    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, yaw: eye.pyaw + wrap(eye.yaw - eye.pyaw) * a + off.yaw, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit);
+    this.panels.marks = this.hud.marks; this.panels.update(p, dt);
+    this.hud.update(sim, p, dt, this.cam, mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
+  }
+  /** Sun by day, moon by night, sliding across the sky with the clock. */
+  light() {
+    const k = this.day, h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun;
+    const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = 1.5 + 2 * k;
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = 1.35 + 1.05 * k;
+    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); f.near = 24 + 8 * k; f.far = 60 + 40 * k;
+    const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = SH * 2 / 2048, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
+    s.position.set(x + dx, 26 - Math.abs(dx) * 0.35, z - dz); s.target.position.set(x, 0, z);
+  }
+}
+
+function setPaused(v: boolean) {
+  playing = !v; held.clear(); tapped.clear();
+  document.body.classList.toggle('playing', playing);
+  $('menu').classList.toggle('show', v); if (game) game.panels.closeAll(); $('start').textContent = game && game.sim.tick > 5 ? 'Resume' : 'Start';
+}
+function showDeath(g: Game) {
+  if (g !== game || g.ended) return; g.ended = true; const secs = g.rep ? g.rep.clock * TICK : g.sim.time;
+  const m = Math.floor(secs / 60), s = Math.floor(secs % 60);
+  $('result').textContent = `You made it to ${g.sim.phase === 'night' ? 'night' : 'day'} ${g.sim.day}, put down ${g.sim.kills}, and lasted ${m}m ${s}s.`;
+  playing = false; document.body.classList.remove('playing'); $('death').classList.add('show');
+  const pick = !g.rep || net!.host; document.querySelectorAll<HTMLElement>('.pick').forEach(b => { b.style.display = pick ? '' : 'none'; }); $('waithost').textContent = pick ? '' : 'The host picks what happens next';
+}
+/** A reload is the cleanest way to free the GPU scene. */
+function newWorld(seed: number) { history.replaceState(null, '', seed ? `#seed=${seed}` : location.pathname); location.reload(); }
+
+$('start').addEventListener('click', () => { audio.start(); setPaused(false); });
+$('retry').addEventListener('click', () => net ? net.begin('') : newWorld(0));
+$('again').addEventListener('click', () => net ? net.begin(String(game!.sim.map.seed)) : newWorld(game!.sim.map.seed));
+$('regen').addEventListener('click', () => newWorld(readSeed(($('seed') as HTMLInputElement).value)));
+$('seed').addEventListener('keydown', e => { if (e.key === 'Enter') $('regen').click(); });
+addEventListener('resize', () => game?.resize());
+
+await RAPIER.init();
+const hello = (g: Game) => { $('world').textContent = String(g.sim.map.seed); $('start').removeAttribute('disabled'); $('start').textContent = 'Start'; };
+if (isCoop) {
+  let rep: Replica | null = null;
+  net = new Connection({
+    start(seed, id) { rep = new Replica(seed, id, net!.send); net!.send({ t: 'ready' }); },
+    full(f) {
+      rep!.full(f); const g = game = new Game(rep!.sim.map.seed, rep); hello(g); document.body.classList.add('ingame');
+      if (rep!.mismatch) g.hud.banner('World mismatch', 'Your browser built a different map. Try Chrome or Edge');
+      setPaused(false); if (rep!.sim.over) showDeath(g);
+    },
+    snapshot(b) { rep?.receive(b); },
+    seats() {},
+    lost(text) { if (game) game.hud.banner(text, ''); },
+  });
+  addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start()); // browsers want a click before any sound
+} else {
+  game = new Game(Number(/seed=(\d+)/.exec(location.hash)?.[1]) || 1 + Math.floor(Math.random() * 1e6)); hello(game);
+  setPaused(true);
+}
+(window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held };
+
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  requestAnimationFrame(loop);
+  const g = game; if (!g || (g.rep && !g.rep.live)) return;
+  // After death the world keeps moving behind the results.
+  g.frame(dt, playing || g.sim.over || !!g.rep);
+}
+requestAnimationFrame(loop);
+addEventListener('hashchange', () => { sessionStorage.removeItem('holdout.in'); location.reload(); }); // a seed typed into the address bar

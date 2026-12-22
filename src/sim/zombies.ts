@@ -1,0 +1,340 @@
+import { headOf } from './player.ts';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Vector3 } from 'three';
+import { GROUPS, PLAYER, ZOMBIES, type Mat, type ZType } from './config.ts';
+import { approach, clamp, wrap } from './rng.ts';
+import { ALL_PARTS, bit, P, Pose, poseZombie } from './rig.ts';
+import { spawnRagdoll } from './ragdoll.ts';
+import type { Sim } from './sim.ts';
+import { cellAt, cellX, cellZ } from './structures.ts';
+
+export interface Zombie {
+  id: number; type: ZType; alive: boolean; horde: boolean;
+  x: number; z: number; px: number; pz: number; yaw: number; pyaw: number; scale: number; look: number;
+  hp: number; limb: { head: number; armL: number; armR: number; legL: number; legR: number };
+  mask: number; crawl: boolean; speed: number; vel: number;
+  aware: boolean; sees: boolean; alert: number; lost: number;
+  attackT: number; target: 'player' | 'structure' | null; bashCell: number; bashProp: number; struck: boolean;
+  stagger: number; staggerAmt: number;
+  /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
+  flinch: number; flinchAmt: number; fdx: number; fdz: number; twist: number; phase: number; gait: number; raise: number;
+  climb: { t: number; x0: number; z0: number; x1: number; z1: number } | null;
+  wanderYaw: number; wanderT: number; stuck: number; groanT: number;
+  body: RAPIER.RigidBody; col: RAPIER.Collider; pose: Pose; poseTick: number;
+  /** The last half second, so a shot can be judged against what the shooter saw. Servers only. */
+  hist: PastZombie[];
+}
+/** The fields that shape a zombie's pose. */
+export type PoseState = Pick<Zombie, 'id' | 'type' | 'scale' | 'x' | 'z' | 'yaw' | 'phase' | 'gait' | 'raise' | 'attackT' | 'staggerAmt' | 'flinchAmt' | 'fdx' | 'fdz' | 'twist' | 'crawl' | 'mask'> & { climb: { t: number } | null };
+export type PastZombie = PoseState & { tick: number };
+function remember(sim: Sim, z: Zombie) {
+  const h = z.hist[sim.tick & 31] ??= { id: z.id, type: z.type, scale: z.scale } as PastZombie;
+  h.tick = sim.tick; h.x = z.x; h.z = z.z; h.yaw = z.yaw; h.phase = z.phase; h.gait = z.gait; h.raise = z.raise; h.attackT = z.attackT; h.staggerAmt = z.staggerAmt;
+  h.flinchAmt = z.flinchAmt; h.fdx = z.fdx; h.fdz = z.fdz; h.twist = z.twist; h.crawl = z.crawl; h.mask = z.mask; h.climb = z.climb ? { t: z.climb.t } : null;
+}
+
+/** Size and clothes follow from the id, so they never need sending. */
+export const build = (id: number, type: ZType) => ({ scale: ZOMBIES[type].scale * (0.95 + (id * 7919 % 101) / 1000), look: id * 48271 % 1000003 });
+export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: boolean): Zombie {
+  const d = ZOMBIES[type], r = sim.rng;
+  const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.9, z)
+    .enabledTranslations(true, false, true).lockRotations().setCanSleep(false));
+  const rad = type === 'brute' ? 0.36 : 0.25;
+  const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setMass(d.mass).setFriction(0).setCollisionGroups(GROUPS.zombie), body);
+  const yaw = r.range(-3, 3), id = sim.nextId++;
+  const zb: Zombie = {
+    id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
+    hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
+    mask: ALL_PARTS, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
+    aware: horde, sees: false, alert: 0, lost: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
+    stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null,
+    wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
+  };
+  sim.zombies.push(zb);
+  return zb;
+}
+
+/** Current pose at simulation positions: the exact geometry bullets are tested against. */
+export function zombiePose(z: Zombie): Pose { return poseAt(z, z.pose, z.x, z.z, z.yaw); }
+export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: number) {
+  const s = Math.sin(yaw), c = Math.cos(yaw), f = z.flinchAmt;
+  poseZombie(out, x, zz, yaw, {
+    flinchZ: (z.fdx * s + z.fdz * c) * f, flinchX: (z.fdx * c - z.fdz * s) * f, twist: z.twist * f,
+    id: z.id, scale: z.scale, phase: z.phase, gait: z.gait, raise: z.raise,
+    attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb ? z.climb.t : 0, mask: z.mask,
+  });
+  return out;
+}
+
+export function staggerZombie(z: Zombie, t: number, ix: number, iz: number) {
+  if (z.climb) return;
+  z.stagger = Math.max(z.stagger, t); z.attackT = 0;
+  z.body.applyImpulse({ x: ix, y: 0, z: iz }, true);
+}
+
+const GROUP: Record<number, keyof Zombie['limb'] | null> = {
+  [P.head]: 'head', [P.chest]: null, [P.pelvis]: null, [P.uarmL]: 'armL', [P.farmL]: 'armL', [P.uarmR]: 'armR', [P.farmR]: 'armR',
+  [P.thighL]: 'legL', [P.shinL]: 'legL', [P.thighR]: 'legR', [P.shinR]: 'legR',
+};
+const vel = new Vector3(), imp = new Vector3();
+
+export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir: Vector3, impulse: number, blast: boolean, at?: Vector3) {
+  if (!z.alive || !(z.mask & (1 << part))) return;
+  const pose = zombiePose(z), pos = at ?? pose.p[part], g = GROUP[part];
+  sim.emit({ t: 'blood', x: pos.x, y: pos.y, z: pos.z, dx: dir.x, dy: dir.y, dz: dir.z, amount: clamp(dmg / 45, 0.35, 1.4) });
+  if (!sim.auth) return;
+  z.hp -= dmg * (g === 'head' || g === null ? 1 : 0.5);
+  if (!z.aware) { z.aware = true; z.lost = 0; }
+  let head = false;
+  if (g) {
+    z.limb[g] -= dmg;
+    if (z.limb[g] <= 0) {
+      if (g === 'head') {
+        head = true; z.hp = 0;
+        if (dmg >= 40 || blast) { z.mask &= ~bit(P.head); sim.emit({ t: 'sever', x: pos.x, y: pos.y, z: pos.z, head: true }); }
+      } else if (g === 'armL' || g === 'armR') {
+        const u = g === 'armL' ? P.uarmL : P.uarmR, f = g === 'armL' ? P.farmL : P.farmR;
+        sever(sim, z, part === u || blast ? bit(u, f) : bit(f), dir, part);
+      } else {
+        const t = g === 'legL' ? P.thighL : P.thighR, s = g === 'legL' ? P.shinL : P.shinR;
+        sever(sim, z, part === t || blast ? bit(t, s) : bit(s), dir, part);
+        if (!z.crawl) { // Lost a leg: it drags itself on.
+          z.crawl = true; z.climb = null; z.attackT = 0; z.stagger = 0.7;
+          z.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+          z.col.setShape(new RAPIER.Ball(0.26)); z.col.setTranslationWrtParent({ x: 0, y: -0.6, z: 0 });
+        }
+      }
+    }
+  }
+  if (z.hp <= 0) return killZombie(sim, z, part, dir, impulse, head);
+  const heavy = ZOMBIES[z.type].mass / 75;
+  if (!z.climb) {
+    const leg = g === 'legL' || g === 'legR';
+    if (blast) { z.stagger = Math.max(z.stagger, clamp(dmg / 110, 0, 0.9) / heavy ** 2); if (dmg > 30 * heavy) z.attackT = 0; }
+    else {
+      // A bullet rocks it back the way the shot was going, but it keeps coming.
+      const add = clamp(dmg / 70, 0, 1) / heavy * (leg ? 1.4 : 1), l = Math.hypot(dir.x, dir.z) || 1, k = add / (z.flinch + add);
+      z.fdx += (dir.x / l - z.fdx) * k; z.fdz += (dir.z / l - z.fdz) * k;
+      const s = Math.sin(z.yaw), c = Math.cos(z.yaw), off = clamp(((pos.x - z.x) * c - (pos.z - z.z) * s) / 0.16, -1, 1);
+      z.twist += (-off * (z.fdx * s + z.fdz * c) - z.twist) * k;
+      z.flinch = Math.min(1, z.flinch + add);
+      if (z.attackT > 0 && !z.struck) z.attackT = Math.max(0.001, z.attackT - dmg / 220 / heavy); // spoils the swing for a moment
+    }
+    z.body.applyImpulse({ x: dir.x * impulse, y: 0, z: dir.z * impulse }, true);
+  }
+}
+
+/** Bodies and limbs are scenery: a server only tells its clients to throw one. */
+function fling(sim: Sim, z: Zombie, mask: number, v: Vector3, part: number, push: Vector3, gib: boolean) {
+  if (sim.headless) sim.emit({ t: 'ragdoll', z: z.id, x: z.x, mask, v: v.toArray(), part, push: push.toArray(), gib });
+  else spawnRagdoll(sim, z.pose, mask, z.scale, z.type, z.look, v, part, push, gib);
+}
+function sever(sim: Sim, z: Zombie, mask: number, dir: Vector3, part: number) {
+  mask &= z.mask;
+  if (!mask) return;
+  z.mask &= ~mask;
+  const v = z.body.linvel();
+  fling(sim, z, mask, vel.set(v.x + dir.x * 2, 1.5, v.z + dir.z * 2), part, imp.set(0, 0, 0), true);
+  const p = z.pose.p[part];
+  sim.emit({ t: 'sever', x: p.x, y: p.y, z: p.z, head: false });
+}
+
+function killZombie(sim: Sim, z: Zombie, part: number, dir: Vector3, impulse: number, head: boolean) {
+  z.alive = false;
+  const v = z.body.linvel();
+  zombiePose(z);
+  fling(sim, z, z.mask, vel.set(v.x * 0.8, 0, v.z * 0.8), part, imp.copy(dir).multiplyScalar(Math.min(impulse * 1.6, 420)), false);
+  sim.world.removeRigidBody(z.body);
+  sim.zombies.splice(sim.zombies.indexOf(z), 1);
+  sim.kills++; const by = sim.players.get(sim.shooter); if (by) by.kills++;
+  sim.emit({ t: 'kill', p: sim.shooter, type: z.type, x: z.x, z: z.z, head });
+}
+
+export function updateZombies(sim: Sim, dt: number) {
+  for (let i = sim.zombies.length - 1; i >= 0; i--) updateZombie(sim, sim.zombies[i], dt);
+  if (sim.headless) for (const z of sim.zombies) remember(sim, z);
+}
+
+function updateZombie(sim: Sim, z: Zombie, dt: number) {
+  const def = ZOMBIES[z.type], r = sim.rng;
+  z.px = z.x; z.pz = z.z; z.pyaw = z.yaw;
+  const t = z.body.translation(), lv = z.body.linvel();
+  if (!z.climb) { z.x = t.x; z.z = t.z; }
+  z.staggerAmt = approach(z.staggerAmt, z.stagger > 0 ? Math.min(1, z.stagger * 1.6) : 0, dt * 6);
+  z.flinch = Math.max(0, z.flinch - dt * 2.2); z.flinchAmt = approach(z.flinchAmt, z.flinch, dt * (z.flinch > z.flinchAmt ? 14 : 4));
+  const { p, d } = sim.prey(z.x, z.z), fast = z.type === 'runner' && sim.phase === 'night'; // runners only run after dark
+
+  z.groanT -= dt;
+  if (z.groanT <= 0) {
+    z.groanT = r.range(z.aware ? 4 : 7, 14);
+    sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: z.aware ? 'alert' : 'idle' });
+  }
+
+  if (z.climb) {
+    const c = z.climb;
+    c.t += dt / (fast ? 0.65 : 1.35);
+    const k = Math.min(1, c.t), s = k * k * (3 - 2 * k);
+    z.x = c.x0 + (c.x1 - c.x0) * s; z.z = c.z0 + (c.z1 - c.z0) * s;
+    z.body.setNextKinematicTranslation({ x: z.x, y: 0.9, z: z.z });
+    z.raise = approach(z.raise, 1, dt * 3); z.gait = 0;
+    if (k >= 1) { z.climb = null; z.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); z.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+    return;
+  }
+
+  // Perception, spread across ticks.
+  if ((sim.tick + z.id) % 12 === 0) {
+    z.sees = false;
+    if (p) {
+      const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw));
+      const range = Math.max(p.light ? 17 : 11, 22 * sim.light) * (p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1) * (z.aware ? 1.4 : 1);
+      if (d < range && (d < 2 || ang < 1.1 || z.aware)) { const h = headOf(p); z.sees = sim.canSee(z.x, 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
+    }
+    if (z.sees) {
+      if (!z.aware) { z.aware = true; sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'alert' }); z.groanT = r.range(3, 7); }
+      z.lost = 0;
+    } else if (z.aware && !z.horde) {
+      z.lost += 0.2;
+      if (z.lost > 9) { z.aware = false; z.alert = 6; }
+    }
+  }
+  z.alert = Math.max(0, z.alert - dt);
+
+  const setV = (vx: number, vz: number, accel: number) => {
+    const ex = vx - lv.x, ez = vz - lv.z, e = Math.hypot(ex, ez), a = accel * dt;
+    const k = e > a ? a / e : 1;
+    z.body.setLinvel({ x: lv.x + ex * k, y: 0, z: lv.z + ez * k }, true);
+  };
+  const turn = (yaw: number, rate: number) => { z.yaw = wrap(z.yaw + clamp(wrap(yaw - z.yaw), -rate * dt, rate * dt)); };
+  const sp = Math.hypot(lv.x, lv.z);
+  z.vel = sp;
+  z.gait = approach(z.gait, z.crawl ? 1 : clamp(sp / 1.3, 0, 2), dt * 6);
+  z.phase += sp * dt * (z.crawl ? 7 : sp > 2.5 ? 2.5 : 3.4) / z.scale;
+  z.raise = approach(z.raise, z.aware && d < 9 ? 1 : 0.1, dt * 1.6);
+
+  if (z.stagger > 0) { z.stagger -= dt; setV(0, 0, 7); return; }
+
+  const reach = def.reach * (z.crawl ? 0.95 : 1);
+  if (z.attackT > 0) {
+    const hitAt = def.attack * 0.45;
+    z.attackT += dt;
+    if (z.target === 'player' && p) {
+      turn(Math.atan2(p.x - z.x, p.z - z.z), 4);
+      if (!z.struck && z.attackT > hitAt) {
+        z.struck = true;
+        const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw));
+        if (d < reach + 0.3 && ang < 0.9 && !p.climb) {
+          const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
+          const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl ? 0.6 : 1);
+          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (p.x - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01));
+          p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
+          sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
+        }
+      }
+      setV(0, 0, 8);
+    } else {
+      if (!z.struck && z.attackT > hitAt) { z.struck = true; bash(sim, z, def.structure * r.range(0.8, 1.2)); }
+      setV(0, 0, 8);
+    }
+    if (z.attackT >= def.attack) { z.attackT = 0; z.target = null; }
+    return;
+  }
+
+  if (z.aware && p && d < reach && (z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z))) {
+    z.attackT = 0.001; z.target = 'player'; z.struck = false;
+    if (r.next() < 0.45) sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'attack' });
+    return;
+  }
+
+  // Steering
+  let gx = 0, gz = 0, go = false, speed = z.speed;
+  const c = cellAt(z.x, z.z);
+  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
+  if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = p.x - z.x; gz = p.z - z.z; go = true; }
+  else if (field?.valid && c >= 0) {
+    const n = sim.nav.next(field, c);
+    if (n >= 0) {
+      const ob = sim.st.obstacle(n), nx = cellX(n), nz = cellZ(n);
+      gx = nx - z.x; gz = nz - z.z; go = true;
+      if (ob !== 'free') {
+        const close = Math.hypot(gx, gz) < (z.type === 'brute' ? 0.95 : 0.78);
+        if (close && ob === 'vault' && !z.crawl && z.type !== 'brute') { if (startClimb(sim, z, n)) return; }
+        if (close) { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = n; z.bashProp = -1; turn(Math.atan2(gx, gz), 6); return; }
+      } else {
+        // Look one cell further ahead for smoother lines.
+        const n2 = sim.nav.next(field, n);
+        if (n2 >= 0 && sim.st.obstacle(n2) === 'free') { gx = cellX(n2) - z.x; gz = cellZ(n2) - z.z; }
+      }
+    }
+  }
+  if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = p.x - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
+  if (!go && !z.aware) { // Wander
+    z.wanderT -= dt;
+    if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 ? 99 : r.range(-3.1, 3.1); }
+    if (z.wanderYaw < 10) {
+      gx = Math.sin(z.wanderYaw); gz = Math.cos(z.wanderYaw); speed *= 0.4; go = true;
+      if (!sim.nav.isOpen(z.x + gx * 0.8, z.z + gz * 0.8)) { z.wanderT = 0; go = false; }
+    }
+  }
+  if (!z.aware && z.alert > 0) speed *= 0.8;
+  if (z.type === 'runner') { if (!fast) speed *= 0.36; else if (!z.aware) speed *= 0.3; }
+  if (z.crawl) speed = Math.min(0.75, speed * 0.5);
+  if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
+
+  const yaw = Math.atan2(gx, gz);
+  turn(yaw, fast ? 7 : 3.6);
+  const align = clamp(Math.cos(wrap(yaw - z.yaw)), 0.15, 1);
+  const lurch = fast ? 1 : 0.8 + 0.3 * Math.sin(z.phase * 2 + z.id);
+  const l = Math.hypot(gx, gz) || 1;
+  speed *= 1 - 0.45 * z.flinch;
+  setV(gx / l * speed * align * lurch, gz / l * speed * align * lurch, (fast ? 9 : 6) * (1 - 0.5 * z.flinch));
+
+  // Blocked by furniture? Claw at it.
+  if (sp < speed * 0.25) z.stuck += dt; else z.stuck = Math.max(0, z.stuck - dt * 2);
+  if (z.stuck > 0.7) {
+    z.stuck = 0.2;
+    const h = sim.castRay(z.x, 0.4, z.z, gx / l, 0, gz / l, 0.95, GROUPS.qBullet);
+    const tag = h && sim.tags.get(h.collider.handle);
+    if (tag && tag.kind === 'prop') { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = -1; z.bashProp = tag.p.id; }
+  }
+}
+
+function startClimb(sim: Sim, z: Zombie, cell: number) {
+  const b = sim.st.cells.get(cell)!.find(Boolean)!;
+  const sx = b.axis === 'z' ? Math.sign(cellX(cell) - z.x) : 0, sz = b.axis === 'x' ? Math.sign(cellZ(cell) - z.z) : 0;
+  const x1 = sx ? cellX(cell) + sx * 0.6 : cellX(cell), z1 = sz ? cellZ(cell) + sz * 0.6 : cellZ(cell);
+  if (!sim.nav.isOpen(x1, z1)) return false;
+  for (const o of sim.zombies) if (o !== z && o.climb && Math.hypot(o.climb.x1 - x1, o.climb.z1 - z1) < 0.45) return true; // wait for your turn
+  const w = sim.st.windowAt.get(cell);
+  if (w) sim.st.breakGlass(w, sx, sz);
+  z.climb = { t: 0, x0: z.x, z0: z.z, x1, z1 };
+  z.yaw = Math.atan2(sx, sz);
+  z.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+  return true;
+}
+
+function bash(sim: Sim, z: Zombie, dmg: number) {
+  const dx = Math.sin(z.yaw), dz = Math.cos(z.yaw);
+  if (z.bashProp >= 0) {
+    const p = sim.props.find(q => q.id === z.bashProp);
+    if (p) {
+      p.body.applyImpulse({ x: dx * dmg * 3, y: 0, z: dz * dmg * 3 }, true);
+      const t = p.body.translation();
+      if (p.kind !== 'barrel') sim.damageProp(p, dmg, dx, dz);
+      sim.emit({ t: 'bash', x: t.x, z: t.z, mat: 'wood' });
+    }
+    return;
+  }
+  const c = z.bashCell, ob = sim.st.obstacle(c);
+  if (ob === 'free' || ob === 'solid') return;
+  const w = sim.st.windowAt.get(c), door = sim.st.doorAt.get(c);
+  let mat: Mat = 'wood';
+  if (ob === 'door') { mat = door!.mat; sim.st.damageDoor(door!, dmg, dx, dz); }
+  else if (ob === 'boards') {
+    sim.st.breakGlass(w!, dx, dz);
+    for (let i = w!.boards.length - 1; i >= 0; i--) if (w!.boards[i].alive) { sim.st.damageBoard(w!, w!.boards[i], dmg, dx, dz); break; }
+  } else {
+    const col = sim.st.cells.get(c)!, b = col[2] ?? col[1] ?? col[3] ?? col[0];
+    if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (z.type === 'brute' ? 1.6 : 0.6), dx, dz); if (z.type === 'brute') for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }
+  }
+  sim.emit({ t: 'bash', x: cellX(c), z: cellZ(c), mat });
+}
