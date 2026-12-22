@@ -5,7 +5,6 @@
 - When: a new solo game plays it on Start (not Resume). In co-op it plays for everyone when the host starts the world; the world waits until players finish it. Late joiners skip it. Also under **Watch intro** on the main menu.
 - Skip: Enter (or Esc). In co-op every player has to press Enter; the corner shows `2/3 pressed Enter`. Server side: `skip` votes in `src/net/room.ts`, test `test/intro.test.ts`.
 - Shots: `public/intro/shots/*.webp`, 64 stills (constructivist for the fall, briefing look for the Ghosts, no plane/parachute). Prompts: `art/intro/jobs.json`, `art/intro2/jobs.json`.
-- **27 shots are placeholders** (copies of other shots) because the OpenAI account behind Style Forge ran out of credits mid-batch. List: `public/intro/PLACEHOLDERS.txt`. Top up and regenerate those names from `art/intro2/jobs.json`, convert to webp, overwrite; no code change needed.
 - Fonts: Oswald (captions) and Share Tech Mono (briefing lines), both SIL OFL, bundled in `public/intro/fonts/`.
 - Check a cut: add `#introAt=95` to the address. Shareable video: `python3 tools/render_intro.py` writes `docs/intro/intro-preview.mp4` from the same SHOTS table.
 
