@@ -385,6 +385,8 @@ test('rifle scope: aiming along the scope line lands a head shot from range', as
     run(1 / 60, { ax: s.point.x, ay: s.point.y, az: s.point.z, ads: true, fire: i === 150 });
   }
   assert.equal(z.alive, false); assert.equal(z.mask & 1, 0, 'head gone');
+});
+
 // --- stealth ---
 /** An unaware walker standing still in the open, facing +z (away from a player to its south). */
 function idle(sim: Sim, x: number, z: number, yaw = 0) {
