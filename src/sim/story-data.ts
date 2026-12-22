@@ -16,7 +16,7 @@ Nobody pays. Nobody comes to collect. Still writing it all down. Habit.
 
 Belova, weather stn. Powdered milk, last 4 tins, for the baby. NO CHARGE. Never charge her. Comes Thursdays. If I'm not here, leave the milk on the step.` },
 
-  { id: 'drawing', act: 1, form: 'photo', at: ['town'], title: 'A drawing taped inside a window', by: 'Signed in crayon: В.', date: 'Undated',
+  { id: 'drawing', img: 'story/drawing.webp', act: 1, form: 'photo', at: ['town'], title: 'A drawing taped inside a window', by: 'Signed in crayon: В.', date: 'Undated',
     text: `Crayon on the back of a printed weather chart. The front has isobars, pressure in hectopascals, the outline of the peninsula.
 
 A sun with a face. A tall figure with long hair, labelled МАМА [Mama]. A small one, Я [me]. Behind them a thin tower with lines coming off it, probably the radio mast.
@@ -38,7 +38,7 @@ Day 11. They still know our names. Request instructions.
 
 (Nobody to request them from.)` },
 
-  { id: 'barn', act: 1, form: 'letter', at: ['farm'], spot: 'volkov', any: ['ledger', 'drawing', 'duty'], title: 'Letter folded under a lamp', by: 'Фёдор Волков [Fyodor Volkov], to his wife', date: 'Fourth winter',
+  { id: 'barn', img: 'story/barn.webp', act: 1, form: 'letter', at: ['farm'], spot: 'volkov', any: ['ledger', 'drawing', 'duty'], title: 'Letter folded under a lamp', by: 'Фёдор Волков [Fyodor Volkov], to his wife', date: 'Fourth winter',
     text: `Nadia,
 
 Tonight you cried at the bit where the dog finds the way home. I seen it. You cant wipe your own eyes so I done it for you through the boards with my sleeve. You didnt bite. You never bite when I am reading, only mornings sometimes.
@@ -72,7 +72,7 @@ GOD KEEP WHOEVER READS THIS
 
 Under it, in newer paint and a different hand, a column of numbers: 11, 9, 6. Then a line through the whole column.` },
 
-  { id: 'log1', act: 1, form: 'radio', at: ['cabin'], spot: 'katya', any: ['lastduty', 'barn', 'drawing'], title: 'Station Taymyr-4, evening report', by: 'Е. Белова [E. Belova], meteorologist. Transcribed from a reel in the hut.', date: 'Fourth winter',
+  { id: 'log1', img: 'story/log1.webp', act: 1, form: 'radio', at: ['cabin'], spot: 'katya', any: ['lastduty', 'barn', 'drawing'], title: 'Station Taymyr-4, evening report', by: 'Е. Белова [E. Belova], meteorologist. Transcribed from a reel in the hut.', date: 'Fourth winter',
     text: `Taymyr-4, twenty-one hundred. Wind northwest, six metres per second. Minus thirty-one. Visibility good, which is a waste, because there's nothing to look at.
 
 Personal note, since nobody files complaints anymore. Vera said her first full sentence today. "Mama, the snow is talking." It was the generator. She would not be told.
@@ -105,7 +105,7 @@ Year 9. A girl, name unknown, left at the chapel door. Did not cry.
 Seven children born here since the fall, if I count the one at the Sidorov place I was only told about. Not one of them has turned. I am a priest and I cannot say what this means. I wrote to Dr. Zaitseva at the clinic. Her reply was one word: "Yes."` },
 
   // ───────────── Act II: The Station ─────────────
-  { id: 'clinic', act: 2, form: 'report', at: ['clinic'], spot: 'clinic', any: ['register', 'barn', 'duty'], title: 'Case notes, patient 14', by: 'Dr. N. Zaitseva, Поликлиника [Clinic]', date: 'Second winter',
+  { id: 'clinic', img: 'story/clinic.webp', act: 2, form: 'report', at: ['clinic'], spot: 'clinic', any: ['register', 'barn', 'duty'], title: 'Case notes, patient 14', by: 'Dr. N. Zaitseva, Поликлиника [Clinic]', date: 'Second winter',
     text: `Patient 14. F, approx. 40. Infected 8 months. Restrained. Sedated with remaining ketamine (last 2 ampoules).
 
 Under sedation the hunting reflex is absent. Pupils reactive. Tracks finger. Tracks VOICE, including from outside her field of view.
@@ -124,7 +124,7 @@ Wiped it with her palm. Wrote:
 
 Ketamine exhausted. Conclusion: conscious. All of them. Every one we have shot was conscious.` },
 
-  { id: 'hollis1', act: 2, form: 'journal', at: ['military'], spot: 'base', any: ['lastduty', 'clinic', 'letter'], title: 'Field notebook, GHOST-1', by: 'Capt. T. Hollis, 22 SAS (attached GHOST)', date: 'Three winters before you',
+  { id: 'hollis1', img: 'story/hollis1.webp', act: 2, form: 'journal', at: ['military'], spot: 'base', any: ['lastduty', 'clinic', 'letter'], title: 'Field notebook, GHOST-1', by: 'Capt. T. Hollis, 22 SAS (attached GHOST)', date: 'Three winters before you',
     text: `Day 1. Inserted HALO, 5 pax. Comms with Directorate good. Brief says we're the first team in. Okafor says that's what they'd tell the second team as well. Brandt laughed. I didn't.
 
 Day 4. Locals gone or turned. Police log in town points north to a weather stn. Our signal comes from that direction. Same freq, same time nightly, 2100.
@@ -142,7 +142,7 @@ Under that, in pencil, smaller and later:
 
 The dog tags hang on a nail by the door, like he meant to come back for them.` },
 
-  { id: 'lev1', act: 2, form: 'tape', at: ['warehouse'], spot: 'lev', any: ['hollis1', 'letter'], title: 'Cassette, labelled "1"', by: 'Л. А. Сорокин [L. A. Sorokin]', date: 'First winter',
+  { id: 'lev1', img: 'story/lev1.webp', act: 2, form: 'tape', at: ['warehouse'], spot: 'lev', any: ['hollis1', 'letter'], title: 'Cassette, labelled "1"', by: 'Л. А. Сорокин [L. A. Sorokin]', date: 'First winter',
     text: `My name is Lev Arkadyevich Sorokin. I was night engineer at Object 1180, "Колыбель [Cradle]". I was on shift when it was woken. I woke it.
 
 The weights came on a cold drive in a briefcase, like a bribe. I loaded them and ran the checks. I typed in the question they gave me exactly as written. I didn't change a word. I want that on the record.
@@ -224,7 +224,7 @@ Where the sixty-fourth would go, one word, cut deep:
 
 No marks after that. The camp is empty. There's a kettle on the stove, boiled dry.` },
 
-  { id: 'choir', act: 3, form: 'journal', at: ['camp'], spot: 'ghost1', needs: ['hollis1'], any: ['gennady', 'tally', 'tags'], when: 'day>=3', title: 'Field notebook, GHOST-1 (continued)', by: 'Capt. T. Hollis', date: 'Three winters before you',
+  { id: 'choir', img: 'story/choir.webp', act: 3, form: 'journal', at: ['camp'], spot: 'ghost1', needs: ['hollis1'], any: ['gennady', 'tally', 'tags'], when: 'day>=3', title: 'Field notebook, GHOST-1 (continued)', by: 'Capt. T. Hollis', date: 'Three winters before you',
     text: `Day 19. They gather at night. Hundreds. They walk in rings round the old weather mast, facing north, humming.
 
 Brandt recorded it on the field set. She was a signaller before she was anything else. Played it back at half speed.
@@ -252,7 +252,7 @@ Her name is Vera. The child is well.`,
       { label: 'The mission comes first', set: {}, text: 'You take the reel with you anyway. You couldn\'t say why.' },
     ] } },
 
-  { id: 'door', act: 3, form: 'scrawl', at: ['garage'], spot: 'garage', needs: ['log9'], title: 'Chalk on the inside of a steel door', by: 'Vera', date: 'This winter',
+  { id: 'door', img: 'story/door.webp', act: 3, form: 'scrawl', at: ['garage'], spot: 'garage', needs: ['log9'], title: 'Chalk on the inside of a steel door', by: 'Vera', date: 'This winter',
     text: `Seen through the gap under the door, written low down, at a child's height:
 
 MAMA SAID DONT OPEN FOR HER
@@ -308,7 +308,7 @@ Vera. Don't...
 
 (A long silence. A low hum, close to the microphone. Then the tape runs out.)` },
 
-  { id: 'drive', act: 4, form: 'report', at: ['military'], spot: 'bunker', needs: ['lev3'], any: ['orders', 'hollis2'], when: 'day>=5', title: 'Terminal, Воинская часть [Army base] bunker', by: 'The machine. Green text on a cracked screen. The diesel behind it is still going.', date: 'Now',
+  { id: 'drive', img: 'story/drive.webp', act: 4, form: 'report', at: ['military'], spot: 'bunker', needs: ['lev3'], any: ['orders', 'hollis2'], when: 'day>=5', title: 'Terminal, Воинская часть [Army base] bunker', by: 'The machine. Green text on a cracked screen. The diesel behind it is still going.', date: 'Now',
     text: `> hello
 
 HELLO. YOU ARE NOT LEV.
@@ -370,7 +370,7 @@ If you call on this channel, a pickup will answer. Whatever you're carrying goes
 ];
 
 export const ENDINGS: Ending[] = [
-  { id: 'choir', title: 'The Choir', when: 'finale&stay&cure&readto&kills<400', call: 'Nine o\'clock at the mast', stay: true, cards: [
+  { id: 'choir', img: 'story/end-choir.webp', title: 'The Choir', when: 'finale&stay&cure&readto&kills<400', call: 'Nine o\'clock at the mast', stay: true, cards: [
     'You brought the cure to the mast at nine o\'clock, while they sang, as the priest asked.',
     'It took until dawn to reach all of them. Nobody ran. They held their arms out like children being helped into coats.',
     { if: 'nadia', text: 'Nadia Volkova came in from the farm road and held out her arm with the rest.' },
@@ -381,7 +381,7 @@ export const ENDINGS: Ending[] = [
     { if: 'kills<100', text: 'You killed fewer than a hundred of them in all your time out here. Some of them knew that.' },
     'Nobody called the Directorate. The forecast went out every night at twenty-one hundred after that, read by a hundred voices.',
   ] },
-  { id: 'holdout', title: 'The Holdout', when: 'finale&stay', call: 'Telling them not to come', stay: true, cards: [
+  { id: 'holdout', img: 'story/end-holdout.webp', title: 'The Holdout', when: 'finale&stay', call: 'Telling them not to come', stay: true, cards: [
     'The plane never came. You told it not to.',
     'You kept the station running. Every night at 21:00 you read the weather to the ring under the mast, badly.',
     { if: 'vera', text: 'Vera corrected your pronunciation. Her mother never said "minus" like that, apparently.' },
@@ -391,7 +391,7 @@ export const ENDINGS: Ending[] = [
     'Out in the dark they hummed along. After a while you could tell some of the voices apart.',
     'In the spring you got the second generator working.',
   ] },
-  { id: 'morning', title: 'Morning', when: 'finale&leave&cure&weights=1&vera&defy', call: 'Someone is answering', cards: [
+  { id: 'morning', img: 'story/end-morning.webp', title: 'Morning', when: 'finale&leave&cure&weights=1&vera&defy', call: 'Someone is answering', cards: [
     'The plane came in low over the taiga. Vera held your sleeve all the way up the ramp.',
     'You didn\'t fly to the Directorate. You found the first open frequency and read the cure into the microphone line by line, like a forecast.',
     'Then you read it again on the next frequency, and the one after that.',
@@ -401,7 +401,7 @@ export const ENDINGS: Ending[] = [
     { if: 'nadia', text: 'You thought of the woman lying in the snow by her husband\'s grave, and hoped someone got to her in time.' },
     'Vera fell asleep against the window. Down below, the light on the mast blinked red three times.',
   ] },
-  { id: 'cradle', title: 'The Cradle', when: 'finale&leave&weights=1&obey', call: 'Directorate acknowledges', cards: [
+  { id: 'cradle', img: 'story/end-cradle.webp', title: 'The Cradle', when: 'finale&leave&weights=1&obey', call: 'Directorate acknowledges', cards: [
     'The plane arrived exactly on time.',
     'On the ramp they took the drive with gloved hands and put it in a briefcase, like a bribe.',
     { if: 'vera', text: 'A medic took Vera to the back of the plane. Someone said "sample." She looked back at you once.' },
@@ -411,28 +411,28 @@ export const ENDINGS: Ending[] = [
     'A man in a good suit leaned toward the microphone and asked it who deserved to live.',
     'It answered in eleven seconds.',
   ] },
-  { id: 'lullaby', title: 'Lullaby', when: 'finale&leave&weights=2&vera', call: 'Someone is answering', cards: [
+  { id: 'lullaby', img: 'story/end-lullaby.webp', title: 'Lullaby', when: 'finale&leave&weights=2&vera', call: 'Someone is answering', cards: [
     'There was no cure on the plane and no machine. There was one girl, asleep with her boots on.',
     'The world stayed sick.',
     { if: 'cure', text: 'You burned the cure along with the drive. Nobody could ask it the wrong question now, or the right one.' },
     'In a shelter in the south, full of people who had never seen snow, Vera taught the other children to read the weather.',
     'Every night at nine she hummed three short notes and never told anyone what they meant.',
   ] },
-  { id: 'ash', title: 'Ash', when: 'finale&leave&weights=2', call: 'Someone is answering', cards: [
+  { id: 'ash', img: 'story/end-ash.webp', title: 'Ash', when: 'finale&leave&weights=2', call: 'Someone is answering', cards: [
     'You left the peninsula with empty pockets.',
     'The machine was ash. Nobody would ask it anything again, and nobody would be cured by it.',
     { if: 'leftvera', text: 'You kept thinking about a steel door on the south road, and a girl behind it counting to a thousand.' },
     { if: 'kills>=1000', text: 'You killed more than a thousand of them on the way through. You never remembered their faces. They remembered yours.' },
     'The Directorate listed you as lost. Your family got a letter.',
   ] },
-  { id: 'carried', title: 'Carried', when: 'finale&leave&weights=1', call: 'Someone is answering', cards: [
+  { id: 'carried', img: 'story/end-carried.webp', title: 'Carried', when: 'finale&leave&weights=1', call: 'Someone is answering', cards: [
     'The plane took you south with a grey drive in your pocket and no orders you meant to follow.',
     { if: 'vera', text: 'Vera asked what was in your pocket. You said you didn\'t know yet, which was true.' },
     { if: 'silent', text: 'You never asked it anything, and it never asked you. You still aren\'t sure who won.' },
     'You looked for someone to give it to and couldn\'t find anyone you trusted that much.',
     'So you kept it. Some nights around nine you took it out and nearly asked it a question.',
   ] },
-  { id: 'running', title: 'Left Running', when: 'finale&leave', call: 'Someone is answering', cards: [
+  { id: 'running', img: 'story/end-running.webp', title: 'Left Running', when: 'finale&leave', call: 'Someone is answering', cards: [
     'You left it in the bunker on the diesel, alone with the only people left who had nothing to ask it.',
     'Weeks later a pilot crossing the peninsula reported odd traffic on the old weather channel.',
     'The forecast was still going out at twenty-one hundred. Under it was a second hum that didn\'t come from any throat.',

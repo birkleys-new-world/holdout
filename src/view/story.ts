@@ -34,12 +34,16 @@ const CSS = `
 #story-end p{max-width:680px;font-size:20px;line-height:1.6;padding:0 24px;opacity:0;transition:opacity 1.6s}
 #story-end p.on{opacity:1}
 #story-end .t{font-size:13px;letter-spacing:.3em;text-transform:uppercase;opacity:.6}
+#story-read .pic{display:block;width:calc(100% + 68px);margin:-28px -34px 16px;max-height:32vh;object-fit:cover;filter:saturate(.75) contrast(1.03);image-rendering:auto}
+#story-end .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.35;filter:saturate(.7);pointer-events:none}
+#story-end .bx{position:relative;display:flex;flex-direction:column;align-items:center}
 #story-end button{margin-top:28px;font:inherit;background:none;color:inherit;border:1px solid #777;padding:.6em 1.4em;cursor:pointer;display:none}
 `;
 
 export class StoryView {
   private read = document.createElement('div'); private book = document.createElement('div'); private end = document.createElement('div');
   private meshes = new Map<string, THREE.Mesh>(); private open: Doc | null = null;
+  private endBg = document.createElement('img'); private endBox = document.createElement('div');
   private cards: string[] = []; private card = -1; private cardT = 0; private endTitle = '';
   private send: (c: Cmd) => void; private sim: Sim;
   constructor(scene: THREE.Scene, send: (c: Cmd) => void, sim: Sim) {
@@ -47,6 +51,8 @@ export class StoryView {
     const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
     this.read.id = 'story-read'; this.book.id = 'story-book'; this.end.id = 'story-end';
     document.body.append(this.read, this.book, this.end);
+    this.endBg.className = 'bg'; this.endBg.alt = ''; this.endBg.onerror = () => { this.endBg.style.display = 'none'; };
+    this.endBox.className = 'bx'; this.end.append(this.endBg, this.endBox);
     this.read.addEventListener('click', e => {
       const b = (e.target as HTMLElement).closest('button'); if (b && this.open) { this.send({ c: 'pick', id: this.open.id, k: +b.dataset.k! }); b.parentElement!.innerHTML = '<p class="did">…</p>'; return; }
       if (e.target === this.read) this.close();
@@ -76,7 +82,7 @@ export class StoryView {
     const f = this.sim.story.flags, chosen = 'pick_' + d.id in f ? d.choice!.opts[f['pick_' + d.id]] : null;
     const body = d.text.split(/\n\n+/).map(t => `<p>${esc(t)}</p>`).join('');
     const ch = d.choice ? `<div class="ch"><p><b>${esc(d.choice.q)}</b></p>${chosen ? `<p class="did">${esc(chosen.text)}</p>` : d.choice.opts.map((o, k) => `<button data-k="${k}">${esc(o.label)}</button>`).join('')}</div>` : '';
-    this.read.innerHTML = `<div class="pg ${d.form}"><div class="k">${FORM[d.form]}${d.date ? ' · ' + esc(d.date) : ''}</div><h2>${esc(d.title)}</h2><div class="by">${esc(d.by)}</div>${body}${ch}<div class="x">E or Esc to put it down · J for your journal</div></div>`;
+    this.read.innerHTML = `<div class="pg ${d.form}">${d.img ? `<img class="pic" alt="" src="${esc(d.img)}" onerror="this.remove()">` : ''}<div class="k">${FORM[d.form]}${d.date ? ' · ' + esc(d.date) : ''}</div><h2>${esc(d.title)}</h2><div class="by">${esc(d.by)}</div>${body}${ch}<div class="x">E or Esc to put it down · J for your journal</div></div>`;
     this.read.classList.add('on');
   }
   toggleBook() {
@@ -102,14 +108,16 @@ export class StoryView {
     } else if (e.t === 'pick') { if (this.open?.id === e.id) { this.show(this.open); const pg = this.read.querySelector('.pg'); if (pg) pg.scrollTop = pg.scrollHeight; } }
     else if (e.t === 'ending') {
       const en = ENDINGS.find(x => x.id === e.id); if (!en) return;
-      this.close(); this.cards = cardsOf(this.sim, en); this.endTitle = en.title; this.card = -1; this.cardT = 0;
+      this.close(); this.cards = cardsOf(this.sim, en); this.endTitle = en.title; this.card = -1;
+      if (en.img) { this.endBg.style.display = ''; this.endBg.src = en.img; } else { this.endBg.style.display = 'none'; this.endBg.removeAttribute('src'); }
+      this.cardT = 0;
       this.end.classList.add('on'); this.next();
     }
   }
   private next() {
     this.card++; this.cardT = 0;
-    if (this.card < this.cards.length) this.end.innerHTML = `<p>${esc(this.cards[this.card])}</p>`;
-    else this.end.innerHTML = `<div class="t">Ending</div><p>${esc(this.endTitle)}</p><button>Keep holding out</button>`;
+    if (this.card < this.cards.length) this.endBox.innerHTML = `<p>${esc(this.cards[this.card])}</p>`;
+    else this.endBox.innerHTML = `<div class="t">Ending</div><p>${esc(this.endTitle)}</p><button>Keep holding out</button>`;
     requestAnimationFrame(() => { this.end.querySelector('p')?.classList.add('on'); const b = this.end.querySelector('button') as HTMLElement | null; if (b) b.style.display = 'inline-block'; });
   }
   update(dt: number, time: number) {

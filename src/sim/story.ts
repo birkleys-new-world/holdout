@@ -28,10 +28,12 @@ export interface Doc {
   choice?: Choice;
   /** Which act of the story it belongs to (for the journal's order). */
   act: number;
+  /** Illustration shown at the top of the page, relative to public/ (e.g. 'story/barn.webp'). */
+  img?: string;
 }
 /** A card: a line of text, or a line shown only when the condition holds. */
 export type Card = string | { if: string; text: string };
-export interface Ending { id: string; title: string; when: string; cards: Card[]; stay?: boolean; /** Banner when the radio call starts. */ call?: string }
+export interface Ending { id: string; title: string; when: string; cards: Card[]; stay?: boolean; /** Banner when the radio call starts. */ call?: string; /** Dim background behind the cards, relative to public/. */ img?: string }
 
 export interface Note { id: string; x: number; z: number; poi: number }
 export interface Story { notes: Note[]; read: string[]; flags: Record<string, number>; ended: string }
