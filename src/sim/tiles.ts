@@ -39,3 +39,27 @@ export class Paged {
     }
   }
 }
+
+// --- regions --------------------------------------------------------------------------------------------
+// The Taymyr from south to north: taiga thins into forest-tundra and then open tundra; bogs and the rocky
+// Byrranga foothills sit in between. Rivers run north to the Kara Sea, so a river valley is a whole column of tiles.
+export type Region = 'home' | 'taiga' | 'tundra' | 'bog' | 'river' | 'hills';
+export const REGION_NAME: Record<Region, string> = {
+  home: 'Тайга [Taiga]', taiga: 'Тайга [Taiga]', tundra: 'Тундра [Tundra]', bog: 'Болота [Bogs]', river: 'Речная долина [River valley]', hills: 'Предгорья Бырранга [Byrranga foothills]',
+};
+/** A number in [0, 1) from the seed and a few integers. */
+export const hash01 = (seed: number, a: number, b: number, c: number) => tileSeed(seed ^ Math.imul(c + 11, 0x3c6ef372), a * 7 + 3, b * 13 + 5) / 4294967296;
+/** The river in column i, if there is one. Never in column 0: the starting map has none. */
+export function riverOf(seed: number, i: number) {
+  if (i === 0 || hash01(seed, i, 0, 1) >= 0.22) return null;
+  const side = hash01(seed, i, 0, 2) < 0.5 ? -1 : 1, p1 = hash01(seed, i, 0, 3) * 6.3, p2 = hash01(seed, i, 0, 4) * 6.3, p3 = hash01(seed, i, 0, 5) * 6.3;
+  return { side, x: (z: number) => i * TILE + side * 150 + 18 * Math.sin(z / 83 + p1) + 8 * Math.sin(z / 31 + p2), w: (z: number) => 17 + 5 * Math.sin(z / 57 + p3) };
+}
+export function regionOf(seed: number, i: number, j: number): Region {
+  if (!i && !j) return 'home';
+  if (riverOf(seed, i)) return 'river';
+  const n = Math.max(-1, Math.min(1, -j / 3)), w: [Region, number][] = [['taiga', Math.max(0.2, 3 - 2.4 * n)], ['tundra', Math.max(0.1, 1.1 + 2.4 * n)], ['bog', 1.4], ['hills', 1.1]];
+  let u = hash01(seed, i, j, 6) * w.reduce((s, q) => s + q[1], 0);
+  for (const [k, v] of w) if ((u -= v) < 0) return k;
+  return 'taiga';
+}

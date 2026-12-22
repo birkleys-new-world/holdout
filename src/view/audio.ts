@@ -3,7 +3,7 @@
 import type { SimEvent } from '../sim/sim.ts';
 
 /** Footsteps for each GROUND type. */
-const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt'];
+const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt', 'step_leaf', 'step_dirt', 'step_dirt', 'step_stone'];
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
 interface Out { node: AudioNode; t: number; far: number }

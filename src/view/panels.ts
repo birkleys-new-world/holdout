@@ -102,7 +102,7 @@ export class Panels {
   /** The map of one tile: the one you are standing in. */
   private paintBase(ti: number, tj: number) {
     const c = document.createElement('canvas'); c.width = c.height = GRID; const g = c.getContext('2d')!, im = g.createImageData(GRID, GRID), G = this.sim.pages.pages.get(tileKey(ti, tj))!;
-    const C = [[86, 92, 66], [176, 168, 146], [132, 114, 84], [138, 136, 126], 0, 0, 0, [58, 68, 46], [120, 104, 66]] as (number[] | 0)[];
+    const C = [[86, 92, 66], [176, 168, 146], [132, 114, 84], [138, 136, 126], 0, 0, 0, [58, 68, 46], [120, 104, 66], [104, 102, 74], [58, 70, 52], [52, 74, 92], [140, 136, 124]] as (number[] | 0)[];
     for (let i = 0; i < G.length; i++) { const q = C[G[i]] || [60, 56, 48], n = (((i * 2654435761) >>> 16) & 7) - 3; im.data[i * 4] = q[0] + n; im.data[i * 4 + 1] = q[1] + n; im.data[i * 4 + 2] = q[2] + n; im.data[i * 4 + 3] = 255; }
     g.putImageData(im, 0, 0); g.setTransform(2, 0, 0, 2, GRID / 2 - ti * TILE * 2, GRID / 2 - tj * TILE * 2);
     g.fillStyle = 'rgba(36,44,28,.5)'; for (const t of this.sim.map.trees) { g.beginPath(); g.arc(t.x, t.z, 1.5 * t.s, 0, 6.29); g.fill(); }

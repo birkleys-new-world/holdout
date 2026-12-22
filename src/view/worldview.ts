@@ -20,6 +20,20 @@ const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vecto
 interface RoofView { r: Roof; m: THREE.Mesh; mat: THREE.MeshStandardMaterial; k: number }
 interface ChunkView { group: THREE.Group; blocks: number[]; windows: number[]; doors: number[]; roofs: RoofView[]; boxes: number[]; own: THREE.BufferGeometry[] }
 
+/** Models for the things map regions add (worldgen thing()). Plain shapes in the colours of the real kit. */
+const LOOKS: Record<string, () => THREE.BufferGeometry> = {
+  logs: () => { const k = new Kit(); for (let row = 0; row < 3; row++) for (let i = 0; i < 4 - row; i++) k.cyl(0.24, 0.26, 6, (i - (3 - row) / 2) * 0.5, 0.25 + row * 0.44, 0, [0x7a5a3a, 0x6b4e33, 0x856446][(i + row) % 3], 0, 0, Math.PI / 2, 9); return k.build(); },
+  mast: () => new Kit().cyl(0.05, 0.08, 12, 0, 6, 0, 0x9a9c98).box(0.9, 0.04, 0.04, 0, 11.2, 0, 0x9a9c98).cyl(0.12, 0.12, 0.2, 0.45, 11.35, 0, 0xd8d8d0).cyl(0.12, 0.12, 0.2, -0.45, 11.35, 0, 0xd8d8d0).build(),
+  screen: () => new Kit().box(0.7, 0.6, 0.6, 0, 1.3, 0, 0xe8e6dc).box(0.05, 1, 0.05, 0.3, 0.5, 0.25, 0xd0cec4).box(0.05, 1, 0.05, -0.3, 0.5, 0.25, 0xd0cec4).box(0.05, 1, 0.05, 0.3, 0.5, -0.25, 0xd0cec4).box(0.05, 1, 0.05, -0.3, 0.5, -0.25, 0xd0cec4).build(),
+  chum: () => new Kit().cyl(0.05, 2, 3.6, 0, 1.8, 0, 0x6e5f4c, 0, 0, 0, 14).cyl(0.02, 0.35, 0.9, 0, 3.9, 0, 0x8a7a5e, 0, 0, 0, 8).build(),
+  sled: () => new Kit().box(0.06, 0.08, 2.6, 0.4, 0.06, 0, 0x6b5238).box(0.06, 0.08, 2.6, -0.4, 0.06, 0, 0x6b5238).box(0.9, 0.05, 2, 0, 0.45, 0, 0x8a6d48).box(0.05, 0.4, 0.05, 0.4, 0.25, 0.8, 0x6b5238).box(0.05, 0.4, 0.05, -0.4, 0.25, -0.8, 0x6b5238).build(),
+  pipe: () => new Kit().cyl(0.36, 0.36, 12, 0, 2.4, 0, 0x8f9089, Math.PI / 2, 0, 0, 14).box(0.12, 2.1, 0.12, 0, 1.05, -5.8, 0x5d5f5a).box(0.12, 2.1, 0.12, 0, 1.05, 5.8, 0x5d5f5a).box(0.9, 0.12, 0.3, 0, 2.05, -5.8, 0x5d5f5a).box(0.9, 0.12, 0.3, 0, 2.05, 5.8, 0x5d5f5a).build(),
+  boat: () => new Kit().box(1.9, 0.7, 6.4, 0, 0.35, 0, 0x4a5a5e).box(1.6, 0.1, 5.8, 0, 0.72, 0, 0x2f3a3c).box(1.3, 1, 1.6, 0, 1.2, -1.2, 0xc9c5b8).build(),
+  rack: () => new Kit().box(0.08, 1.9, 0.08, 0, 0.95, -1.5, 0x6b5238).box(0.08, 1.9, 0.08, 0, 0.95, 1.5, 0x6b5238).box(0.06, 0.06, 3.2, 0, 1.8, 0, 0x6b5238).box(0.02, 0.5, 2.8, 0, 1.5, 0, 0x8a8a78).build(),
+  radar: () => new Kit().box(1.6, 1.8, 1.6, 0, 0.9, 0, 0x4d5439).cyl(0.15, 0.15, 3, 0, 3.3, 0, 0x5b5e55).box(5, 1.6, 0.12, 0, 5.2, 0, 0xa3a69c, -0.35).build(),
+  tower: () => { const k = new Kit(); for (const [a, b] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) k.box(0.14, 6, 0.14, a, 3, b, 0x5e4a36); return k.box(2.4, 0.12, 2.4, 0, 5.4, 0, 0x6b5238).box(2.4, 1, 0.06, 0, 5.95, 1.2, 0x6b5238).box(2.4, 1, 0.06, 0, 5.95, -1.2, 0x6b5238).box(2.8, 0.1, 2.8, 0, 7.4, 0, 0x4a3b30).build(); },
+};
+
 export class WorldView {
   sim: Sim; scene: THREE.Scene;
   private views = new Map<number, ChunkView>();
@@ -83,6 +97,7 @@ export class WorldView {
       sh.uniforms.uTypes = { value: types }; sh.uniforms.uTex = { value: arr }; sh.uniforms.uO = { value: at };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.)).xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        float wetW = 0.;
         varying vec2 vW; uniform vec2 uO; uniform sampler2D uTypes; uniform mediump sampler2DArray uTex;
         float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
@@ -90,7 +105,7 @@ export class WorldView {
         vec3 lay(float t, vec2 p){ return texture(uTex, vec3(p / (t > 3.5 && t < 6.5 ? 4. : 7.), t)).rgb; }`)
       .replace('#include <map_fragment>', `
         vec2 cell = (vW - uO) * 2. + ${GRID / 2}.;
-        float here = ty(floor(cell)); bool inside = here > 3.5 && here < 6.5;
+        float here = ty(floor(cell)); bool inside = here > 3.5 && here < 6.5; wetW = here > 10.5 && here < 11.5 ? 1. : 0.;
         vec3 gcol;
         if (inside) gcol = lay(here, vW);
         else { // Blend the four nearest cells, pushed about by noise, so natural ground has ragged soft edges.
@@ -101,7 +116,7 @@ export class WorldView {
           gcol = s > 0. ? gcol / s : lay(0., vW);
           gcol *= .72 + .36 * gn(vW * .11) + .22 * gn(vW * .5);
         }
-        diffuseColor.rgb *= gcol;`);
+        diffuseColor.rgb *= gcol;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .12, wetW);');
     };
     const g = mesh(new THREE.PlaneGeometry(TILE, TILE), mat, false); g.rotation.x = -Math.PI / 2; g.position.set(at.x, 0, at.y); this.scene.add(g);
   }
@@ -150,6 +165,7 @@ export class WorldView {
       if (s.kind === 'container') { this.addBox(sim.containers[s.ref!], group); v.boxes.push(s.ref!); }
       else if (s.kind === 'car') { const car = sim.cars[s.ref!], m = mesh(this.geo('car' + car.color, () => carGeo(car.color)), this.metal); m.position.set(car.x, 0, car.z); m.rotation.y = car.yaw; group.add(m); }
       else if (s.look === 'radio') { const m = mesh(this.geo('radio', radioGeo), this.plain); m.position.set(s.x, 0, s.z); const b = new THREE.Mesh(this.geo('led', () => { const g = new THREE.BoxGeometry(0.18, 0.1, 0.01); g.translate(-0.2, 0.92, 0.158); return g; }), this.dial); m.add(b); group.add(m); }
+      else if (s.look && LOOKS[s.look]) { const m = mesh(this.geo('look:' + s.look, LOOKS[s.look]), this.plain); m.position.set(s.x, 0, s.z); m.rotation.y = s.yaw; group.add(m); }
       else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); }
     }
     for (const b of sim.containers) if (b.kind === 'bag' && !b.gone && chunkAt(b.x, b.z) === c.i) { this.addBox(b, group); v.boxes.push(b.id); }
@@ -184,7 +200,7 @@ export class WorldView {
     const type = (x: number, z: number) => this.sim.groundAt(cellAt(x, z));
     for (let i = 0; i < 620; i++) {
       const x = c.x + r.range(-16, 16), z = c.z + r.range(-16, 16), t = type(x, z);
-      if (t !== GROUND.grass && t !== GROUND.forest) continue;
+      if (t !== GROUND.grass && t !== GROUND.forest && t !== GROUND.tundra && t !== GROUND.bog) continue;
       if (Math.sin(x * 0.7) + Math.cos(z * 0.9 + x * 0.3) + r.range(-1, 1) < (t === GROUND.forest ? 0.5 : -0.1)) continue;
       list.push([x, z, r.range(0.6, 1.8), 1, r.range(0.14, 0.23), r.range(0.28, 0.45), r.range(0.07, 0.15)]);
     }

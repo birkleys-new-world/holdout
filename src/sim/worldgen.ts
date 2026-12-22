@@ -6,11 +6,12 @@ import { clamp, Rng, steadyMath as Math } from './rng.ts';
 import type { PropKind, Sim } from './sim.ts';
 import { PROPS } from './sim.ts';
 import { idx, type Roof, type WallSpec } from './structures.ts';
-import { TILE, tileSeed } from './tiles.ts';
+import { hash01, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
 
 /** Ground types stored per half-metre cell. 4 to 6 are indoors. */
-export const GROUND = { grass: 0, road: 1, dirt: 2, lot: 3, wood: 4, tile: 5, concrete: 6, forest: 7, field: 8 };
-export type PoiKind = 'town' | 'police' | 'clinic' | 'store' | 'military' | 'farm' | 'warehouse' | 'gas' | 'cabin' | 'camp' | 'hamlet' | 'garage';
+export const GROUND = { grass: 0, road: 1, dirt: 2, lot: 3, wood: 4, tile: 5, concrete: 6, forest: 7, field: 8, tundra: 9, bog: 10, water: 11, gravel: 12 };
+export type PoiKind = 'town' | 'police' | 'clinic' | 'store' | 'military' | 'farm' | 'warehouse' | 'gas' | 'cabin' | 'camp' | 'hamlet' | 'garage'
+  | 'logging' | 'ranger' | 'weather' | 'airstrip' | 'herders' | 'compressor' | 'pier' | 'fishing' | 'mine' | 'radar' | 'gulag';
 export interface Poi { id: number; kind: PoiKind; name: string; x: number; z: number; r: number; known: boolean; special: boolean }
 export interface Road { pts: { x: number; z: number }[]; width: number; paved: boolean }
 export interface Lamp { x: number; y: number; z: number; kind: 'street' | 'lantern' | 'fire'; yaw: number }
@@ -63,6 +64,21 @@ const PLACE = {
   hamlet: (s: number) => `${FAMILY[s][0]}ка [${FAMILY[s][1]}ka village]`,
 };
 
+type Want = [kind: PoiKind, n: number, hx: number, hz: number, o?: { min?: number; near?: number; water?: number }];
+/** What each region looks like and what people built there. woods: more or fewer trees; tree: tree size; rock: share of rocks. */
+const REGIONS: Record<Exclude<Region, 'home'>, { woods: number; tree: [number, number]; rock: number; dense: number; town: boolean; places: Want[] }> = {
+  taiga: { dense: 1, woods: 0.13, tree: [0.85, 1.45], rock: 0.05, town: true, places: [['military', 1, 27, 23, { min: 130 }], ['gas', 1, 14, 11, { near: 34 }], ['hamlet', 1, 30, 22, { near: 45 }], ['logging', 2, 26, 20, { near: 80 }],
+    ['ranger', 1, 13, 11], ['farm', 1, 24, 21], ['warehouse', 1, 17, 15, { near: 70 }], ['cabin', 6, 9, 8], ['camp', 6, 7, 7]] },
+  tundra: { dense: 0.22, woods: -0.42, tree: [0.4, 0.72], rock: 0.18, town: false, places: [['weather', 1, 17, 15], ['airstrip', 1, 24, 84, { min: 60 }], ['herders', 2, 13, 13], ['warehouse', 1, 17, 15, { near: 60 }],
+    ['gas', 1, 14, 11, { near: 30, min: 40 }], ['cabin', 4, 9, 8], ['camp', 4, 7, 7]] },
+  bog: { dense: 0.7, woods: -0.1, tree: [0.5, 0.95], rock: 0.03, town: true, places: [['compressor', 1, 23, 19, { near: 90 }], ['ranger', 1, 13, 11], ['hamlet', 1, 30, 22, { near: 45 }], ['farm', 1, 24, 21],
+    ['cabin', 5, 9, 8], ['camp', 5, 7, 7]] },
+  river: { dense: 1, woods: 0.02, tree: [0.7, 1.3], rock: 0.04, town: true, places: [['pier', 1, 14, 12, { water: 14 }], ['fishing', 2, 12, 10, { water: 12 }], ['hamlet', 1, 30, 22, { near: 45 }], ['farm', 2, 24, 21],
+    ['gas', 1, 14, 11, { near: 34 }], ['warehouse', 1, 17, 15, { near: 70 }], ['cabin', 4, 9, 8], ['camp', 5, 7, 7]] },
+  hills: { dense: 0.5, woods: -0.24, tree: [0.6, 1.1], rock: 0.4, town: false, places: [['mine', 1, 29, 25, { min: 60 }], ['radar', 1, 19, 19, { min: 90 }], ['gulag', 1, 27, 23, { min: 70 }], ['military', 1, 27, 23, { min: 120 }],
+    ['cabin', 3, 9, 8], ['camp', 4, 7, 7]] },
+};
+
 /** ti, tj: which tile. Everything is placed in world metres; `ground` holds just this tile. */
 export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const home0 = !ti && !tj, OX = ti * TILE, OZ = tj * TILE, rs = tileSeed(seed, ti, tj);
@@ -74,6 +90,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const more = new Rng(rs ^ 0x2545f491).shuffle(FAMILY.map((_, i) => i).slice(home0 ? NAMES.length : 0));
   if (!home0) names.length = 0;
   const name = () => names.pop() ?? (r.pick(NAMES), more.pop() ?? r.pick(NAMES));
+  // The starting tile draws exactly what it always did; everything region-specific below is for the other tiles.
+  const region = regionOf(seed, ti, tj), RG = region === 'home' ? null : REGIONS[region], rv = region === 'river' ? riverOf(seed, ti) : null;
   const rects: { x: number; z: number; hx: number; hz: number }[] = [];
   const houses: { x: number; z: number; room: Room; b: Building }[] = [];
 
@@ -99,6 +117,10 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     return false;
   };
   const claim = (x: number, z: number, hx: number, hz: number) => rects.push({ x, z, hx, hz });
+  const wet = (x: number, z: number, hx: number, hz: number) => { for (let a = -hx; a <= hx; a += 2) for (let b = -hz; b <= hz; b += 2) if (g(x + a, z + b) === GROUND.water) return true; return false; };
+  /** Something solid with its own model (see worldview). */
+  const thing = (look: string, x: number, z: number, yaw: number, boxes: number[][], mat: Mat = 'metal') => sim.stream.addSolid({ x, z, yaw, mat, kind: 'static', boxes: boxes as any, look });
+  const rock = (x: number, z: number, s: number) => { W.rocks.push({ x, z, s, r: r.range(0, 6) }); sim.stream.addSolid({ x, z, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); };
   const pop = (x: number, z: number, n: number, spread: number, opt: { runner?: number; brute?: number } = {}) => {
     for (let i = 0; i < n; i++) {
       const k = r.next(), type: ZType = k < (opt.brute ?? 0) ? 'brute' : k < (opt.brute ?? 0) + (opt.runner ?? 0.06) ? 'runner' : 'walker';
@@ -294,23 +316,50 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   };
 
   // --- layout ----------------------------------------------------------------------------------------------
-  const tx = OX + Math.round(r.range(-70, 70)), tz = OZ + Math.round(r.range(-70, 70));
+  let tx = OX + Math.round(r.range(-70, 70)); const tz = OZ + Math.round(r.range(-70, 70));
+  if (rv) tx = OX - rv.side * Math.round(25 + Math.abs(tx - OX) * 0.4); // the town keeps to its own bank
+  if (rv) { // a braided river with gravel bars, and an oxbow lake or two
+    for (let z = OZ - 256; z < OZ + 256; z += 0.5) {
+      const c = rv.x(z), w = rv.w(z), bank = 3 + 3 * Math.sin(z / 23) ** 2;
+      fill(c - w / 2 - bank, z, c + w / 2 + bank, z + 0.5, GROUND.gravel); fill(c - w / 2, z, c + w / 2, z + 0.5, GROUND.water);
+    }
+    for (let i = 0, n = 1 + r.int(2); i < n; i++) { const z = OZ + r.range(-200, 200), x = rv.x(z) + r.sign() * r.range(32, 50), a = r.range(7, 12); for (let k = -3; k <= 3; k++) disc(x + k * a * 0.5, z + Math.sin(k) * 4, a * (1 - Math.abs(k) / 5), GROUND.water, true); }
+  }
+  // Highways cross each tile edge at a point both tiles agree on, so roads run on from tile to tile.
+  const map0 = (sim as any).map as WorldMap | undefined;
+  const cross = (vert: boolean, e: number, k: number) => { // vert: the edge between tiles e-1 and e along x, in row k
+    if (k === 0 && (e === 0 || e === 1) && map0) { const p = map0.roads[vert ? 0 : 1].pts, q = e === 0 ? p[0] : p[p.length - 1]; return vert ? q.z : q.x; }
+    return k * TILE + (hash01(seed, e, k, vert ? 21 : 22) - 0.5) * 280;
+  };
+  const link = (a: number, b: number, c: number, along: number, s: number, flat: number) => {
+    const pts: Road['pts'] = [], p1 = r.range(0, 6), p2 = r.range(0, 6), A = r.range(18, 34), O = s ? OZ : OX, ua = along - O;
+    const sm = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+    for (let u = -256; u <= 256; u += 8) {
+      const t = u + O, base = u < ua ? a + (c - a) * sm((u + 256) / (ua - flat + 256)) : c + (b - c) * sm((u - ua - flat) / (256 - ua - flat));
+      const d = clamp((Math.abs(t - along) - flat) / 90, 0, 1), env = Math.sin(Math.PI * (u + 256) / 512), o = base + d * d * (3 - 2 * d) * env * 0.5 * (A * Math.sin(t / 62 + p1) + 12 * Math.sin(t / 27 + p2));
+      pts.push(s ? { x: o, z: t } : { x: t, z: o });
+    }
+    return pts;
+  };
   const wander = (c: number, along: number, s: number, flat: number) => {
     const pts: Road['pts'] = [], p1 = r.range(0, 6), p2 = r.range(0, 6), A = r.range(18, 34);
     for (let u = -256; u <= 256; u += 6) { const t = u + (s ? OZ : OX), d = clamp((Math.abs(t - along) - flat) / 90, 0, 1), o = d * d * (3 - 2 * d) * (A * Math.sin(t / 62 + p1) + 12 * Math.sin(t / 27 + p2)); pts.push(s ? { x: c + o, z: t } : { x: t, z: c + o }); }
     return pts;
   };
-  const hwX = wander(tz, tx, 0, 78), hwZ = wander(tx, tz, 1, 70);
+  const hwX = home0 ? wander(tz, tx, 0, 78) : link(cross(true, ti, tj), cross(true, ti + 1, tj), tz, tx, 0, 78);
+  const hwZ = home0 ? wander(tx, tz, 1, 70) : link(cross(false, tj, ti), cross(false, tj + 1, ti), tx, tz, 1, 70);
   road(hwX, 8, true); road(hwZ, 8, true);
   const highway = [...hwX, ...hwZ];
-  for (const dx of [-52, 52]) road([{ x: tx + dx, z: tz - 44 }, { x: tx + dx, z: tz + 44 }], 7, true);
-  for (const dz of [-44, 44]) road([{ x: tx - 52, z: tz + dz }, { x: tx + 52, z: tz + dz }], 7, true);
+  const town = !RG || RG.town;
+  if (town) for (const dx of [-52, 52]) road([{ x: tx + dx, z: tz - 44 }, { x: tx + dx, z: tz + 44 }], 7, true);
+  if (town) for (const dz of [-44, 44]) road([{ x: tx - 52, z: tz + dz }, { x: tx + 52, z: tz + dz }], 7, true);
 
-  poi('town', r.pick(TOWNS), tx, tz, 80);
+  if (town) poi('town', r.pick(TOWNS), tx, tz, 80);
   const lots: { x: number; z: number; f: Side }[] = [];
   for (const bx of [-26, 26]) for (const bz of [-22, 22]) for (const ox of [-11, 11]) for (const oz of [-9, 9]) lots.push({ x: tx + bx + ox, z: tz + bz + oz, f: oz < 0 ? 'n' : 's' });
   for (const ox of [-39, -14, 14, 39]) lots.push({ x: tx + ox, z: tz - 58, f: 's' }, { x: tx + ox, z: tz + 58, f: 'n' });
   for (const oz of [-22, 22]) lots.push({ x: tx - 66, z: tz + oz, f: 'e' }, { x: tx + 66, z: tz + oz, f: 'w' });
+  if (!town) lots.length = 0;
   r.shuffle(lots); // never sort(() => random): each browser sorts its own way, and the town would differ between friends
   const kinds: BKind[] = ['police', 'clinic', 'store', 'store', 'garage'];
   lots.forEach((l, i) => {
@@ -330,7 +379,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     }
   });
   const streets: [number, number, number, number][] = [[tx - 52, tz - 44, tx + 52, tz - 44], [tx - 52, tz + 44, tx + 52, tz + 44], [tx - 52, tz - 44, tx - 52, tz + 44], [tx + 52, tz - 44, tx + 52, tz + 44], [tx - 70, tz, tx + 70, tz], [tx, tz - 62, tx, tz + 62]];
-  for (const [x0, z0, x1, z1] of streets) {
+  for (const [x0, z0, x1, z1] of town ? streets : []) {
     const ax = z0 === z1, len = ax ? x1 - x0 : z1 - z0;
     for (let t = 10; t < len - 6; t += 26) { const sd = r.sign(); W.lamps.push({ x: ax ? x0 + t : x0 + sd * 4.6, y: 6, z: ax ? z0 + sd * 4.6 : z0 + t, kind: 'street', yaw: ax ? (sd > 0 ? Math.PI : 0) : sd > 0 ? -Math.PI / 2 : Math.PI / 2 }); }
     for (let t = 8; t < len - 6; t += r.range(14, 34)) { const sd = r.sign() * 2.4; car(ax ? x0 + t : x0 + sd, ax ? z0 + sd : z0 + t, (ax ? Math.PI / 2 : 0) + r.range(-0.15, 0.15) + (r.next() < 0.15 ? 0.9 : 0)); }
@@ -340,22 +389,25 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   // --- places outside town ---
   type Place = { kind: PoiKind; hx: number; hz: number; x: number; z: number };
   const places: Place[] = [];
-  const seek = (kind: PoiKind, hx: number, hz: number, o: { min?: number; near?: number } = {}) => {
+  const seek = (kind: PoiKind, hx: number, hz: number, o: { min?: number; near?: number; water?: number } = {}) => {
     for (let t = 0; t < 500; t++) {
       const x = OX + r.range(-BOUND + hx + 12, BOUND - hx - 12), z = OZ + r.range(-BOUND + hz + 12, BOUND - hz - 12), d = Math.max(Math.abs(x - tx), Math.abs(z - tz));
-      if (d < (o.min ?? 92) + Math.max(hx, hz) * 0.6 || hits(x, z, hx + 5, hz + 5) || onRoad(x, z, hx + 1, hz + 1)) continue;
+      if (d < (o.min ?? 92) + Math.max(hx, hz) * 0.6 || hits(x, z, hx + 5, hz + 5) || onRoad(x, z, hx + 1, hz + 1) || wet(x, z, hx + 3, hz + 3)) continue;
+      if (o.water && rv) { const gap = Math.abs(x - rv.x(z)) - rv.w(z) / 2 - hx; if (gap < 4 || gap > o.water) continue; }
       if (o.near) { const rd = Math.min(...highway.map(p => Math.hypot(p.x - x, p.z - z))); if (rd > o.near) continue; }
       claim(x, z, hx + 2, hz + 2); const p = { kind, hx, hz, x, z }; places.push(p); return p;
     }
     return null;
   };
-  seek('military', 27, 23, { min: 150 }) ?? seek('military', 27, 23, { min: 110 });
-  for (let i = 0; i < 2; i++) seek('gas', 14, 11, { near: 34 });
-  seek('hamlet', 30, 22, { near: 45 });
-  for (let i = 0; i < 4; i++) seek('farm', 24, 21);
-  for (let i = 0; i < 2; i++) seek('warehouse', 17, 15, { near: 70 });
-  for (let i = 0; i < 7; i++) seek('cabin', 9, 8);
-  for (let i = 0; i < 8; i++) seek('camp', 7, 7);
+  if (!RG) {
+    seek('military', 27, 23, { min: 150 }) ?? seek('military', 27, 23, { min: 110 });
+    for (let i = 0; i < 2; i++) seek('gas', 14, 11, { near: 34 });
+    seek('hamlet', 30, 22, { near: 45 });
+    for (let i = 0; i < 4; i++) seek('farm', 24, 21);
+    for (let i = 0; i < 2; i++) seek('warehouse', 17, 15, { near: 70 });
+    for (let i = 0; i < 7; i++) seek('cabin', 9, 8);
+    for (let i = 0; i < 8; i++) seek('camp', 7, 7);
+  } else for (const [k, n, hx, hz, o] of RG.places) for (let i = 0; i < n; i++) if (k !== 'military' || r.next() < 0.6) seek(k, hx, hz, o);
   // Dirt tracks link each place to the nearest highway. Painted first, so floors and lots go on top.
   for (const p of places) {
     if (p.kind === 'camp' && r.next() < 0.6) continue;
@@ -402,6 +454,87 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
         car(x + 9, z + 9, 1.4, 0x9a9a94); for (let i = 0; i < 4; i++) prop('crate', x - 9 + r.range(-2, 2), z + 9 + r.range(-1.5, 1.5), r.range(0, 1)); pop(x, z, 4, 14); break;
       }
       case 'cabin': poi('cabin', PLACE.cabin(name()), x, z, 13); building('cabin', x, z, r.pick(['n', 's'] as Side[])); prop('crate', x + 6, z + 5, 0.3); pop(x, z, 1, 8); break;
+      case 'logging': {
+        poi('logging', 'Лесопункт [Logging camp]', x, z, 28); fill(x - 24, z - 18, x + 24, z + 18, GROUND.dirt, false);
+        building('barracks', x - 10, z - 10, 's'); building('garage', x + 13, z - 9, 's');
+        for (let i = 0; i < 4; i++) thing('logs', x - 15 + i * 7, z + 10 + r.range(-1, 1), r.range(-0.08, 0.08), [[3, 0.75, 1.3, 0.75]], 'wood');
+        sim.addCar(x + 3, z + 2, 1.57 + r.range(-0.2, 0.2), 0x3b4a3a, false); if (r.next() < 0.6) sim.addCar(x - 18, z + 2, 0.2, 0x5a4b32, false);
+        box('toolbox', x + 2, z - 4, 0); box('duffel', x - 3, z - 3, 1); for (let i = 0; i < 4; i++) prop('barrel', x + 20 + r.range(-1.5, 1.5), z + 6 + r.range(-2, 2), 0);
+        for (let i = 0; i < 14; i++) rock(x + r.range(-40, 40), z + r.range(22, 40) * r.sign(), r.range(0.25, 0.4)); // stumps of the last cut
+        W.lamps.push({ x: x - 2, y: 6, z: z + 4, kind: 'street', yaw: 0 }); pop(x, z, 7, 18); break;
+      }
+      case 'ranger': {
+        poi('ranger', 'Кордон лесника [Forest ranger post]', x, z, 15); building('cabin', x - 2, z - 2, 's'); yard(x, z, 12.5, 10.5, 'wood', 's');
+        thing('logs', x + 8, z + 6, 0, [[3, 0.75, 1.3, 0.75]], 'wood'); box('gunlocker', x + 6, z - 7, 0); prop('crate', x - 9, z + 7, 0.4); pop(x, z, 2, 9); break;
+      }
+      case 'weather': {
+        poi('weather', 'Полярная метеостанция [Polar weather station]', x, z, 20, true); fill(x - 15, z - 13, x + 15, z + 13, GROUND.gravel, false);
+        building('house', x - 4, z - 4, 's'); yard(x, z, 16, 14, 'wood', 's');
+        thing('mast', x + 10, z - 8, 0, [[0.15, 6, 0.15, 6]]); thing('mast', x + 11, z + 7, 0, [[0.15, 6, 0.15, 6]]); thing('screen', x + 4, z + 8, 0, [[0.4, 0.75, 0.4, 0.75]], 'wood');
+        for (let i = 0; i < 6; i++) prop('barrel', x - 12 + (i % 3) * 0.8, z + 8 + Math.floor(i / 3) * 0.8, 0); box('locker', x + 6, z + 2, 0); box('toolbox', x + 8, z + 2, 0);
+        W.lamps.push({ x: x + 2, y: 6, z: z + 3, kind: 'street', yaw: 0 }); pop(x, z, 3, 12); break;
+      }
+      case 'airstrip': {
+        poi('airstrip', 'Заброшенный аэродром [Abandoned airstrip]', x, z, 44, true); fill(x - 16, z - 82, x - 2, z + 82, GROUND.gravel); fill(x - 2, z - 34, x + 24, z - 6, GROUND.gravel);
+        building('warehouse', x + 12, z - 20, 'w'); thing('mast', x - 20, z + 60, 0, [[0.15, 6, 0.15, 6]]);
+        for (let i = 0; i < 10; i++) prop('barrel', x + 2 + (i % 5) * 0.8, z - 2 + Math.floor(i / 5) * 0.8, 0);
+        sim.addCar(x + 6, z + 6, 0.1, 0x7a6a3a, false); box('locker', x + 4, z + 10, 0); box('crate', x + 5.5, z + 10, 0.2); box('toolbox', x + 2, z + 12, 1);
+        for (const k of [-75, -40, 0, 40, 75]) W.lamps.push({ x: x - 17, y: 1, z: z + k, kind: 'lantern', yaw: 0 });
+        pop(x, z, 8, 40); break;
+      }
+      case 'herders': {
+        poi('herders', 'Стойбище оленеводов [Reindeer herders\' camp]', x, z, 16); disc(x, z, 9, GROUND.dirt, false);
+        for (let i = 0; i < 3; i++) { const a = i * 2.1 + r.range(-0.3, 0.3); thing('chum', x + Math.sin(a) * 6, z + Math.cos(a) * 6, r.range(0, 6), [[1.6, 1.8, 1.6, 1.8]], 'fabric'); }
+        thing('sled', x + 2, z - 9, r.range(0, 3), [[0.5, 0.3, 1.3, 0.3]], 'wood'); thing('sled', x - 4, z - 9.5, r.range(0, 3), [[0.5, 0.3, 1.3, 0.3]], 'wood');
+        fence('x', x - 12, x + 12, z + 12, 'wood', [[x - 2, x + 2]]); box('duffel', x + 1.5, z + 1.5, r.range(0, 3)); box('crate', x - 1.8, z + 1.2, 0.3);
+        W.lamps.push({ x, y: 0.35, z, kind: 'fire', yaw: 0 }); pop(x, z, 3, 10); break;
+      }
+      case 'compressor': {
+        poi('compressor', 'Компрессорная станция [Gas compressor station]', x, z, 26, true); fill(x - 21, z - 17, x + 21, z + 17, GROUND.lot, false);
+        building('warehouse', x - 4, z - 6, 's'); building('garage', x + 14, z + 7, 'w'); yard(x, z, 22, 18, 'metal', 's');
+        // The pipeline runs on supports, high enough to walk under, out of the station and on until something is in the way.
+        const dir = x > tx ? 1 : -1; for (let k = x + dir * 28; Math.abs(k - OX) < 250; k += dir * 12) { if (hits(k, z + 14, 6, 1)) break; thing('pipe', k, z + 14, Math.PI / 2, [[0.18, 1.2, 0.18, 1.2, -5.8], [0.18, 1.2, 0.18, 1.2, 5.8]]); }
+        for (let i = 0; i < 4; i++) prop('barrel', x + 16 + (i % 2) * 0.8, z - 12 + Math.floor(i / 2) * 0.8, 0); box('locker', x - 14, z + 8, 0); box('toolbox', x - 12, z + 8, 0);
+        W.lamps.push({ x: x - 18, y: 6, z: z + 12, kind: 'street', yaw: 0 }, { x: x + 4, y: 6, z: z + 12, kind: 'street', yaw: 0 }); pop(x, z, 6, 18); break;
+      }
+      case 'pier': {
+        const d = Math.sign(rv!.x(z) - x), edge = rv!.x(z) - d * rv!.w(z) / 2;
+        poi('pier', 'Речной причал [River pier]', x, z, 20, true); fill(Math.min(x - d * 12, edge + d * 7), z - 8, Math.max(x - d * 12, edge + d * 7), z + 8, GROUND.concrete);
+        building('warehouse', x - d * 6, z, d > 0 ? 'e' : 'w'); thing('boat', edge + d * 9, z + 12, 0, [[1.1, 0.5, 3.6, 0.5]], 'metal');
+        for (let i = 0; i < 5; i++) prop('crate', edge + d * 3 + r.range(-1, 1), z - 5 + i * 1.6, r.range(0, 1)); for (let i = 0; i < 3; i++) prop('barrel', edge + d * 5, z + 4 + i * 0.8, 0);
+        box('crate', edge, z - 6, 0); box('toolbox', edge, z + 6, 0); W.lamps.push({ x: edge + d * 2, y: 6, z, kind: 'street', yaw: 0 }); pop(x, z, 5, 14); break;
+      }
+      case 'fishing': {
+        const d = Math.sign(rv!.x(z) - x), edge = rv!.x(z) - d * rv!.w(z) / 2;
+        poi('fishing', 'Рыболовецкий стан [Fishing camp]', x, z, 13); building('cabin', x - d * 3, z - 2, 's');
+        thing('rack', x + d * 6, z + 4, Math.PI / 2, [[0.1, 1, 1.6, 1]], 'wood'); thing('boat', edge - d * 2.5, z + 3, 0.15, [[1.1, 0.5, 3.6, 0.5]], 'metal');
+        tent(x + d * 3, z + 7, r.range(-0.3, 0.3)); box('duffel', x + d * 4, z - 6, 1); W.lamps.push({ x: x + d * 7, y: 0.35, z: z - 3, kind: 'fire', yaw: 0 }); pop(x, z, 2, 9); break;
+      }
+      case 'mine': {
+        poi('mine', 'Рудник [Mine]', x, z, 32, true); fill(x - 28, z - 24, x + 28, z + 24, GROUND.gravel, false);
+        building('warehouse', x - 8, z - 11, 's'); building('barracks', x + 14, z + 13, 'n'); building('garage', x + 16, z - 12, 's');
+        for (let i = 0; i < 16; i++) { const a = r.range(0, 6.3), k = r.range(0, 7); rock(x - 18 + Math.sin(a) * k, z + 13 + Math.cos(a) * k, r.range(1.1, 2.2)); } // spoil heap
+        sim.addCar(x + 2, z + 6, 0.3, 0x6b5a2e, false); sim.addCar(x + 6, z + 2, 1.9, 0x3d4447, false);
+        box('locker', x + 4, z - 4, 0); box('locker', x + 5.2, z - 4, 0); box('toolbox', x + 7, z - 4, 0); if (r.next() < 0.5) box('ammobox', x + 2, z - 4, 0);
+        for (const [a, b] of [[-20, 0], [6, -2], [20, 2]]) W.lamps.push({ x: x + a, y: 6, z: z + b, kind: 'street', yaw: 0 }); pop(x, z, 12, 22, { brute: 0.08 }); break;
+      }
+      case 'radar': {
+        poi('radar', 'РЛС ПВО [Air defence radar]', x, z, 24, true); fill(x - 18, z - 18, x + 18, z + 18, GROUND.dirt, false); yard(x, z, 18, 18, 'sandbag', r.pick(['n', 's', 'e', 'w'] as Side[]));
+        building('barracks', x - 6, z + 9, 'n'); thing('radar', x + 7, z - 7, r.range(0, 6), [[1.2, 3, 1.2, 3]]); tent(x - 10, z - 8, 0, true);
+        sim.addCar(x + 10, z + 8, 1.5, 0x4d5439, false); box('gunlocker', x - 2, z - 2, 0); box('ammobox', x, z - 2, 0); box('ammobox', x + 1.6, z - 2, 0.2); box('locker', x - 4, z - 2, 0);
+        W.lamps.push({ x: x + 2, y: 6, z: z + 2, kind: 'street', yaw: 0 }); pop(x, z, 14, 15, { runner: 0.2, brute: 0.08 }); break;
+      }
+      case 'gulag': {
+        poi('gulag', 'Развалины лагеря ГУЛАГа [Gulag camp ruins]', x, z, 30, true); yard(x, z, 26, 22, 'wood', 's');
+        building('barracks', x + 10, z - 11, 's');
+        for (const [a, b] of [[-12, -10], [-12, 8], [10, 8]]) { // what is left of the other huts: knee-high walls with holes in them
+          const gaps: [number, number][] = [[r.range(-6, 6), 0]]; gaps[0][1] = gaps[0][0] + r.range(2, 5);
+          fence('x', x + a - 7, x + a + 7, z + b - 3.5, 'brick', gaps.map(([p, q]) => [x + a + p, x + a + q])); fence('x', x + a - 7, x + a + 7, z + b + 3.5, 'brick', [[x + a + r.range(-6, 3), x + a + r.range(3, 7)]]);
+          fence('z', z + b - 3, z + b + 3, x + a - 7, 'brick'); if (r.next() < 0.5) fence('z', z + b - 3, z + b + 3, x + a + 7, 'brick');
+        }
+        thing('tower', x - 25, z - 21, 0.78, [[0.9, 3, 0.9, 3]], 'wood'); thing('tower', x + 25, z + 21, 0.78, [[0.9, 3, 0.9, 3]], 'wood');
+        box('crate', x - 12, z - 10, 0.4); box('locker', x + 4, z - 8, 0); pop(x, z, 8, 20); break;
+      }
       case 'camp': {
         poi('camp', r.pick(CAMPS), x, z, 11);
         disc(x, z, 4.5, GROUND.dirt, false); tent(x - 3.2, z - 1.5, r.range(-0.3, 0.3)); if (r.next() < 0.7) tent(x + 3, z - 2, r.range(-0.4, 0.4));
@@ -415,15 +548,32 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   // --- nature ----------------------------------------------------------------------------------------------
   const perm = Array.from({ length: 4096 }, () => r.next());
   const vn = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, h = (i: number, j: number) => perm[((i * 73 + j * 179) % 4096 + 4096) % 4096], s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (h(a, b) * (1 - s) + h(a + 1, b) * s) * (1 - t) + (h(a, b + 1) * (1 - s) + h(a + 1, b + 1) * s) * t; };
-  const woods = (x: number, z: number) => vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x - OX), Math.abs(z - OZ)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
+  const woods = (x: number, z: number) => (RG?.woods ?? 0) + vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x - OX), Math.abs(z - OZ)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
   const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
   for (let z = OZ - 254; z < OZ + 254; z += 2) for (let x = OX - 254; x < OX + 254; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
   for (let z = OZ - 252; z < OZ + 252; z += 3.6) for (let x = OX - 252; x < OX + 252; x += 3.6) {
     const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2), w = woods(px, pz);
-    if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016)) continue;
+    if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * (RG?.dense ?? 1)) continue;
     if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.x - px, c.z - pz) < 3)) continue;
-    if (r.next() < 0.06) { const s = r.range(0.5, 1.1); W.rocks.push({ x: px, z: pz, s, r: r.range(0, 6) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
+    if (RG && r.next() < RG.rock) rock(px, pz, region === 'hills' ? r.range(0.6, 1.9) : r.range(0.4, 1));
+    else if (RG) { W.trees.push({ x: px, z: pz, s: r.range(RG.tree[0], RG.tree[1]), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+    else if (r.next() < 0.06) { const s = r.range(0.5, 1.1); W.rocks.push({ x: px, z: pz, s, r: r.range(0, 6) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
     else { W.trees.push({ x: px, z: pz, s: r.range(0.8, 1.35), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+  }
+  if (RG) { // open ground takes on the region's look: moss and lichen tundra, bog, scree
+    const n2 = (x: number, z: number) => vn(x / 21 + 40, z / 21 + 17) * 0.65 + vn(x / 7 + 3, z / 7 + 8) * 0.35;
+    for (let z = OZ - 256; z < OZ + 256; z += 1) for (let x = OX - 256; x < OX + 256; x += 1) {
+      const c = at(x + 0.01, z + 0.01); if (c < 0 || ground[c] !== GROUND.grass) continue;
+      const v = n2(x, z), t = region === 'tundra' ? (v > 0.72 ? GROUND.bog : v < 0.25 ? GROUND.gravel : GROUND.tundra)
+        : region === 'bog' ? (v > 0.5 ? GROUND.bog : v > 0.36 ? GROUND.tundra : -1)
+        : region === 'hills' ? (v > 0.55 ? GROUND.gravel : v > 0.3 ? GROUND.tundra : -1)
+        : region === 'taiga' ? (v > 0.8 ? GROUND.bog : -1) : (v > 0.78 ? GROUND.bog : -1);
+      if (t >= 0) fill(x, z, x + 1, z + 1, t);
+    }
+    if (region === 'hills') for (let i = 0; i < 26; i++) { // outcrops
+      const x = OX + r.range(-230, 230), z = OZ + r.range(-230, 230); if (hits(x, z, 8, 8) || onRoad(x, z, 8, 8)) continue;
+      for (let k = 0; k < 6; k++) { const a = x + r.range(-6, 6), b = z + r.range(-6, 6); if (!hits(a, b, 2, 2) && !onRoad(a, b, 2, 2)) rock(a, b, r.range(1.2, 2.6)); }
+    }
   }
   for (let i = 0; i < 95; i++) { const x = OX + r.range(-235, 235), z = OZ + r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3); }
 

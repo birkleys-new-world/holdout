@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { emptyInput } from '../src/sim/player.ts';
 import { Sim } from '../src/sim/sim.ts';
-import { cellX, cellZ } from '../src/sim/structures.ts';
+import { cellAt, cellX, cellZ } from '../src/sim/structures.ts';
 import { tileOf } from '../src/sim/tiles.ts';
 
 await RAPIER.init();
@@ -43,9 +43,9 @@ test('endless map: new tiles come from the seed, whatever order they are built i
     const key = (s: Sim) => [s.containers.filter(inTile(i, j)).map(c => `${c.kind}${c.x},${c.z}:${c.items.map(k => k.id)}`).sort(), s.map.trees.filter(inTile(i, j)).map(t => `${t.x},${t.z}`).sort(), s.st.blocks.filter(inTile(i, j)).length];
     assert.deepEqual(key(a), key(b));
     const pois = a.map.pois.filter(inTile(i, j)), fam = pois.filter(p => FAMILY_KINDS.includes(p.kind)).map(p => surname(p.name));
-    assert.ok(pois.some(p => p.kind === 'town') && pois.some(p => p.kind === 'military'), `tile ${i},${j} has a town and a base`);
+    assert.ok(pois.length >= 12, `tile ${i},${j} has places: ${pois.length}`);
     assert.equal(new Set(fam).size, fam.length, `tile ${i},${j}: ${fam}`);
-    assert.ok(a.containers.filter(inTile(i, j)).length > 150 && a.map.trees.filter(inTile(i, j)).length > 500);
+    assert.ok(a.containers.filter(inTile(i, j)).length > 40, `boxes ${a.containers.filter(inTile(i, j)).length}`);
     assert.ok(a.map.pois.every((p, k) => p.id === k));
   }
   // A third sim building them in the same order matches the first one exactly, ids and all.
@@ -62,4 +62,34 @@ test('endless map: walking towards the old edge builds the next tile, and you ca
   s.teleport(p, far.x, far.z); run(60);
   assert.ok(p.x > 300 && p.alive, `stands at ${p.x}`); assert.ok(s.stream.at(p.x, p.z).active, 'physics loaded out there');
   assert.ok(p.body.translation().y > 0.3, 'standing on ground');
+});
+
+test('endless map: regions look and feel different, keep their places, and highways meet at every tile edge', async () => {
+  const { regionOf, riverOf, TILE } = await import('../src/sim/tiles.ts');
+  const { GROUND } = await import('../src/sim/worldgen.ts');
+  const s = new Sim(7), seen = new Map<string, [number, number]>();
+  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if ((i || j) && !seen.has(regionOf(7, i, j))) seen.set(regionOf(7, i, j), [i, j]);
+  for (let j = -3; j <= 3 && seen.size < 5; j++) for (let i = -6; i <= 6; i++) if (!seen.has(regionOf(7, i, j))) seen.set(regionOf(7, i, j), [i, j]);
+  assert.deepEqual([...seen.keys()].sort(), ['bog', 'hills', 'river', 'taiga', 'tundra']);
+  const must: Record<string, string[]> = { taiga: ['town', 'logging'], tundra: ['weather', 'herders'], bog: ['town', 'compressor'], river: ['town', 'pier', 'fishing'], hills: ['mine', 'radar', 'gulag'] };
+  for (const [reg, [i, j]] of seen) {
+    s.addTile(i, j);
+    const kinds = new Set(s.map.pois.filter(inTile(i, j)).map(p => p.kind)), page = s.pages.pages.get((j + 32768) * 65536 + i + 32768)!;
+    for (const k of must[reg]) assert.ok(kinds.has(k as any), `${reg} at ${i},${j} has a ${k}: ${[...kinds]}`);
+    const share = (t: number) => page.reduce((n, v) => n + (v === t ? 1 : 0), 0) / page.length;
+    if (reg === 'tundra') assert.ok(share(GROUND.tundra) > 0.3 && s.map.trees.filter(inTile(i, j)).length < 400, 'open tundra');
+    if (reg === 'bog') assert.ok(share(GROUND.bog) > 0.15);
+    if (reg === 'hills') assert.ok(share(GROUND.gravel) > 0.1 && s.map.rocks.filter(inTile(i, j)).length > 150);
+    if (reg === 'river') { assert.ok(riverOf(7, i) && share(GROUND.water) > 0.02); assert.ok(s.map.pois.filter(inTile(i, j)).every(p => !s.nav.isOpen(p.x, p.z) || s.groundAt(cellAt(p.x, p.z)) !== GROUND.water)); }
+  }
+  // Every highway end on an edge shared by two built tiles meets the other tile's highway.
+  const built = new Set(s.tiles.map(t => `${t.i},${t.j}`)), ends = s.map.roads.filter(r => r.paved && r.width === 8).flatMap(r => [r.pts[0], r.pts[r.pts.length - 1]]);
+  let checked = 0;
+  for (const e of ends) {
+    const ex = ((e.x + TILE / 2) % TILE + TILE) % TILE, ez = ((e.z + TILE / 2) % TILE + TILE) % TILE, i = Math.floor((e.x + TILE / 2) / TILE), j = Math.floor((e.z + TILE / 2) / TILE);
+    const other = ex < 3 ? `${i - 1},${j}` : ex > TILE - 3 ? `${i + 1},${j}` : ez < 3 ? `${i},${j - 1}` : ez > TILE - 3 ? `${i},${j + 1}` : null;
+    if (!other || !built.has(other) || !built.has(`${i},${j}`)) continue;
+    checked++; assert.ok(ends.some(f => f !== e && Math.hypot(f.x - e.x, f.z - e.z) < 4), `road end at ${e.x.toFixed(0)},${e.z.toFixed(0)} meets the next tile`);
+  }
+  assert.ok(checked >= 2, `checked ${checked}`);
 });
