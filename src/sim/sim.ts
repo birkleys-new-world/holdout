@@ -360,7 +360,7 @@ export class Sim {
   hitCar(id: number) {
     const c = this.cars[id];
     c.hits++;
-    if (c.alarm === 0) { c.alarm = 14; for (const p of this.players.keys()) this.emit({ t: 'msg', p, text: 'Car alarm! Everything heard that.' }); }
+    if (c.alarm === 0) { c.alarm = 14; for (const p of this.players.keys()) this.emit({ t: 'msg', p, text: 'Car alarm. Everything nearby heard that' }); }
   }
 
   /** Throw loose scenery about. */
@@ -501,7 +501,7 @@ export class Sim {
     }
     for (const p of this.players.values()) { p.light = false; p.downs = 0; }
     this.emit({ t: 'phase', phase: 'day', day: this.day });
-    this.banner(`Day ${this.day}`, 'Patch up your defences and restock before dark');
+    this.banner(`Day ${this.day}`, 'Fix what they broke and restock before dark');
   }
   /** A horde zombie that fell too far behind rejoins the queue. */
   recycle(type: ZType) { if (this.phase === 'night') this.toSpawn.push(type); }
@@ -513,7 +513,7 @@ export class Sim {
       const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
       if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
-      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. The horde comes with the dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
+      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. They come after dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();
       return;
     }
@@ -548,7 +548,7 @@ export class Sim {
     this.drop = { ...s, y: 70, t: 0, yaw: this.rng.range(0, 6.28) };
     this.dropMark = s;
     this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw });
-    this.banner('Supply drop', 'Marked on your map. The noise will draw them in');
+    this.banner('Supply drop', 'Marked on your map. They heard it come down too');
   }
   /** Lower the crate. Returns true on landing. */
   sinkDrop(dt: number) { const d = this.drop!; d.t += dt; if (d.t > 4) d.y -= dt * 4.2; return d.y <= 0; }

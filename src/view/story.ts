@@ -86,7 +86,7 @@ export class StoryView {
     const s = this.sim.story, docs = DOCS.filter(d => s.read.includes(d.id));
     const leads = [...new Set(s.notes.filter(n => { const d = BY_ID.get(n.id)!; return !d.hidden && isOpen(this.sim, d); }).map(n => this.sim.map.pois[n.poi]?.name))].filter(Boolean);
     let h = `<div class="bk"><div class="k" style="letter-spacing:.2em;opacity:.6;font-size:12px">JOURNAL · ${docs.length} of ${DOCS.length} found</div>`;
-    h += `<h3>Leads</h3>${leads.length ? leads.map(l => `<div class="lead">${esc(l!)}</div>`).join('') : `<div class="lead">${docs.length ? 'Nothing marked. Keep looking' : 'Search houses, stores and stations for anything written down'}</div>`}`;
+    h += `<h3>Leads</h3>${leads.length ? leads.map(l => `<div class="lead">${esc(l!)}</div>`).join('') : `<div class="lead">${docs.length ? 'Nothing marked. Keep looking' : 'Look in houses and stations for anything written down'}</div>`}`;
     for (let a = 1; a < ACTS.length; a++) {
       const l = docs.filter(d => d.act === a); if (!l.length) continue;
       h += `<h3>${ACTS[a]}</h3>` + l.map(d => `<button class="it" data-id="${d.id}">${esc(d.title)}<small>${FORM[d.form]} · ${esc(d.by)}</small></button>`).join('');

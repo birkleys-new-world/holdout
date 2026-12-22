@@ -33,8 +33,8 @@ export function startCall(sim: Sim, r: Radio) {
   const end = lost(sim).length ? null : readyEnding(sim);
   if (sim.call || (!lost(sim).length && !end)) return;
   sim.call = { r: r.id, t: 0, alone: 0, spawned: 0, end: end?.id };
-  if (end) sim.banner(end.call ?? 'They answered', `Hold the radio for ${CALL.time} seconds. Everything out there heard it too`);
-  else sim.banner('Help is coming', `Stay close to the radio for ${CALL.time} seconds. They heard you too`);
+  if (end) sim.banner(end.call ?? 'They answered', `Hold the radio for ${CALL.time} seconds. They heard it out there too`);
+  else sim.banner('Help is coming', `Stay near the radio for ${CALL.time} seconds. You weren’t the only ones listening`);
   sim.emit({ t: 'sound', id: 'radio', x: r.x, z: r.z }); sim.noise(r.x, r.z, 80);
 }
 export function updateCall(sim: Sim, dt: number) {
