@@ -36,6 +36,9 @@ Each new tile is one region (`src/sim/tiles.ts` `regionOf`), more taiga to the s
 - **Предгорья Бырранга [Byrranga foothills]**: scree and outcrops, no town. A mine, an air defence radar, Gulag camp ruins, sometimes an army base.
 Highways cross every tile edge at a seeded point both tiles share, so roads run on. New place recipes live in the `switch (p.kind)` in `worldgen.ts`; their models are `LOOKS` in `worldview.ts`.
 
+## The found story
+The optional story is written and in the game: see `docs/story/STORY.md` (bible), `src/sim/story-data.ts` (pages and endings) and `docs/story/RESEARCH.md` (why it's built this way). Pages lie in the world, E reads, J opens the journal, choices are shared by the squad, and a radio raises one of 8 endings.
+
 ## Story beats (planned, optional)
 Nothing is a quest box. Each beat is something you find in the world and act on with normal controls; the game reacts. One short captioned cutscene marks each, in the intro's style. Ignoring all of it is a full game.
 - **The girl.** A child hiding in a house. Lower your weapon and crouch near her and she starts to trust you; shooting near her sends her running. She follows, hides when told, and can be taken by the infected.

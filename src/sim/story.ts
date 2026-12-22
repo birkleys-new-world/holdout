@@ -19,6 +19,8 @@ export interface Doc {
   needs?: string[]; any?: string[];
   /** Flag conditions (see `cond`), e.g. 'spared' or '!burned&day>=3'. */
   when?: string;
+  /** Pages with the same spot share one place (a character's home). Defaults to the page's own id. */
+  spot?: string;
   /** Not marked on the map when it opens: found only by walking in. */
   hidden?: boolean;
   /** Flags set on reading. */
@@ -57,9 +59,18 @@ export function isOpen(sim: Sim, d: Doc) {
 /** Lay every page in a clear spot of its place on the starting map. Its own random stream: the world layout never moves. */
 export function placeStory(sim: Sim) {
   const rng = new Rng((sim.seed ^ 0x5709e1) >>> 0), pois = sim.map.pois, used: { x: number; z: number }[] = [];
+  const home = pois.find(p => p.kind === 'town') ?? pois[0], spots = new Map<string, number>(), load = new Map<number, number>();
+  const far = (p: { x: number; z: number }) => home ? Math.hypot(p.x - home.x, p.z - home.z) : 0;
   for (const d of DOCS) {
-    const q = d.at.map(k => pois.filter(p => p.kind === k)).find(l => l.length)?.[0] ?? pois[rng.int(pois.length)];
-    if (!q) continue;
+    const key = d.spot ?? d.id;
+    let q = spots.has(key) ? pois[spots.get(key)!] : undefined;
+    if (!q) {
+      const l = d.at.map(k => pois.filter(p => p.kind === k)).find(l => l.length);
+      // Least-used place of that kind; early acts take the nearest, later ones go further out.
+      q = l ? l.slice().sort((a, b) => (load.get(a.id) ?? 0) - (load.get(b.id) ?? 0) || (d.act >= 3 ? far(b) - far(a) : far(a) - far(b)))[0] : pois[rng.int(pois.length)];
+      if (!q) continue;
+      spots.set(key, q.id); load.set(q.id, (load.get(q.id) ?? 0) + 1);
+    }
     let best: { x: number; z: number; s: number } | null = null;
     for (let k = 0; k < 60; k++) {
       const a = rng.range(0, 6.283), rr = rng.range(1, Math.min(14, q.r)), x = q.x + Math.sin(a) * rr, z = q.z + Math.cos(a) * rr;
