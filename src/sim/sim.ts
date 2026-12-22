@@ -14,6 +14,7 @@ import { CONTAINERS, gunItem, rollLoot, stash, VESTS, type ContainerKind, type I
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
+import { newStory, placeStory, type Story } from './story.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Builds, type Built } from './builds.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
@@ -67,6 +68,7 @@ export type SimEvent =
   | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
+  | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
   | { t: 'plane'; x: number; z: number; yaw: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
@@ -132,6 +134,8 @@ export class Sim {
   /** Client only: where the world is loaded around, and how much of the horde the server says is left. */
   view: { x: number; z: number } | null = null; left = 0;
   radios: Radio[] = []; call: Call | null = null;
+  /** The found story: pages in the world, what the squad has read and chosen. */
+  story: Story = newStory(); seed: number;
   /** Containers whose contents changed since the server last told its clients. */
   touched = new Set<number>();
   nextId = 1;
@@ -142,7 +146,7 @@ export class Sim {
   /** RAPIER.init() must have resolved before constructing. */
   constructor(seed = 1, build = generate, role: Role = 'solo') {
     this.auth = role !== 'client'; this.headless = role === 'server'; this.autoTiles = role === 'solo';
-    this.rng = new Rng(seed);
+    this.rng = new Rng(seed); this.seed = seed;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = TICK;
     this.kcc = this.world.createCharacterController(0.02);
@@ -159,6 +163,7 @@ export class Sim {
     this.nav.rebuild();
     this.stream.index();
     placeRadios(this);
+    placeStory(this);
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 

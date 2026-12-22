@@ -1,5 +1,6 @@
 // The browser's copy of a co-op game. Your own player is predicted: it reacts at once, and is corrected when the server disagrees.
 // Everything else is shown a moment in the past, gliding between the server's snapshots.
+import { applyStoryWire, endStory, markRead, pick } from '../sim/story.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { GROUPS, TICK, ZOMBIES } from '../sim/config.ts';
@@ -16,7 +17,7 @@ import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, Reader, readZombie,
 interface Snap { tick: number; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
-const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal']);
+const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
 const BUFFER = 4.5; // ticks the newest snapshot should be ahead of the screen at worst
 
 export class Replica {
@@ -47,6 +48,7 @@ export class Replica {
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true;
+    applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, h: f.h, pub: f.pub });
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
@@ -146,6 +148,9 @@ export class Replica {
       case 'poi': sim.map.pois[e.id].known = true; return;
       case 'reveal': sim.revealAll(); return;
       case 'over': sim.over = true; break;
+      case 'story': markRead(sim, e.id, e.p); break;
+      case 'pick': pick(sim, e.id, e.k, e.p); break;
+      case 'ending': endStory(sim, e.id); break;
     }
     sim.emit(e);
   }

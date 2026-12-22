@@ -12,9 +12,10 @@ import { P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, strippable, WALL_COST, whyNot, type Built } from './builds.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
+import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
-export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number }
+export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'pick'; id: string; k: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -36,7 +37,7 @@ export const emptyInput = (): PlayerInput => ({
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell'; dur: number }
-export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'radio'; r: Radio }
+export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built };
 
 export interface Player {
@@ -58,7 +59,7 @@ export interface Player {
   checkT: number; known: number; shoveT: number; throwT: number;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'read'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -123,6 +124,7 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
   if (!sim.auth) return; // the rest is up to the server
   if (c.c === 'ping') return sim.emit({ t: 'ping', p: p.id, x: c.x, z: c.z, kind: c.kind });
   if (c.c === 'dev') return devCommand(sim, p, c.op, c.a, c.b);
+  if (c.c === 'pick') { if (sim.auth) pick(sim, c.id, c.k, p.id); return; }
   if (p.down || p.air > 0) return;
   const box = p.open >= 0 ? sim.containers[p.open] : null; if (box) sim.touched.add(box.id);
   const put = (it: Item) => { if (box) stash(box.items, it); else sim.dropItem(it, p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6); };
@@ -270,7 +272,8 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
     consider((cellX(a) + cellX(b)) / 2, (cellZ(a) + cellZ(b)) / 2, () => ({ kind: 'door', d }));
   }
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
-  for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length ? -0.9 : 0.5);
+  for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.5);
+  for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.3);
   const planks = countOf(p.inv, 'plank') > 0;
   for (const w of sim.st.windows) if (Math.abs(w.x - p.x) < 2 && Math.abs(w.z - p.z) < 2) {
     const n = sim.st.boardCount(w);
@@ -635,9 +638,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     } else if (it.kind === 'radio') {
       if (hit('use')) {
         p.useT = -1;
-        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length) say(sim, p, 'Nobody needs rescuing');
+        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim)) say(sim, p, 'Nobody needs rescuing');
         else { p.action = { kind: 'radio', t: 0, dur: 2.5, r: it.r }; p.reload = null; snd(sim, p, 'click'); }
       }
+    } else if (it.kind === 'note') {
+      if (hit('use')) { p.useT = -1; p.action = { kind: 'read', t: 0, dur: 1.1, note: it.n.id }; p.reload = null; snd(sim, p, 'click'); }
     } else if (it.kind === 'prop') {
       if (held) { p.action = { kind: 'salvage', t: 0, dur: 1.5, prop: it.p.id }; p.reload = null; }
     } else if (it.kind === 'wall') {
@@ -659,7 +664,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.action) {
     const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix', q = a.who;
     if (q && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'pickup' || a.kind === 'place') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'pickup' || a.kind === 'place') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -698,6 +703,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); p.open = a.box!.id; break;
         case 'revive': q!.down = q!.helped = 0; q!.hp = 35; sim.emit({ t: 'up', p: q!.id, by: p.id }); break;
         case 'radio': startCall(sim, a.r!); break;
+        case 'read': markRead(sim, a.note!, p.id); break;
       } });
     }
   }

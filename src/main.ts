@@ -22,6 +22,7 @@ import { countOf, ITEMS } from './sim/items.ts';
 import { Pipeline } from './view/post.ts';
 import { flashlightCookie } from './view/textures.ts';
 import { WorldView } from './view/worldview.ts';
+import { StoryView } from './view/story.ts';
 import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -38,6 +39,7 @@ addEventListener('keydown', e => {
   if (e.repeat || !playing || !game || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
   const ui = game.panels;
+  if (game.story.key(e.code)) return;
   if (e.code === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
   if (ui.placing) { if (e.code === 'KeyR') { game.turn ^= 1; return; } if (e.code === 'Escape') { ui.placing = null; return; } }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
@@ -70,7 +72,7 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle';
 
 class Game {
-  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -108,7 +110,7 @@ class Game {
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
-    this.world = new WorldView(sim, scene); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
+    this.world = new WorldView(sim, scene); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
@@ -201,7 +203,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); else if (e.t === 'blockFix') this.pipe.mask.fixes++; this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
+          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); else if (e.t === 'blockFix') this.pipe.mask.fixes++; this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -244,6 +246,7 @@ class Game {
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);
+    this.story.update(dt, sim.time);
     this.hud.update(sim, p, dt, this.cam, this.scoped ? { x: innerWidth / 2, y: innerHeight / 2 } : mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
   }
   /** Sun by day, moon by night, sliding across the sky with the clock. */

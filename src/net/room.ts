@@ -1,5 +1,6 @@
 // One co-op game on the server: who is in it, their input, and telling each of them what happened.
 // Knows nothing about sockets (see server/main.ts), so tests can run it with simulated bad connections.
+import { storyWire } from '../sim/story.ts';
 import { ZOMBIES } from '../sim/config.ts';
 import { emptyInput, type Player, type PlayerInput } from '../sim/player.ts';
 import { Sim, type SimEvent } from '../sim/sim.ts';
@@ -22,7 +23,7 @@ class Seat {
 
 const GO_TICKS = 180;
 /** These reach everyone, however far away. */
-const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane']);
+const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'story', 'pick', 'ending']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
 
@@ -188,7 +189,7 @@ export class Room {
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire),
       fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
-      tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]),
+      tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
   }
   private snapshot(s: Seat) {

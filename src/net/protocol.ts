@@ -58,6 +58,7 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'takeOff': return c.what === 'vest' || c.what === 'pack';
     case 'ping': return n(c.x) && n(c.z) && ['go', 'danger', 'loot'].includes(c.kind as PingKind);
     case 'dev': return dev && typeof c.op === 'string';
+    case 'pick': return typeof c.id === 'string' && c.id.length < 40 && n(c.k);
   }
   return false;
 }
@@ -100,17 +101,17 @@ export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitc
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
-type WireAction = { kind: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; at?: [number, number, number, number] };
+type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; at?: [number, number, number, number] };
 export interface Busy { a?: WireAction; c?: Player['climb']; r?: Player['reload'] }
 export function packBusy(p: Player): Busy | undefined {
   const o: Busy = {};
-  if (p.action) { const a = p.action; o.a = { kind: a.kind, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id, prop: a.prop, cell: a.cell, u: a.u?.id, at: a.at }; }
+  if (p.action) { const a = p.action; o.a = { kind: a.kind, note: a.note, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id, prop: a.prop, cell: a.cell, u: a.u?.id, at: a.at }; }
   if (p.climb) o.c = p.climb; if (p.reload) o.r = p.reload;
   return o.a || o.c || o.r ? o : undefined;
 }
 export function unpackBusy(sim: Sim, p: Player, o: Busy | undefined) {
   const a = o?.a;
-  p.action = a ? { kind: a.kind as any, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1], prop: a.prop, cell: a.cell, u: sim.builds.list.get(a.u ?? -1), at: a.at } : null;
+  p.action = a ? { kind: a.kind as any, note: typeof a.note === 'string' ? a.note : undefined, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1], prop: a.prop, cell: a.cell, u: sim.builds.list.get(a.u ?? -1), at: a.at } : null;
   p.climb = o?.c ? { ...o.c } : null;
   p.reload = o?.r ? { steps: o.r.steps.map(s => ({ ...s })), i: o.r.i, t: o.r.t } : null;
 }
@@ -166,7 +167,7 @@ export interface Tail {
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][] }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {
