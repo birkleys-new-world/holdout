@@ -23,8 +23,9 @@ function layout(s: Sim) {
 }
 
 test('endless map: the starting map is exactly what it was, and has no family name twice', () => {
-  // Values from origin/main before the endless map (eb75aa5): if these move, every existing seed's start area moved.
-  const want: Record<number, number> = { 1: 4290318808, 7: 1128935784, 1234: 3391903348 };
+  // Values from main before the endless map (8918f1e, computed with that code): if these move, every existing seed's start area moved.
+  // Anything that changes how many random numbers worldgen draws (loot tables included) moves them; re-pin only on purpose.
+  const want: Record<number, number> = { 1: 2097849030, 7: 3262837144, 1234: 3799867897 };
   for (const seed of [1, 7, 1234]) {
     const s = new Sim(seed);
     assert.equal(layout(s), want[seed], `seed ${seed} start area moved`);
