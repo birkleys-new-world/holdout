@@ -28,14 +28,18 @@ export class Nav {
   private buckets: number[][] = Array.from({ length: BUCKETS }, () => []);
   constructor(st: Structures) { this.st = st; }
 
-  rebuild() { this.addTile(0, 0); }
-  /** Price a freshly generated tile, including the cells along its edges that its neighbours' walls touch. */
-  addTile(i: number, j: number) {
+  rebuild() { this.addTile(0, 0, [...this.st.cells.keys(), ...this.st.solid]); }
+  /** Price a freshly generated tile: fresh = the cells its walls and solids fill. Walls of neighbours that touch its edge count too.
+   *  Only looks at what is new, so the cost stays the same however much map exists. */
+  addTile(i: number, j: number, fresh: Iterable<number>) {
     this.cost.set(i, j, new Uint8Array(GRID * GRID).fill(1));
+    // Each cell once, and each of its 3x3 neighbourhood once: walls list a cell per row and solids overlap.
+    const todo = new Set<number>(); for (const c of new Set(fresh)) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) todo.add(c + dx + dz * STRIDE);
+    for (const n of todo) this.cost.put(n, this.calc(n));
     const x0 = i * GRID - HALF - 1, z0 = j * GRID - HALF - 1, x1 = x0 + GRID + 1, z1 = z0 + GRID + 1;
-    const near = (c: number) => { const x = c % STRIDE - SH, z = Math.floor(c / STRIDE) - SH; return x >= x0 && x <= x1 && z >= z0 && z <= z1; };
-    for (const c of this.st.cells.keys()) if (near(c)) this.around(c);
-    for (const c of this.st.solid) if (near(c)) this.around(c);
+    const edge = (x: number, z: number) => { const c = (z + SH) * STRIDE + x + SH; if (this.st.cells.has(c) || this.st.solid.has(c)) this.around(c); };
+    for (let a = x0; a <= x1; a++) { edge(a, z0); edge(a, z1); }
+    for (let b = z0 + 1; b < z1; b++) { edge(x0, b); edge(x1, b); }
     this.version++;
   }
   private around(c: number) {

@@ -3,8 +3,8 @@
 import { GRID, HALF, SH, STRIDE } from './config.ts';
 
 export const TILE = 512;
-/** Players this close to a tile that doesn't exist yet cause it to be built. */
-export const REACH = 180;
+/** Players this close to a tile that doesn't exist yet cause it to be built: well before they can see into it. */
+export const REACH = 300;
 export const tileOf = (v: number) => Math.floor((v + TILE / 2) / TILE);
 export const tileKey = (i: number, j: number) => (j + 32768) * 65536 + i + 32768;
 /** The seed of tile (i, j). Tile 0 keeps the map's own seed, so every existing seed starts where it always did. */

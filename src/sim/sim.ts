@@ -4,7 +4,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
-import { Paged, REACH, TILE, tileOf } from './tiles.ts';
+import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
@@ -74,7 +74,7 @@ export type PingKind = 'go' | 'danger' | 'loot';
 const FROM_SHOTS = new Set(['trace', 'impact', 'ricochet', 'blood']);
 export type Role = 'solo' | 'server' | 'client';
 
-export const SEEN = 64; // map fog: 64 x 64 cells of 8 m
+export const SEEN = 64; // map fog: 64 x 64 cells of 8 m per map tile
 
 const MAX_DEBRIS = 260;
 /** Seconds on the ground before you are lost; less each time you go down in a day. */
@@ -102,7 +102,12 @@ export class Sim {
   stream: Stream;
   noiseField = new Field();
   noiseAt: { x: number; z: number; t: number } | null = null;
-  seen = new Uint8Array(SEEN * SEEN);
+  /** Map fog, one page per tile (made on first sight). */
+  fog = new Map<number, Uint8Array>();
+  fogPage(i: number, j: number) { const k = tileKey(i, j); let p = this.fog.get(k); if (!p) this.fog.set(k, p = new Uint8Array(SEEN * SEEN)); return p; }
+  /** The starting tile's fog. */
+  get seen() { return this.fogPage(0, 0); }
+  revealAll() { for (const t of this.tiles) this.fogPage(t.i, t.j).fill(1); for (const q of this.map.pois) q.known = true; }
   /** Map tiles in the order they were built. c..c1 are the containers each one made. Tile 0 is the starting map. */
   tiles: { i: number; j: number; c: number; c1: number }[] = [];
   /** Ground types of every tile, by cell. Land not generated yet reads as road (bare, no grass). */
@@ -160,14 +165,18 @@ export class Sim {
   /** Generate map tile (i, j) from the seed and fold it into the world. Same order on every machine = same ids. */
   addTile(i: number, j: number) {
     const st = this.st, from = { b: st.blocks.length, w: st.windows.length, d: st.doors.length }, t = { i, j, c: this.containers.length, c1: 0 };
-    const m = generate(this, this.map.seed, i, j), W = this.map;
+    this.stream.log = [];
+    const m = generate(this, this.map.seed, i, j), W = this.map, fresh = this.stream.log; this.stream.log = null;
     t.c1 = this.containers.length;
     // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
     this.tag(this.world.createCollider(RAPIER.ColliderDesc.cuboid(TILE / 2 + 0.5, 0.5, TILE / 2 + 0.5).setTranslation(i * TILE, -0.5, j * TILE).setCollisionGroups(GROUPS.world).setFriction(0.9)), { kind: 'static', mat: 'fabric' });
     this.pages.set(i, j, m.ground);
     for (const p of m.pois) { p.id = W.pois.length; W.pois.push(p); }
     for (const k of ['roads', 'lamps', 'buildings', 'trees', 'rocks', 'tents'] as const) for (const o of m[k]) (W[k] as unknown[]).push(o);
-    this.nav.addTile(i, j);
+    for (let k = from.b; k < st.blocks.length; k++) fresh.push(st.blocks[k].cell);
+    for (let k = from.d; k < st.doors.length; k++) fresh.push(...st.doors[k].cells);
+    for (let k = from.w; k < st.windows.length; k++) fresh.push(...st.windows[k].cells);
+    this.nav.addTile(i, j, fresh);
     this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
@@ -552,7 +561,10 @@ export class Sim {
   /** Uncover the map around a player and note new places. */
   explore(p: { x: number; z: number }) {
     const R = this.light > 0.4 ? 4 : 3, cx = Math.floor(p.x / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
-    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) { const a = cx + x, b = cz + z; if (a >= 0 && b >= 0 && a < SEEN && b < SEEN) this.seen[b * SEEN + a] = 1; }
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) {
+      const a = cx + x, b = cz + z, i = Math.floor(a / SEEN), j = Math.floor(b / SEEN);
+      this.fogPage(i, j)[(b - j * SEEN) * SEEN + a - i * SEEN] = 1;
+    }
     for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - p.x, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 

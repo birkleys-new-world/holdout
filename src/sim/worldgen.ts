@@ -391,8 +391,10 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const places: Place[] = [];
   const seek = (kind: PoiKind, hx: number, hz: number, o: { min?: number; near?: number; water?: number } = {}) => {
     for (let t = 0; t < 500; t++) {
-      const x = OX + r.range(-BOUND + hx + 12, BOUND - hx - 12), z = OZ + r.range(-BOUND + hz + 12, BOUND - hz - 12), d = Math.max(Math.abs(x - tx), Math.abs(z - tz));
-      if (d < (o.min ?? 92) + Math.max(hx, hz) * 0.6 || hits(x, z, hx + 5, hz + 5) || onRoad(x, z, hx + 1, hz + 1) || wet(x, z, hx + 3, hz + 3)) continue;
+      // New tiles keep their places within ~170 m of the middle, so there is always somewhere to run to; the wild is between tiles.
+      const B = RG ? Math.min(BOUND, 170 + t / 5) : BOUND;
+      const x = OX + r.range(-B + hx + 12, B - hx - 12), z = OZ + r.range(-B + hz + 12, B - hz - 12), d = Math.max(Math.abs(x - tx), Math.abs(z - tz));
+      if (d < (RG ? Math.min(o.min ?? 70, 70) : o.min ?? 92) + Math.max(hx, hz) * 0.6 || hits(x, z, hx + 5, hz + 5) || onRoad(x, z, hx + 1, hz + 1) || wet(x, z, hx + 3, hz + 3)) continue;
       if (o.water && rv) { const gap = Math.abs(x - rv.x(z)) - rv.w(z) / 2 - hx; if (gap < 4 || gap > o.water) continue; }
       if (o.near) { const rd = Math.min(...highway.map(p => Math.hypot(p.x - x, p.z - z))); if (rd > o.near) continue; }
       claim(x, z, hx + 2, hz + 2); const p = { kind, hx, hz, x, z }; places.push(p); return p;

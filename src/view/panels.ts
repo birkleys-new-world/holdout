@@ -114,11 +114,12 @@ export class Panels {
     if (cv.width !== S) cv.width = cv.height = S;
     const ti = tileOf(p.x), tj = tileOf(p.z); if (!sim.pages.has(ti, tj)) return;
     if (this.baseAt !== tileKey(ti, tj) || !this.base) { this.base = this.paintBase(ti, tj); this.baseAt = tileKey(ti, tj); }
-    const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); for (let i = 0; i < sim.seen.length; i++) im.data[i * 4 + 3] = sim.seen[i] || ti || tj ? 255 : 0; f.putImageData(im, 0, 0); // fog of war covers the starting map only
+    const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); const fog = sim.fog.get(tileKey(ti, tj)); for (let i = 0; i < SEEN * SEEN; i++) im.data[i * 4 + 3] = fog?.[i] ? 255 : 0; f.putImageData(im, 0, 0);
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = true; g.filter = `blur(${S / 160}px)`; g.drawImage(this.fog, 0, 0, S, S); g.filter = 'none';
     g.globalCompositeOperation = 'source-in'; g.drawImage(this.base, 0, 0, S, S); g.globalCompositeOperation = 'source-over';
     const k = S / 512, X = (v: number) => (v + 256) * k;
-    g.setTransform(1, 0, 0, 1, -ti * TILE * k, -tj * TILE * k); // X() maps tile 0; shift the canvas to the tile shown g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.setTransform(1, 0, 0, 1, -ti * TILE * k, -tj * TILE * k); // X() maps tile 0; shift the canvas to the tile shown
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const label = (t: string, x: number, z: number, size: number, col: string) => { g.font = `600 ${size * S / 800}px Bahnschrift, "Roboto Condensed", sans-serif`; g.lineWidth = 4 * S / 800; g.strokeStyle = 'rgba(16,17,13,.85)'; g.strokeText(t, X(x), X(z)); g.fillStyle = col; g.fillText(t, X(x), X(z)); };
     for (const q of sim.map.pois) {
       if (q.known) label(q.name, q.x, q.z - (q.kind === 'town' ? 62 : q.r * 0.55 + 5), q.kind === 'town' ? 24 : 14, q.special ? '#f0b35a' : '#e6e1d1');

@@ -211,12 +211,14 @@ test('endless map: the server builds new tiles in step with every client, and a 
   net.run(4);
   assert.ok(sim.tiles.length >= 2 && sim.pages.has(1, 0), `tiles ${sim.tiles.length}`);
   const later = sim.addContainer('bag', p.x, p.z, 0, [makeItem('frag')]); later.searched = true; net.run(1);
+  const far = sim.openNear(330, p.z); sim.teleport(p, far.x, far.z); net.run(1); const lit = [...sim.fog.get(32768 * 65536 + 32769)!].reduce((n, v) => n + v, 0); assert.ok(lit > 20, `fog lifted on tile 1,0: ${lit}`);
   const c = net.join('Late'); net.run(2);
   for (const k of [a, b, c]) {
     const s = k.rep.sim;
     assert.deepEqual(s.tiles.map(t => [t.i, t.j, t.c, t.c1]), sim.tiles.map(t => [t.i, t.j, t.c, t.c1]));
     assert.equal(fingerprint(s), fingerprint(sim)); assert.ok(!k.rep.mismatch);
     assert.deepEqual(s.containers.map(o => [o.id, o.kind, o.x, o.z, !!o.pad]), sim.containers.map(o => [o.id, o.kind, o.x, o.z, false]));
+    const mine = s.fog.get(32768 * 65536 + 32769), theirs = sim.fog.get(32768 * 65536 + 32769)!; assert.ok(mine && theirs.every((v, n) => !v || mine[n]), 'fog on the new tile reached this client');
     assert.deepEqual(s.containers[early.id].items.map(i => i.id), ['bandage']); assert.equal(s.st.blocks.length, sim.st.blocks.length); assert.equal(s.map.pois.length, sim.map.pois.length);
   }
 });

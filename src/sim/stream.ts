@@ -26,6 +26,8 @@ export class Stream {
   private ready = false;
   /** Made on first use, so the map can grow without end. */
   chunks = new Map<number, Chunk>();
+  /** While a map tile is generated: solid cells collect here, and nav prices the tile once at the end. */
+  log: number[] | null = null;
   private live = new Set<Chunk>();
   constructor(sim: Sim) { this.sim = sim; }
   get(i: number) {
@@ -45,7 +47,7 @@ export class Stream {
       const st = this.sim.st.solid, k = cellAt(s.x, s.z); if (hx < 0.3) { if (k >= 0) { st.add(k); cells.push(k); } continue; }
       for (let u = -hz + 0.1; u <= hz - 0.05; u += 0.25) for (let v = -hx + 0.1; v <= hx - 0.05; v += 0.25) { const q = cellAt(s.x + sn * (u + oz) + cs * v, s.z + cs * (u + oz) - sn * v); if (q >= 0) { st.add(q); cells.push(q); } }
     }
-    if (this.ready) this.sim.nav.touch(cells);
+    if (this.log) this.log.push(...cells); else if (this.ready) this.sim.nav.touch(cells);
     if (c.active) this.solidOn(s);
   }
   /** A container was broken up: free the ground it stood on, except what a neighbour also covers. */

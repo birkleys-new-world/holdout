@@ -36,7 +36,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;
     case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; break;
-    case 'reveal': sim.seen.fill(1); for (const q of sim.map.pois) q.known = true; sim.emit({ t: 'reveal' }); break;
+    case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'tp': sim.teleport(p, n, b ?? 0); break;
     case 'drop': sim.drop = null; sim.callDrop(); break;
   }

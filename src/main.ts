@@ -314,7 +314,9 @@ if (isCoop) {
   });
   addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start()); // browsers want a click before any sound
 } else {
-  game = new Game(Number(/seed=(\d+)/.exec(location.hash)?.[1]) || 1 + Math.floor(Math.random() * 1e6)); hello(game);
+  // #seed= plays that world once (Play again, New world); a plain reload after that is a new random world.
+  const asked = Number(/seed=(\d+)/.exec(location.hash)?.[1]); if (asked) history.replaceState(null, '', location.pathname);
+  game = new Game(asked || 1 + Math.floor(Math.random() * 1e6)); hello(game);
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });

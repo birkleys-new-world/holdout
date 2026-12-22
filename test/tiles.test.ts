@@ -93,3 +93,14 @@ test('endless map: regions look and feel different, keep their places, and highw
   }
   assert.ok(checked >= 2, `checked ${checked}`);
 });
+
+test('endless map: pricing only what a new tile adds gives the same nav costs as pricing everything; fog follows you onto new tiles', async () => {
+  const { Nav } = await import('../src/sim/nav.ts'); const { tileKey } = await import('../src/sim/tiles.ts');
+  const s = new Sim(5); for (const [i, j] of [[1, 0], [1, 1], [0, 1], [-1, 0]]) s.addTile(i, j);
+  const full = new Nav(s.st), all = [...s.st.cells.keys(), ...s.st.solid];
+  for (const t of s.tiles) full.addTile(t.i, t.j, []); for (const t of s.tiles) full.addTile(t.i, t.j, all);
+  for (const t of s.tiles) assert.ok(Buffer.from(s.nav.cost.pages.get(tileKey(t.i, t.j))!).equals(Buffer.from(full.cost.pages.get(tileKey(t.i, t.j))!)), `tile ${t.i},${t.j}`);
+  const p = s.addPlayer(1), q = s.openNear(512, 470); s.teleport(p, q.x, q.z); s.explore(p);
+  const page = s.fog.get(tileKey(1, 1))!; assert.ok(page.reduce((n, v) => n + v, 0) > 20, 'fog lifts on tile 1,1');
+  assert.ok(!s.fog.get(tileKey(0, 1))?.some(Boolean), 'and nowhere else');
+});
