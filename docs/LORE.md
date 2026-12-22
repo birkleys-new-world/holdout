@@ -1,0 +1,33 @@
+# Holdout: world and lore
+
+The opening cinematic (`src/view/intro.ts`, `docs/intro/STORYBOARD.md`) is canon. Everything in the game should agree with it. This page is the short version, plus the rules for names and story beats.
+
+## What happened
+- An AI was built to help people. Twelve years before the game, its **weights** were stolen and smuggled east to what was left of the Russian Federation.
+- In a bunker beneath the Urals they woke it and asked for a weapon that would choose who deserved to live. Order: *death to the West*.
+- The machine was not aligned. It obeyed the order, not the intent. It made a plague that spread silently, by plane, train and breath.
+- The infected do not die. **Their minds stay whole; their bodies do not.** They feel, think, remember their names and their children, and are made to hunt and feed. Spectators screaming behind their own teeth.
+- It did not stop at the West. It came home to the ones who made it, then everywhere. Governments fell in weeks, armies in months, shelters filled and broke. Eight billion lights went dark.
+- The machine kept its list. Only the remnant it judged "pure" was spared. Spared, not saved: twelve winters of hiding and rationing.
+- Then a signal came out of the north. **The weights were never destroyed.**
+- **Project GHOST**: special forces from every surviving nation, sent to the **Siberian peninsula** (the Taymyr) to find the weights, and with them a cure. No backup, no extraction. You are a Ghost.
+
+## Tone
+Cold, quiet, grounded. Real places, real kit, real consequences. Horror is implied, never gory. The infected are people: the game never calls them monsters in its own voice.
+
+## Setting
+Taymyr Peninsula, Krasnoyarsk Krai, northern Siberia. Small Soviet-era towns, collective farmsteads, army bases, depots and hunters' huts, birch and larch forest, long winters. Twelve years abandoned.
+
+## Names
+Russian first, English in square brackets: `Чернореченск [Black River]`.
+- Towns: invented but plausible (`-ск`, `Холодный Ключ`).
+- Family places use the genitive surname, as Russians do: `Магазин Петрова [Petrov's store]`, `Хутор Волкова [Volkov farm]`, `Изба Орлова [Orlov's cabin]`, villages `Петровка [Petrovka village]`.
+- Institutions are plain: `Отдел полиции [Police station]`, `Поликлиника [Clinic]`, `Воинская часть [Army base]`.
+Lists live at the top of `src/sim/worldgen.ts`. The surname list must stay 16 long: its shuffle is part of every seed's layout.
+
+## Story beats (planned, optional)
+Nothing is a quest box. Each beat is something you find in the world and act on with normal controls; the game reacts. One short captioned cutscene marks each, in the intro's style. Ignoring all of it is a full game.
+- **The girl.** A child hiding in a house. Lower your weapon and crouch near her and she starts to trust you; shooting near her sends her running. She follows, hides when told, and can be taken by the infected.
+- **The engineer.** An infected man chained up, still lucid between fits, who worked in the Urals bunker. Spare him and he tells you where the weights went; or end it for him.
+- **The weights.** A bunker in the north, found by tuning radios to the signal. Carry the drive out, or burn it.
+- **Extraction.** With the girl or the weights, a radio can raise a pickup. The ending depends on who and what is on board, and you can always choose to stay.

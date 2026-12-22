@@ -1,4 +1,4 @@
-// Random world generator. The same seed always builds the same 512 m map, so co-op only has to share a number.
+// Random world generator, set on the Taymyr Peninsula (docs/LORE.md). The same seed always builds the same 512 m map, so co-op only has to share a number.
 import { BOUND, GRID, HALF, ROWS, type Mat, type ZType } from './config.ts';
 import { CONTAINERS, makeItem, rollLoot, type ContainerKind } from './items.ts';
 import { clamp, Rng, steadyMath as Math } from './rng.ts';
@@ -38,8 +38,19 @@ const STYLE: Record<BKind, { w: [number, number]; d: [number, number]; ext: Mat[
 };
 const ROOFS = { gable: [0x4a3b34, 0x3e4347, 0x5a3a30, 0x45483c], flat: [0x4d4f4e, 0x5a5751, 0x3f4448] };
 const CARS = [0x7d2f2a, 0x4a5a63, 0x8a8468, 0x35523f, 0x55606e, 0x9a9a94, 0x2d2f33];
-const NAMES = ['Harlan', 'Miller', 'Ashby', 'Crowe', 'Dunmore', 'Pruitt', 'Vance', 'Holloway', 'Kessler', 'Rourke', 'Tolliver', 'Whitlock', 'Bexley', 'Marsh', 'Calder', 'Odell'];
-const TOWNS = ['Blackwater', 'Fairhollow', 'Redmoor', 'Pinecrest', 'Saltridge', 'Coldbrook', 'Ashford', 'Greywick'];
+// Place names: Russian, with the English in brackets (see docs/LORE.md). Keep 16 surnames: the shuffle's length is part of the seed's layout.
+const SURNAMES: [ru: string, en: string][] = [['Петров', 'Petrov'], ['Иванов', 'Ivanov'], ['Смирнов', 'Smirnov'], ['Кузнецов', 'Kuznetsov'], ['Соколов', 'Sokolov'], ['Волков', 'Volkov'], ['Морозов', 'Morozov'], ['Лебедев', 'Lebedev'],
+  ['Козлов', 'Kozlov'], ['Новиков', 'Novikov'], ['Орлов', 'Orlov'], ['Зайцев', 'Zaitsev'], ['Медведев', 'Medvedev'], ['Белов', 'Belov'], ['Громов', 'Gromov'], ['Комаров', 'Komarov']];
+const NAMES = SURNAMES.map((_, i) => i);
+const TOWNS = ['Чернореченск [Black River]', 'Холодный Ключ [Cold Spring]', 'Красноборск [Red Pines]', 'Северск [North Town]', 'Каменка [Stony Creek]', 'Тихий Яр [Quiet Ravine]', 'Новая Заря [New Dawn]', 'Ледянск [Ice Town]'];
+const CAMPS = ['Лагерь выживших [Survivor camp]', 'Охотничий стан [Hunters\' camp]', 'Брошенный лагерь [Abandoned camp]'];
+/** Store, garage, gas, farm, depot, cabin, village: named after a family, the Russian way. */
+const PLACE = {
+  store: (s: number) => `Магазин ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s store]`, garage: (s: number) => `Гараж ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s garage]`,
+  gas: (s: number) => `Заправка ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s gas]`, farm: (s: number) => `Хутор ${SURNAMES[s][0]}а [${SURNAMES[s][1]} farm]`,
+  warehouse: (s: number) => `Склад ${SURNAMES[s][0]}а [${SURNAMES[s][1]} depot]`, cabin: (s: number) => `Изба ${SURNAMES[s][0]}а [${SURNAMES[s][1]}'s cabin]`,
+  hamlet: (s: number) => `${SURNAMES[s][0]}ка [${SURNAMES[s][1]}ka village]`,
+};
 
 export function generate(sim: Sim, seed: number): WorldMap {
   const r = new Rng(seed ^ 0x5bd1e995);
@@ -294,7 +305,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
     if (k !== 'house') { // paved forecourt out to the street
       const dz = l.f === 'n' ? -1 : l.f === 's' ? 1 : 0, dx = l.f === 'w' ? -1 : l.f === 'e' ? 1 : 0;
       fill(dx ? (dx > 0 ? b.x1 : b.x0 - 5) : b.x0, dz ? (dz > 0 ? b.z1 : b.z0 - 5) : b.z0, dx ? (dx > 0 ? b.x1 + 5 : b.x0) : b.x1, dz ? (dz > 0 ? b.z1 + 5 : b.z0) : b.z1, GROUND.lot, false);
-      const title = k === 'police' ? 'Police station' : k === 'clinic' ? 'Clinic' : k === 'store' ? `${name()}'s Store` : `${name()} Auto`;
+      const title = k === 'police' ? 'Отдел полиции [Police station]' : k === 'clinic' ? 'Поликлиника [Clinic]' : k === 'store' ? PLACE.store(name()) : PLACE.garage(name());
       poi(k as PoiKind, title, cx, cz, 16, k !== 'garage');
       pop(cx, cz, k === 'police' || k === 'clinic' ? 5 : 2, 13);
     } else {
@@ -341,7 +352,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
     const { x, z } = p;
     switch (p.kind) {
       case 'military': {
-        poi('military', 'Military camp', x, z, 32, true);
+        poi('military', 'Воинская часть [Army base]', x, z, 32, true);
         fill(x - 25, z - 21, x + 25, z + 21, GROUND.dirt, false); yard(x, z, 25, 21, 'sandbag', r.pick(['n', 's', 'e', 'w'] as Side[]));
         building('barracks', x - 14, z - 14, 's'); building('barracks', x + 4, z - 14, 's');
         tent(x - 16, z + 8, 0, true); tent(x - 9, z + 8, 0, true); tent(x + 18, z - 10, 0, true);
@@ -352,31 +363,31 @@ export function generate(sim: Sim, seed: number): WorldMap {
         pop(x, z, 26, 19, { runner: 0.2, brute: 0.1 }); break;
       }
       case 'gas': {
-        poi('gas', `${name()} Gas`, x, z, 18); fill(x - 13, z - 10, x + 13, z + 10, GROUND.lot);
+        poi('gas', PLACE.gas(name()), x, z, 18); fill(x - 13, z - 10, x + 13, z + 10, GROUND.lot);
         building('gas', x, z - 5, 's');
         for (const a of [-3, 3]) { sim.stream.addSolid({ x: x + a, z: z + 5, yaw: 0, mat: 'metal', kind: 'static', boxes: [[0.3, 0.8, 0.5, 0.8]], look: 'pump' }); }
         car(x + 6.5, z + 5, 0.1); if (r.next() < 0.6) car(x - 8, z + 3, 0.7); prop('barrel', x + 10, z - 6, 0); prop('barrel', x + 10.7, z - 5.4, 0);
         W.lamps.push({ x: x - 8, y: 6, z: z + 6, kind: 'street', yaw: 0 }); pop(x, z, 4, 11); break;
       }
       case 'hamlet': {
-        poi('hamlet', `${name()}ville`, x, z, 32);
+        poi('hamlet', PLACE.hamlet(name()), x, z, 32);
         for (const [a, b, f] of [[-19, -12, 's'], [0, -12, 's'], [19, -12, 's'], [-12, 12, 'n'], [10, 12, 'n']] as [number, number, Side][]) if (r.next() < 0.9) building('house', x + a, z + b, f);
         car(x + 4, z, 1.5); car(x - 14, z + 1, 1.7); pop(x, z, 8, 22); W.lamps.push({ x, y: 6, z: z - 3, kind: 'street', yaw: 0 }); break;
       }
       case 'farm': {
-        poi('farm', `${name()} Farm`, x, z, 26); const m = r.sign();
+        poi('farm', PLACE.farm(name()), x, z, 26); const m = r.sign();
         fill(Math.min(x + m * 2, x + m * 22), z + 1, Math.max(x + m * 2, x + m * 22), z + 19, GROUND.field, false);
         building('house', x - m * 12, z - 9, 's'); building('barn', x + m * 11, z - 10, m > 0 ? 'w' : 'e'); yard(x, z, 23.5, 20, 'wood', 's');
         car(x - m * 2, z - 4, r.range(0, 1)); prop('barrel', x + m * 3, z - 14, 0); for (let i = 0; i < 3; i++) prop('crate', x + m * 3 + i * 0.9, z - 2 + r.range(-1, 1), r.range(0, 1));
         pop(x, z, 5, 18); break;
       }
       case 'warehouse': {
-        poi('warehouse', `${name()} Freight`, x, z, 20); fill(x - 15, z - 13, x + 15, z + 13, GROUND.lot); building('warehouse', x, z - 3, 's');
+        poi('warehouse', PLACE.warehouse(name()), x, z, 20); fill(x - 15, z - 13, x + 15, z + 13, GROUND.lot); building('warehouse', x, z - 3, 's');
         car(x + 9, z + 9, 1.4, 0x9a9a94); for (let i = 0; i < 4; i++) prop('crate', x - 9 + r.range(-2, 2), z + 9 + r.range(-1.5, 1.5), r.range(0, 1)); pop(x, z, 4, 14); break;
       }
-      case 'cabin': poi('cabin', `${name()}'s cabin`, x, z, 13); building('cabin', x, z, r.pick(['n', 's'] as Side[])); prop('crate', x + 6, z + 5, 0.3); pop(x, z, 1, 8); break;
+      case 'cabin': poi('cabin', PLACE.cabin(name()), x, z, 13); building('cabin', x, z, r.pick(['n', 's'] as Side[])); prop('crate', x + 6, z + 5, 0.3); pop(x, z, 1, 8); break;
       case 'camp': {
-        poi('camp', r.pick(['Survivor camp', 'Hunters\' camp', 'Abandoned camp']), x, z, 11);
+        poi('camp', r.pick(CAMPS), x, z, 11);
         disc(x, z, 4.5, GROUND.dirt, false); tent(x - 3.2, z - 1.5, r.range(-0.3, 0.3)); if (r.next() < 0.7) tent(x + 3, z - 2, r.range(-0.4, 0.4));
         box('duffel', x - 1.4, z + 1.6, r.range(0, 3)); if (r.next() < 0.65) box(r.pick(['crate', 'duffel', 'toolbox'] as ContainerKind[]), x + 1.8, z + 1.9, r.range(-0.5, 0.5));
         prop('crate', x + 0.4, z + 2.4, 0.5); W.lamps.push({ x, y: 0.35, z, kind: 'fire', yaw: 0 }); pop(x, z, 2 + r.int(3), 8); break;
