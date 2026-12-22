@@ -52,7 +52,7 @@ export interface Player {
   reload: { steps: ReloadStep[]; i: number; t: number } | null;
   recoilYaw: number; recoilPitch: number; bloom: number; spread: number; kick: number;
   checkT: number; known: number; shoveT: number; throwT: number;
-  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'pry' | 'revive' | 'radio'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio } | null;
+  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
   body: RAPIER.RigidBody; col: RAPIER.Collider; last: PlayerInput; stepDist: number; interact: Interact | null;
   muzzle: Vector3; aimDist: number; grabbed: number;
@@ -69,7 +69,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
     hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
-    inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 4)], pack: null, vest: null, open: -1,
+    inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 8)], pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
     recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
@@ -536,11 +536,14 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       const d = it.d;
       if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
       else if (tap) p.action = { kind: 'pry', t: 0, dur: 0.9, d };
-      else if (held && d.target === 0 && d.braces < MAX_BOARDS) { if (planks) p.action = { kind: 'brace', t: 0, dur: 1, d }; else if (p.useT < 0.25 + dt) say(sim, p, 'No planks to nail it shut'); }
+      else if (held && d.target === 0 && d.braces < MAX_BOARDS && planks) p.action = { kind: 'brace', t: 0, dur: 0.8, d };
+      else if (held && d.target === 0 && d.wear) p.action = { kind: 'repair', t: 0, dur: 0.9, d };
+      else if (held && d.target === 0 && d.braces < MAX_BOARDS) { if (p.useT < 0.25 + dt) say(sim, p, 'No planks to nail it shut'); }
     } else if (it.kind === 'board') {
       const n = sim.st.boardCount(it.w);
       if (tap && n) p.action = { kind: 'pry', t: 0, dur: 0.9, w: it.w };
-      else if (held && planks && n < MAX_BOARDS) p.action = { kind: 'board', t: 0, dur: 1, w: it.w };
+      else if (held && planks && n < MAX_BOARDS) p.action = { kind: 'board', t: 0, dur: 0.8, w: it.w };
+      else if (held && sim.st.wornBoard(it.w)) p.action = { kind: 'repair', t: 0, dur: 0.9, w: it.w };
     } else if (it.kind === 'item') {
       if (hit('use')) {
         decide(sim, () => { const n = itemName(it.g.item); if (pickUp(sim, p, it.g.item)) { sim.ground.splice(sim.ground.indexOf(it.g), 1); say(sim, p, `Picked up ${n.toLowerCase()}`); } });
@@ -561,7 +564,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'revive', q = a.who;
+    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive', q = a.who;
     if (q && sim.auth) q.helped = 0.25;
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt) >= a.dur) {
@@ -571,6 +574,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'bandage': case 'medkit': if (consume(p.inv, a.kind)) { p.bleed = 0; p.hp = Math.min(PLAYER.hp, p.hp + (a.kind === 'medkit' ? 80 : 25)); } break;
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
+        case 'repair': if (a.d ? sim.st.repairDoor(a.d) : sim.st.repairBoard(a.w!)) nailed(); break;
         case 'pry': if (a.d ? sim.st.unbrace(a.d) : sim.st.pryBoard(a.w!)) { const k = makeItem('plank'); if (!carry(p, k)) sim.dropItem(k, p.x, p.z); snd(sim, p, 'click'); } break;
         case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); p.open = a.box!.id; break;
         case 'revive': q!.down = q!.helped = 0; q!.hp = 35; sim.emit({ t: 'up', p: q!.id, by: p.id }); break;

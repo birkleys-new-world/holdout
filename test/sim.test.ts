@@ -8,7 +8,7 @@ import { capacityOf, emptyInput, headOf, type Cmd, type PlayerInput } from '../s
 import { countOf, makeGun, makeItem, weightOf } from '../src/sim/items.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { wrap as wrapAngle } from '../src/sim/rng.ts';
-import { cellAt, type WallSpec } from '../src/sim/structures.ts';
+import { BOARD_HP, BRACE_HP, cellAt, type WallSpec } from '../src/sim/structures.ts';
 import { damageZombie, spawnZombie, zombiePose } from '../src/sim/zombies.ts';
 import { P } from '../src/sim/rig.ts';
 import { spawnRagdoll } from '../src/sim/ragdoll.ts';
@@ -174,9 +174,9 @@ test('tap opens a door, hold nails it shut, tap again pries the planks off', () 
   run(0.1, { ...s, use: true }); run(0.6, s); assert.ok(Math.abs(d.open) > 1.5, 'open');
   run(0.1, { ...s, use: true }); run(0.6, s); assert.equal(d.open, 0);
   run(2.6, { ...s, use: true }); run(0.1, s);
-  assert.equal(d.braces, 2); assert.equal(countOf(p.inv, 'plank'), 8); assert.equal(d.hp, 190 + 220);
+  assert.equal(d.braces, 2); assert.equal(countOf(p.inv, 'plank'), 8); assert.equal(d.hp, 190 + 2 * BRACE_HP);
   run(0.1, { ...s, use: true }); run(1, s); assert.equal(d.braces, 1); assert.equal(countOf(p.inv, 'plank'), 9);
-  sim.st.damageDoor(d, 150, 0, 1); assert.equal(d.braces, 0); assert.ok(d.alive);
+  sim.st.damageDoor(d, BRACE_HP + 40, 0, 1); assert.equal(d.braces, 0); assert.ok(d.alive);
 });
 
 test('windows can be boarded with planks from the pack', () => {
@@ -184,6 +184,25 @@ test('windows can be boarded with planks from the pack', () => {
   run(0.5, s); assert.equal(p.interact?.kind, 'board');
   run(4.6, { ...s, use: true });
   assert.equal(sim.st.boardCount(sim.st.windows[0]), 4); assert.equal(countOf(p.inv, 'plank'), 6);
+});
+
+test('damaged planks show it, and can be hammered back without spending any', () => {
+  const { sim, p, run } = setup(3.25, 2.4), s = south(3.25), w = sim.st.windows[0], d = sim.st.doors[0];
+  p.inv = []; sim.st.addBoard(w); sim.st.damageBoard(w, w.boards[0], BOARD_HP * 0.8, 0, 1); assert.equal(w.boards[0].wear, 3);
+  run(0.3, s); run(4.5, { ...s, use: true }); assert.equal(w.boards[0].wear, 0); assert.ok(w.boards[0].hp > BOARD_HP * 0.8 && w.boards[0].hp <= BOARD_HP);
+  sim.st.brace(d); sim.st.damageDoor(d, BRACE_HP * 0.9, 0, 1); assert.equal(d.wear, 3); assert.equal(d.braces, 1);
+  while (sim.st.repairDoor(d)); assert.equal(d.wear, 0); assert.ok(d.hp <= d.maxHp);
+});
+
+test('a boarded house holds through the first night; an open one does not', () => {
+  const night = (boards: number) => {
+    const { sim, p, run } = driver(new Sim(1, arena), -3, 1); p.inv = [];
+    for (let i = 0; i < boards; i++) { sim.st.addBoard(sim.st.windows[0]); sim.st.brace(sim.st.doors[0]); }
+    sim.phaseT = 0.01; let t = 0; while (p.alive && p.hp > 0 && !(p.down > 0) && t < 120 && (t < 2 || sim.phase === 'night')) { run(1); t++; }
+    return { t, boards: sim.st.boardCount(sim.st.windows[0]), braces: sim.st.doors[0].braces, hp: p.hp };
+  };
+  const shut = night(4), open = night(0); console.log('   boarded', shut, 'open', open);
+  assert.ok(shut.t > open.t * 2 && shut.t > 90, `boarded ${shut.t} s, open ${open.t} s`);
 });
 
 test('searching, taking, wearing and the weight limit', () => {
@@ -297,7 +316,7 @@ test('a day ends in a horde that comes in pulses, and dawn brings a harder cycle
   run(60); assert.ok(sim.pulse > first);
   for (let i = 0; i < 60 && sim.phase === 'night'; i++) { cmd({ c: 'dev', op: 'killAll' }); run(2); }
   assert.equal(sim.phase, 'day'); assert.equal(sim.day, 2); assert.ok(total >= 14);
-  cmd({ c: 'dev', op: 'dusk' }); run(3.2); assert.equal(sim.stay, true, 'staying put is punished'); void p;
+  void p;
 });
 
 test('a horde reaches and kills an idle player', () => {

@@ -38,7 +38,7 @@ Then double-click `Host game.cmd` (or `npm run host`). Your own page opens as th
 
 Press `` ` `` or F1 in game for dev tools: skip time, set the day, start a horde, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The main menu takes a seed, and `#seed=4` in the address does the same.
 
-`CYCLE` in `config.ts` sets day and night length, horde size and how hard staying in one place is punished.
+`CYCLE` in `config.ts` sets day and night length and horde size. `BOARD_HP`, `BRACE_HP` and `REPAIR_HP` in `structures.ts` set how long defences hold.
 
 Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-op only the server decides them.
 
@@ -70,3 +70,10 @@ Weighty movement: momentum on starting, stopping and turning, gear weight that s
 - More building types, missions, vehicles
 - Authored character models and animation, recorded audio, settings, gamepad
 - Desktop build for distribution
+
+## Sounds
+
+All CC0 (free to use, no credit required). Kept in `src/assets/sfx`, about 1.3 MB in total.
+
+- Gunshots: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library).
+- Zombies, footsteps, impacts, doors and reloads: CC0 packs from [OpenGameArt](https://opengameart.org).

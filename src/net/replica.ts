@@ -90,7 +90,7 @@ export class Replica {
 
   private apply(o: Tail) {
     const { sim } = this, st = sim.st;
-    for (const [id, t, b, a] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a);
+    for (const [id, t, b, a, k] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];

@@ -407,8 +407,8 @@ export function generate(sim: Sim, seed: number): WorldMap {
   W.start = { x: home.x, z: home.z };
   sim.stream.clearPop(home.x, home.z, 38);
   const near = sim.containers.filter(c => Math.abs(c.x - home.x) < 9 && Math.abs(c.z - home.z) < 7).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
-  if (near[0]) near[0].items = [makeItem('pack1'), makeItem('plank', 8), makeItem('bandage', 2)];
-  if (near[1]) near[1].items = [makeItem('pistolMag'), makeItem('pistolMag'), makeItem('plank', 4)];
+  if (near[0]) near[0].items = [makeItem('pack1'), makeItem('plank', 10), makeItem('bandage', 2)];
+  if (near[1]) near[1].items = [makeItem('pistolMag'), makeItem('pistolMag'), makeItem('plank', 10)];
   const here = W.pois.find(p => Math.hypot(p.x - home.x, p.z - home.z) < p.r + 10); if (here) here.known = true;
   return W;
 }

@@ -102,8 +102,7 @@ export class Sim {
   seen = new Uint8Array(SEEN * SEEN);
 
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
-  toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0; stay = false;
-  private camp: { x: number; z: number } | null = null;
+  toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
   dev = { god: false, ammo: false, clock: 1 };
@@ -414,21 +413,20 @@ export class Sim {
   banner(big: string, small: string) { this.emit({ t: 'banner', big, small }); }
 
   startNight() {
-    const n = this.day, c = this.centre(), r = this.rng;
+    const n = this.day, r = this.rng;
     this.phase = 'night'; this.phaseT = CYCLE.night(n);
-    this.stay = !!(c && this.camp && Math.hypot(c.x - this.camp.x, c.z - this.camp.z) < CYCLE.stayRadius);
-    const count = Math.round(CYCLE.horde(n) * (this.stay ? 1 + CYCLE.stayBonus : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
+    const count = Math.round(CYCLE.horde(n) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
     this.toSpawn = Array.from({ length: count }, (): ZType => r.next() < run ? 'runner' : 'walker');
     for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
     this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
     this.waveDir = r.range(0, 6.283);
     for (const p of this.players.values()) p.light = true;
     this.emit({ t: 'phase', phase: 'night', day: n });
-    this.banner(`Night ${n}`, this.stay ? 'They remember this place: a bigger horde is coming' : `${count} of them have your scent`);
+    this.banner(`Night ${n}`, `${count} of them have your scent. Hold your walls`);
   }
   startDay() {
-    const c = this.centre(), r = this.rng;
-    this.camp = c; this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false; this.toSpawn = [];
+    const r = this.rng;
+    this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false; this.toSpawn = [];
     for (const z of this.zombies) z.horde = false; // survivors of the night become wanderers
     this.dropAt = this.phaseT * r.range(0.55, 0.8);
     // The dead drift back in, a little nastier every day. Loot does not.
@@ -439,7 +437,7 @@ export class Sim {
     }
     for (const p of this.players.values()) { p.light = false; p.downs = 0; }
     this.emit({ t: 'phase', phase: 'day', day: this.day });
-    this.banner(`Day ${this.day}`, 'Stay here tonight and they come in greater numbers');
+    this.banner(`Day ${this.day}`, 'Patch up your defences and restock before dark');
   }
   /** A horde zombie that fell too far behind rejoins the queue. */
   recycle(type: ZType) { if (this.phase === 'night') this.toSpawn.push(type); }
@@ -448,7 +446,8 @@ export class Sim {
   private director(dt: number) {
     if (this.over) return;
     if (this.phase === 'day') {
-      this.phaseT -= dt * this.dev.clock;
+      const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
+      if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
       if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. The horde comes with the dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();

@@ -1,14 +1,15 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
+import { cellAt } from './sim/structures.ts';
 import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, isCoop, readSeed } from './net/lobby.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
 import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
-import { clamp, wrap } from './sim/rng.ts';
+import { clamp } from './sim/rng.ts';
 import { Sim } from './sim/sim.ts';
-import { HordeView, PlayerView } from './view/actors.ts';
+import { HordeView, BEAM, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { Hud } from './view/hud.ts';
@@ -81,6 +82,7 @@ class Game {
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
     this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
+    audio.surface = (x, z) => sim.map.ground[cellAt(x, z)];
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
   }
   get p() { return this.sim.players.get(this.id)!; }
@@ -95,13 +97,23 @@ class Game {
   }
   resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
 
-  /** 1 in daylight, when you can see all round; 0 at night, when you only see where you face. */
+  /** 1 in daylight, when you can see all round; 0 at night, when you only see what is lit. */
   get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return k * k * (3 - 2 * k); }
+  /** Everyone's flashlight that is switched on: a friend's beam shows you things too. */
+  beams: PlayerView['beam'][] = [];
+  /** Is any of a standing body at this spot inside a flashlight beam? */
+  private inBeam(x: number, z: number) {
+    for (const { from: f, dir } of this.beams) for (const y of [0.4, 1, 1.6]) {
+      const dx = x - f.x, dy = y - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
+      if (l < BEAM.range * 0.85 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(BEAM.angle * 0.94 + Math.min(0.3, 0.2 / l))) return true;
+    }
+    return false;
+  }
   /** Line of sight plus field of view: matches the darkness drawn on screen. */
   visible = (x: number, z: number) => {
     const p = this.eye; if (!p.alive) return true;
     const h = headOf(p), dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz);
-    if (d > 3 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 1.32) return false;
+    if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
   };
 
@@ -157,6 +169,7 @@ class Game {
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
     this.me.update(p, a, dt, sim.time, off);
     for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) v.update(q, a, dt, sim.time); }
+    this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     if (run) this.fx.update(dt);
 
@@ -177,7 +190,7 @@ class Game {
     this.light();
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
-    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, yaw: eye.pyaw + wrap(eye.yaw - eye.pyaw) * a + off.yaw, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit);
+    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit, this.beams);
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);
     this.hud.update(sim, p, dt, this.cam, mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
   }

@@ -4,7 +4,7 @@ import type { Gun, Item, ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
 
-export const PROTOCOL = 2;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 3;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -147,8 +147,8 @@ export function readZombie(r: Reader): ZState {
 }
 
 // --- the rest of the world ---
-export type WireDoor = [id: number, target: number, braces: number, alive: 0 | 1];
-export type WireWindow = [id: number, glass: 0 | 1, ...boards: (0 | [number, number])[]];
+export type WireDoor = [id: number, target: number, braces: number, alive: 0 | 1, wear: number];
+export type WireWindow = [id: number, glass: 0 | 1, ...boards: (0 | [y: number, tilt: number, wear: number])[]];
 export interface WireBox { id: number; s: 0 | 1; i?: WireItem[]; /** only for boxes added after the world was made */ n?: [kind: string, x: number, z: number, yaw: number] }
 export type WireGround = [id: number, item: WireItem, x: number, z: number, yaw: number];
 export type WireProp = [id: number, kind: string, x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];

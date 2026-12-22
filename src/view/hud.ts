@@ -8,7 +8,8 @@ import { TEAM } from './team.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
-const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel' };
+const WEAR = ['', 'cracked', 'splintering', 'about to break'];
+const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel' };
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 export class Hud {
@@ -69,10 +70,10 @@ export class Hud {
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'); let tip = '';
-    if (it?.kind === 'door') tip = it.d.target ? `${E}Close door` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : ''}` : `${E}Open door${planks ? ', hold to nail it shut' : ''}`;
+    if (it?.kind === 'door') tip = it.d.target ? `${E}Close door` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : it.d.wear ? `, hold to repair (${WEAR[it.d.wear]})` : ''}` : `${E}Open door${planks ? ', hold to nail it shut' : it.d.wear ? ', hold to repair' : ''}`;
     else if (it?.kind === 'loot') tip = it.c.searched ? it.c.items.length ? `${E}Open ${CONTAINERS[it.c.kind].name.toLowerCase()}` : `${CONTAINERS[it.c.kind].name} is empty` : `${E}Search ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
     else if (it?.kind === 'item') tip = `${E}Take ${it.g.item.gun ? itemName(it.g.item) : itemName(it.g.item).toLowerCase()}`;
-    else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : `${E}Tap to pry a plank off`; }
+    else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
     else if (it?.kind === 'radio') tip = sim.call ? 'Calling for help' : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : st ? STEP[st.name] : tip);

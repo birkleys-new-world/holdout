@@ -27,6 +27,8 @@ export class WorldView {
   private nades: THREE.InstancedMesh; private alarm: THREE.PointLight;
   private mats = new Map<Mat, THREE.MeshStandardMaterial>(); private unit = new THREE.BoxGeometry(1, 1, 1);
   private plain = vmat({ roughness: 0.7 }); private metal = vmat({ roughness: 0.42, metalness: 0.35 }); private dim = vmat({ roughness: 0.9, color: 0x77746e }); private cloth = vmat({ roughness: 0.95, side: THREE.DoubleSide });
+  /** Planks darken and hang loose as they take a beating. */
+  private worn = [0xffffff, 0xc4b8a8, 0x8f7f70, 0x5e4a3e].map(color => vmat({ roughness: 0.8, color }));
   private glass = new THREE.MeshStandardMaterial({ color: 0x9fc0c4, transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.4, depthWrite: false });
   private roofTex = { gable: roofTexture('gable'), flat: roofTexture('flat') };
   private grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }); private grassGeo: THREE.BufferGeometry; private rockMat = new THREE.MeshStandardMaterial({ color: 0x83847d, roughness: 0.95, flatShading: true });
@@ -190,7 +192,7 @@ export class WorldView {
     }
     w.boards.forEach((b, i) => {
       if (!b.alive) return;
-      const m = mesh(this.plank(w.len + 0.35, i), this.plain); m.position.set(0, b.y, i % 2 ? 0.05 : -0.05); m.rotation.z = b.tilt; g.add(m);
+      const m = mesh(this.plank(w.len + 0.35, i), this.worn[b.wear]); m.position.set(0, b.y, i % 2 ? 0.05 : -0.05); m.rotation.z = b.tilt + b.wear * (i % 2 ? 0.035 : -0.035); m.scale.y = 1 - b.wear * 0.12; g.add(m);
     });
   }
   private plank(len: number, i: number) { return this.geo(`plank${len}:${i % 4}`, () => new Kit().box(len, 0.18, 0.05, 0, 0, 0, [0x8f6f48, 0x7c5d3a, 0x9a7a52, 0x856743][i % 4]).cyl(0.012, 0.012, 0.07, len / 2 - 0.15, 0.03, 0, 0x333333, Math.PI / 2).cyl(0.012, 0.012, 0.07, -len / 2 + 0.15, -0.03, 0, 0x333333, Math.PI / 2).build()); }
@@ -199,7 +201,7 @@ export class WorldView {
     g.clear(); if (!d.alive) return;
     const l = d.cells.length * 0.5, metal = d.mat === 'metal';
     g.add(mesh(this.geo(`door${l}${metal}`, () => doorGeo(l, metal, DOOR_H)), metal ? this.metal : this.plain));
-    for (let i = 0; i < d.braces; i++) { const m = mesh(this.plank(l + 0.45, i), this.plain); m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = i % 2 ? 0.12 : -0.09; g.add(m); }
+    for (let i = 0; i < d.braces; i++) { const k = i === d.braces - 1 ? d.wear : 0, m = mesh(this.plank(l + 0.45, i), this.worn[k]); m.scale.y = 1 - k * 0.12; m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = (i % 2 ? 0.12 : -0.09) * (1 + k * 0.5); g.add(m); }
   }
 
   onEvent(e: SimEvent) {

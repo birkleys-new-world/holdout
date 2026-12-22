@@ -1,12 +1,39 @@
-// Every sound is synthesised. Positional: volume, pan and muffling come from where it happened.
+// Recorded sounds (CC0: the Free Firearm Sound Library and packs from OpenGameArt), with a few still synthesised.
+// Positional: volume, pan and muffling come from where it happened.
 import type { SimEvent } from '../sim/sim.ts';
 
+/** Footsteps for each GROUND type. */
+const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt'];
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
-interface Out { node: GainNode; t: number; far: number }
+const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
+interface Out { node: AudioNode; t: number; far: number }
 
 export class Audio {
   ctx: AudioContext | null = null; master!: GainNode; verb!: ConvolverNode; noise!: AudioBuffer;
   px = 0; pz = 0; occluded: (x: number, z: number) => boolean = () => false; private groans = 0; private lastStep = 0;
+  /** Recordings by name: `idle` holds idle_1, idle_2 and so on. */
+  private bank = new Map<string, AudioBuffer[]>(); private last = new Map<string, number>(); private shots: GainNode[] = [];
+  /** What is underfoot, as a GROUND number. */
+  surface: (x: number, z: number) => number = () => 0;
+  private async load() {
+    await Promise.all(Object.entries(files).map(async ([path, url]) => {
+      const name = path.split('/').pop()!.replace(/_\d+\.mp3$/, '');
+      try { const b = this.trim(await this.ctx!.decodeAudioData(await (await fetch(url)).arrayBuffer())), l = this.bank.get(name); if (l) l.push(b); else this.bank.set(name, [b]); } catch (e) { console.warn('Could not load a sound', name, e); }
+    }));
+  }
+  /** Some browsers leave the MP3 encoder's silence at the start; a gunshot has to be instant. */
+  private trim(b: AudioBuffer) {
+    const d = b.getChannelData(0); let i = 0; while (i < d.length && Math.abs(d[i]) < 0.01) i++;
+    i = Math.max(0, i - 40); if (i < 100 || i > d.length / 2) return b;
+    const c = this.ctx!.createBuffer(1, d.length - i, b.sampleRate); c.getChannelData(0).set(d.subarray(i)); return c;
+  }
+  /** Play a recording, never the same take twice running. False if it hasn't loaded, so a synthesised one can stand in. */
+  private play(o: Out | null, name: string, vol: number, rate = 1, delay = 0, vary = 0.06): GainNode | null {
+    const l = this.bank.get(name); if (!l) return null; const c = this.ctx!; if (!o) return this.mute ??= c.createGain();
+    let i = Math.floor(Math.random() * l.length); if (l.length > 1 && i === this.last.get(name)) i = (i + 1) % l.length; this.last.set(name, i);
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = l[i]; s.playbackRate.value = rate * rnd(1 - vary, 1 + vary); g.gain.value = vol; s.connect(g); g.connect(o.node); s.start(o.t + delay); return g;
+  }
+  private mute: GainNode | null = null;
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = this.ctx = new AudioContext();
@@ -17,6 +44,7 @@ export class Audio {
     const ir = c.createBuffer(2, c.sampleRate * 1.8, c.sampleRate);
     for (let k = 0; k < 2; k++) { const b = ir.getChannelData(k); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * Math.exp(-i / c.sampleRate * 3.4); }
     this.verb = c.createConvolver(); this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.28; this.verb.connect(vg); vg.connect(this.master);
+    void this.load();
     // Night bed: wind.
     const w = c.createBufferSource(); w.buffer = this.noise; w.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260; const g = c.createGain(); g.gain.value = 0.045;
     const lfo = c.createOscillator(); lfo.frequency.value = 0.09; const lg = c.createGain(); lg.gain.value = 0.025; lfo.connect(lg); lg.connect(g.gain); lfo.start(); w.connect(f); f.connect(g); g.connect(this.master); w.start();
@@ -44,6 +72,9 @@ export class Audio {
   private click(o: Out | null, f: number, vol: number, delay = 0) { this.nz(o, 0.035, 'bandpass', f, f * 0.7, vol, 3, delay); this.tone(o, 0.03, 'square', f * 0.45, f * 0.2, vol * 0.16, delay); }
   private groan(x: number, z: number, mood: string, kind: string) {
     if (this.groans > 7) return; const o = this.at(x, z, mood === 'attack' ? 0.62 : 0.4, 0.5); if (!o) return; const c = this.ctx!;
+    // Slowed down a little, which makes the voices bigger and more ragged. Brutes far more.
+    const pitch = (kind === 'brute' ? 0.6 : kind === 'runner' ? 1.08 : 0.85) * (mood === 'alert' ? 1.06 : 1);
+    if (this.play(o, mood === 'attack' ? 'attack' : 'idle', mood === 'idle' ? 0.34 : mood === 'alert' ? 0.5 : 0.55, pitch, 0, 0.1)) { this.groans++; setTimeout(() => this.groans--, 1200); return; }
     this.groans++; const dur = mood === 'attack' ? rnd(0.45, 0.75) : rnd(0.9, 1.9); setTimeout(() => this.groans--, dur * 1000);
     const base = (kind === 'brute' ? 46 : kind === 'runner' ? 135 : 78) * rnd(0.85, 1.2) * (mood === 'attack' ? 1.45 : 1);
     const s = c.createOscillator(); s.type = 'sawtooth'; s.frequency.setValueAtTime(base, o.t); s.frequency.linearRampToValueAtTime(base * rnd(1.1, 1.5), o.t + dur * 0.3); s.frequency.linearRampToValueAtTime(base * 0.7, o.t + dur);
@@ -52,59 +83,99 @@ export class Audio {
     for (const [f, q, v] of [[rnd(420, 640), 5, 1.2], [rnd(950, 1250), 7, 0.7], [2400, 5, 0.22]]) { const b = c.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; const k = c.createGain(); k.gain.value = v; s.connect(b); b.connect(k); k.connect(g); }
     g.connect(o.node); s.start(o.t); s.stop(o.t + dur); this.nz(o, dur, 'bandpass', 900, 500, 0.09, 1.5, 0, dur * 0.3);
   }
+  /** Heel, then toe. Every step gets its own weight, tone and timing, so a few recordings don't turn into a loop. */
+  private footstep(x: number, z: number, loud: number) {
+    const o = this.at(x, z, (0.018 + loud * 0.0065) * rnd(0.7, 1.15), 0.08); if (!o) return;
+    const c = this.ctx!, f = STEPS[this.surface(x, z)] ?? 'step_dirt', wood = f === 'step_wood', soft = Math.min(1, loud / 8); this.foot = !this.foot;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = rnd(1300, 3200) + soft * 1800; lp.connect(o.node);
+    const eq = c.createBiquadFilter(); eq.type = 'peaking'; eq.frequency.value = rnd(250, 1400); eq.Q.value = 0.9; eq.gain.value = rnd(-7, 5); eq.connect(lp);
+    const to = { ...o, node: eq as AudioNode }, side = this.foot ? 1.04 : 0.95, gap = rnd(0.055, 0.085) + (1 - soft) * 0.05;
+    if (!this.play(to, f, wood ? 0.75 : 1, 0.9 * side, 0, 0.13)) { this.nz(o, 0.07, 'lowpass', 700, 160, 1.2); return; }
+    this.play(to, f, rnd(0.2, 0.45), 1.18 * side, gap, 0.16);
+    this.nz(to, rnd(0.05, 0.08), 'lowpass', rnd(240, 380), 100, rnd(0.3, 0.55)); // the weight landing
+    if (Math.random() < 0.45) this.nz(to, rnd(0.05, 0.13), 'bandpass', rnd(1400, 3600), rnd(900, 1800), rnd(0.06, 0.16), 0.8, gap * rnd(0.4, 1), 0.02); // a scuff now and then
+    if (Math.random() < 0.3 && !wood) this.play(to, 'step_dirt', rnd(0.1, 0.25), rnd(1.1, 1.4), gap * 0.6); // loose grit
+  }
+  private foot = false;
+  /** Dusk: a hand-cranked air-raid siren winds up once across town and dies away, over a deep drone, with the dead answering it. */
+  private siren(o: Out | null) {
+    if (!o) return; const c = this.ctx!, t = o.t, len = 8.5, out = c.createGain(), lp = c.createBiquadFilter(), horn = c.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 1500; horn.type = 'peaking'; horn.frequency.value = 720; horn.Q.value = 1.2; horn.gain.value = 7; out.connect(horn); horn.connect(lp); lp.connect(o.node);
+    out.gain.setValueAtTime(0, t); out.gain.linearRampToValueAtTime(0.17, t + 1.6); out.gain.setValueAtTime(0.17, t + len - 3.2); out.gain.linearRampToValueAtTime(0.0001, t + len);
+    // Two rotors a minor third apart, each slightly out of tune with its own echo off the buildings.
+    for (const [k, v, lag] of [[1, 1, 0], [1.19, 0.75, 0], [0.994, 0.45, 0.33], [1.183, 0.3, 0.42]]) {
+      const s = c.createOscillator(), g = c.createGain(); s.type = 'sawtooth'; g.gain.value = v; s.connect(g); g.connect(out);
+      const f = s.frequency, at = t + lag; f.setValueAtTime(70 * k, at);
+      f.exponentialRampToValueAtTime(415 * k, at + 3); f.setValueAtTime(415 * k, at + 4.2); f.exponentialRampToValueAtTime(60 * k, at + len);
+      s.start(at); s.stop(t + len + 0.5);
+    }
+    for (const f of [41, 43.6, 61.5]) this.tone(o, len, 'sawtooth', f, f * 0.94, 0.13, 0, 3);
+    this.tone(o, 1.8, 'sine', 62, 27, 1.1); this.nz(o, 1.2, 'lowpass', 260, 50, 0.5);
+    for (let i = 0; i < 4; i++) this.play(o, i % 3 ? 'idle' : 'attack', rnd(0.12, 0.24), rnd(0.42, 0.6), 4.6 + i * 1.1, 0.1);
+  }
   casing(x: number, z: number, shell: boolean) { const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } }
 
   onEvent(e: SimEvent) {
     if (!this.ctx) return;
     switch (e.t) {
       case 'shot': {
-        const o = this.at(e.x, e.z, 1.1, 0.75), s = e.weapon;
+        const o = this.at(e.x, e.z, 1.1, 0.75), s = e.weapon, loud = s === 'shotgun' ? 2.2 : s === 'rifle' ? 2 : s === 'pistol' ? 1.5 : s === 'smg' ? 1.5 : 2;
+        if (!o) break;
+        // Close by you hear the recording made beside the gun; further off, the one made down the range.
+        const far = Math.min(1, Math.max(0, (o.far - 10) / 25)), near = this.play(o, s, loud * (1 - far * 0.85), 1, 0, 0.025);
+        if (near) {
+          const tail = this.play(o, s + '_far', loud * (0.35 + far * 0.65), 1, 0.004, 0.025); this.tone(o, 0.12, 'sine', 95, 36, 0.5 * loud * (1 - far));
+          // Automatic fire: duck the ring of older shots so it stays crisp.
+          for (const g of [near, tail]) if (g) this.shots.push(g);
+          while (this.shots.length > 10) { const g = this.shots.shift()!; g.gain.setTargetAtTime(0, o.t, 0.08); }
+          break;
+        }
         const big = s === 'shotgun' ? 1.5 : s === 'rifle' ? 1.7 : s === 'pistol' ? 0.72 : s === 'smg' ? 0.66 : 1;
         this.nz(o, 0.05, 'highpass', 2600, 1200, 0.8); this.nz(o, 0.16 * big, 'lowpass', 5200, 300, 1.25); this.tone(o, 0.17 * big, 'sine', 150 / big, 38, 1.1); this.nz(o, 0.55 * big, 'lowpass', 900, 120, 0.28, 0.5, 0.03); break;
       }
-      case 'explosion': { const o = this.at(e.x, e.z, 2.6, 0.9); this.nz(o, 1.5, 'lowpass', 2600, 45, 1.5); this.tone(o, 0.9, 'sine', 85, 22, 1.6); this.nz(o, 0.12, 'highpass', 1800, 700, 0.7); this.nz(o, 2.2, 'lowpass', 500, 60, 0.4, 0.6, 0.2); break; }
-      case 'impact': { const o = this.at(e.x, e.z, 0.32, 0.2); if (e.mat === 'metal') { this.tone(o, 0.22, 'triangle', rnd(900, 1900), 700, 0.6); this.click(o, 3200, 0.9); } else if (e.mat === 'wood') this.nz(o, 0.07, 'bandpass', 900, 300, 1.4, 1.4); else this.nz(o, 0.09, 'bandpass', 2200, 600, 1, 0.8); break; }
+      case 'explosion': { const o = this.at(e.x, e.z, 2.6, 0.9); this.play(o, 'rifle_far', 1, 0.42); this.play(o, 'shotgun', 0.8, 0.5); this.play(o, 'blast', 0.6, 0.6, 0.02); this.play(o, 'fall', 0.3, 0.8, 0.5); this.nz(o, 1.5, 'lowpass', 2600, 45, 1.5); this.tone(o, 0.9, 'sine', 85, 22, 1.6); this.nz(o, 0.12, 'highpass', 1800, 700, 0.7); this.nz(o, 2.2, 'lowpass', 500, 60, 0.4, 0.6, 0.2); break; }
+      case 'impact': { const o = this.at(e.x, e.z, 0.32, 0.2); if (this.play(o, e.mat === 'metal' ? 'hitmetal' : e.mat === 'wood' || e.mat === 'siding' ? 'hitwood' : '-', 0.9, 1.15, 0, 0.12)) break; if (e.mat === 'metal') { this.tone(o, 0.22, 'triangle', rnd(900, 1900), 700, 0.6); this.click(o, 3200, 0.9); } else if (e.mat === 'wood') this.nz(o, 0.07, 'bandpass', 900, 300, 1.4, 1.4); else this.nz(o, 0.09, 'bandpass', 2200, 600, 1, 0.8); break; }
       case 'ricochet': this.tone(this.at(e.x, e.z, 0.2, 0.5), 0.35, 'sine', rnd(2600, 3800), 900, 0.5); break;
-      case 'blood': if (e.amount > 0.3) this.nz(this.at(e.x, e.z, 0.4, 0.1), 0.09, 'lowpass', 1500, 250, 1.1); break;
-      case 'sever': { const o = this.at(e.x, e.z, 0.7, 0.15); this.nz(o, 0.2, 'lowpass', 1900, 160, 1.5); this.nz(o, 0.05, 'bandpass', 2800, 900, 0.8, 2, 0.02); break; }
-      case 'glass': { const o = this.at(e.x, e.z, 0.7, 0.4); this.nz(o, 0.35, 'highpass', 4200, 3000, 0.7); for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(2800, 7500), 2500, 0.13, rnd(0, 0.4)); break; }
-      case 'break': { const o = this.at(e.x, e.z, 0.8, 0.35); this.nz(o, 0.3, 'lowpass', 2200, 200, 1.1); this.tone(o, 0.12, 'square', 130, 50, 0.22); for (let i = 0; i < 4; i++) this.nz(o, 0.05, 'bandpass', rnd(500, 1500), 400, 0.6, 2, rnd(0.05, 0.4)); break; }
+      case 'blood': if (e.amount > 0.3) { const o = this.at(e.x, e.z, 0.4, 0.1); this.nz(o, 0.09, 'lowpass', 1500, 250, 1.1); this.play(o, 'bite', 0.45, 1.2, 0, 0.15); } break;
+      case 'sever': { const o = this.at(e.x, e.z, 0.7, 0.15); this.play(o, 'flesh', 0.7, 0.8); this.play(o, 'breakwood', 0.35, 1.3); this.nz(o, 0.2, 'lowpass', 1900, 160, 1.5); this.nz(o, 0.05, 'bandpass', 2800, 900, 0.8, 2, 0.02); break; }
+      case 'glass': { const o = this.at(e.x, e.z, 0.7, 0.4); if (this.play(o, 'glass', 0.9, 0.95)) { this.play(o, 'glass', 0.5, 1.15, 0.09); break; } this.nz(o, 0.35, 'highpass', 4200, 3000, 0.7); for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(2800, 7500), 2500, 0.13, rnd(0, 0.4)); break; }
+      case 'break': { const o = this.at(e.x, e.z, 0.8, 0.35); if (this.play(o, e.mat === 'metal' ? 'breakmetal' : e.mat === 'glass' ? 'glass' : 'breakwood', 0.9)) { this.play(o, 'fall', 0.4, 0.9, 0.12); break; } this.nz(o, 0.3, 'lowpass', 2200, 200, 1.1); this.tone(o, 0.12, 'square', 130, 50, 0.22); for (let i = 0; i < 4; i++) this.nz(o, 0.05, 'bandpass', rnd(500, 1500), 400, 0.6, 2, rnd(0.05, 0.4)); break; }
       case 'blockBreak': if (Math.random() < 0.4) this.nz(this.at(e.b.x, e.b.z, 0.5, 0.3), 0.28, 'lowpass', 1300, 120, 1); break;
-      case 'collapse': { const o = this.at(e.x, e.z, 1.1, 0.5); this.nz(o, 1.1, 'lowpass', 700, 70, 1.1, 0.7, 0.1, 0.1); this.tone(o, 0.6, 'sine', 62, 28, 0.9, 0.2); break; }
-      case 'bash': { const o = this.at(e.x, e.z, 0.75, 0.5); if (e.mat === 'metal') this.tone(o, 0.4, 'triangle', 180, 110, 0.7); this.tone(o, 0.12, 'sine', 125, 55, 1.2); this.nz(o, 0.09, 'lowpass', 900, 200, 0.8); break; }
-      case 'door': { const o = this.at(e.x, e.z, 0.4, 0.3); this.tone(o, 0.28, 'sawtooth', e.open ? 170 : 240, e.open ? 250 : 150, 0.07, 0, 0.1); this.click(o, 900, 0.8, e.open ? 0 : 0.28); break; }
-      case 'step': { const now = performance.now(); if (now - this.lastStep < 120) break; this.lastStep = now; const o = this.at(e.x, e.z, 0.05 + e.loud * 0.016, 0.1); this.nz(o, 0.07, 'lowpass', 700, 160, 1.2); this.nz(o, 0.04, 'bandpass', 2400, 1600, 0.16, 1, 0.02); break; }
+      case 'collapse': { const o = this.at(e.x, e.z, 1.1, 0.5); this.play(o, 'breakwood', 0.7, 0.7); this.play(o, 'fall', 0.8, 0.65, 0.1); this.play(o, 'fall', 0.6, 0.8, 0.4); this.nz(o, 1.1, 'lowpass', 700, 70, 1.1, 0.7, 0.1, 0.1); this.tone(o, 0.6, 'sine', 62, 28, 0.9, 0.2); break; }
+      case 'bash': { const o = this.at(e.x, e.z, 0.75, 0.5); if (this.play(o, e.mat === 'metal' ? 'bashmetal' : 'bash', 1, 0.85, 0, 0.1)) { this.tone(o, 0.12, 'sine', 110, 50, 0.6); break; } if (e.mat === 'metal') this.tone(o, 0.4, 'triangle', 180, 110, 0.7); this.tone(o, 0.12, 'sine', 125, 55, 1.2); this.nz(o, 0.09, 'lowpass', 900, 200, 0.8); break; }
+      case 'door': { const o = this.at(e.x, e.z, 0.4, 0.3); if (this.play(o, e.open ? 'dooropen' : 'doorclose', 0.8)) break; this.tone(o, 0.28, 'sawtooth', e.open ? 170 : 240, e.open ? 250 : 150, 0.07, 0, 0.1); this.click(o, 900, 0.8, e.open ? 0 : 0.28); break; }
+      case 'step': { const now = performance.now(); if (now - this.lastStep < 120) break; this.lastStep = now; this.footstep(e.x, e.z, e.loud); break; }
       case 'ping': { const o = this.at(this.px, this.pz, 0.5, 0.3); this.tone(o, 0.12, 'sine', e.kind === 'danger' ? 520 : 780, e.kind === 'danger' ? 500 : 780, 0.35); this.tone(o, 0.18, 'sine', e.kind === 'danger' ? 520 : 1040, e.kind === 'danger' ? 480 : 1040, 0.3, 0.11); break; }
       case 'down': { const o = this.at(this.px, this.pz, 0.6, 0.6); for (let i = 0; i < 2; i++) { this.tone(o, 0.5, 'triangle', 311, 300, 0.5, i * 0.34); this.tone(o, 0.5, 'triangle', 233, 225, 0.4, i * 0.34 + 0.16); } break; }
       case 'up': { const o = this.at(this.px, this.pz, 0.5, 0.4); this.tone(o, 0.25, 'triangle', 294, 294, 0.4); this.tone(o, 0.4, 'triangle', 440, 440, 0.4, 0.16); break; }
       case 'died': { const o = this.at(this.px, this.pz, 0.6, 1); this.tone(o, 2.2, 'sine', 147, 138, 0.5, 0, 0.05); this.tone(o, 2.2, 'sine', 174, 165, 0.35, 0, 0.05); break; }
       case 'groan': this.groan(e.x, e.z, e.mood, e.kind); break;
-      case 'hurt': { const o = this.at(this.px, this.pz, 0.6, 0.1); this.nz(o, 0.12, 'lowpass', 900, 180, 1); this.tone(o, 0.22, 'sawtooth', 190, 105, 0.2, 0.03, 0.02); break; }
-      case 'phase': { const o = this.at(this.px, this.pz, 0.5, 1); if (e.phase === 'night') { for (const f of [55, 58.5, 82]) this.tone(o, 3.4, 'sawtooth', f, f * 0.97, 0.16, 0, 1.2); } else { this.tone(o, 1.8, 'sine', 220, 220, 0.2, 0, 0.4); this.tone(o, 2.2, 'sine', 330, 330, 0.14, 0.35, 0.4); } break; }
+      case 'hurt': { const o = this.at(this.px, this.pz, 0.6, 0.1); if (this.play(o, 'hurt', 0.55)) { this.nz(o, 0.12, 'lowpass', 900, 180, 0.7); break; } this.nz(o, 0.12, 'lowpass', 900, 180, 1); this.tone(o, 0.22, 'sawtooth', 190, 105, 0.2, 0.03, 0.02); break; }
+      case 'phase': { const o = this.at(this.px, this.pz, 0.5, 1); if (e.phase === 'night') { this.tone(o, 2.6, 'sine', 70, 24, 1.6); this.nz(o, 1.8, 'lowpass', 420, 45, 0.9); for (let i = 0; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.2, 0.4), rnd(0.42, 0.62), 0.5 + i * 0.4, 0.1); for (const f of [55, 58.5, 82]) this.tone(o, 3.4, 'sawtooth', f, f * 0.97, 0.16, 0, 1.2); } else { this.tone(o, 1.8, 'sine', 220, 220, 0.2, 0, 0.4); this.tone(o, 2.2, 'sine', 330, 330, 0.14, 0.35, 0.4); } break; }
       case 'plane': { const o = this.at(this.px, this.pz, 0.6, 0.6); for (const f of [62, 63.7, 124]) this.tone(o, 9, 'sawtooth', f * 1.12, f * 0.86, 0.11, 0, 4); this.nz(o, 9, 'lowpass', 420, 160, 0.5, 0.6, 0, 4); break; }
       case 'sound': {
-        const all = e.p === 0, o = this.at(all ? this.px : e.x, all ? this.pz : e.z, e.id === 'alarm' ? 0.75 : 0.5, all ? 1 : 0.15);
+        const all = e.p === 0, o = this.at(all ? this.px : e.x, all ? this.pz : e.z, e.id === 'dusk' ? 0.6 : e.id === 'alarm' ? 0.75 : 0.5, all ? 1 : 0.15);
         switch (e.id) {
-          case 'magout': this.click(o, 1500, 0.9); this.nz(o, 0.12, 'bandpass', 1900, 900, 0.35, 2, 0.04); break;
-          case 'magin': this.nz(o, 0.08, 'bandpass', 1000, 1600, 0.4, 2); this.click(o, 1150, 1.5, 0.08); this.click(o, 2100, 0.6, 0.11); break;
-          case 'rack': this.nz(o, 0.1, 'bandpass', 1500, 2700, 0.8, 2.2); this.click(o, 1900, 1.4, 0.14); this.click(o, 1000, 0.9, 0.16); break;
-          case 'pump': this.nz(o, 0.09, 'bandpass', 1100, 700, 1.1, 1.7); this.click(o, 900, 1.2, 0.07); this.nz(o, 0.09, 'bandpass', 800, 1500, 1.1, 1.7, 0.15); this.click(o, 1300, 1.5, 0.22); break;
-          case 'shell': this.nz(o, 0.06, 'bandpass', 1300, 800, 0.7, 2); this.click(o, 1700, 1.1, 0.07); break;
-          case 'dusk': for (let i = 0; i < 3; i++) { this.tone(o, 2.2, 'sine', 196, 194, 0.3, i * 1.5, 0.03); this.tone(o, 1.6, 'sine', 392.6, 390, 0.12, i * 1.5, 0.02); } break;
-          case 'howl': for (let i = 0; i < 3; i++) this.tone(o, 2.6, 'sawtooth', rnd(85, 130), rnd(60, 80), 0.1, i * 0.35, 0.9); this.nz(o, 2.8, 'bandpass', 700, 380, 0.5, 3, 0, 0.9); break;
+          case 'magout': if (this.play(o, 'magout', 0.8)) break; this.click(o, 1500, 0.9); this.nz(o, 0.12, 'bandpass', 1900, 900, 0.35, 2, 0.04); break;
+          case 'magin': if (this.play(o, 'magin', 0.8)) break; this.nz(o, 0.08, 'bandpass', 1000, 1600, 0.4, 2); this.click(o, 1150, 1.5, 0.08); this.click(o, 2100, 0.6, 0.11); break;
+          case 'rack': if (this.play(o, 'rack', 0.8)) break; this.nz(o, 0.1, 'bandpass', 1500, 2700, 0.8, 2.2); this.click(o, 1900, 1.4, 0.14); this.click(o, 1000, 0.9, 0.16); break;
+          case 'pump': if (this.play(o, 'pump', 0.6)) break; this.nz(o, 0.09, 'bandpass', 1100, 700, 1.1, 1.7); this.click(o, 900, 1.2, 0.07); this.nz(o, 0.09, 'bandpass', 800, 1500, 1.1, 1.7, 0.15); this.click(o, 1300, 1.5, 0.22); break;
+          case 'shell': if (this.play(o, 'shell', 0.8)) break; this.nz(o, 0.06, 'bandpass', 1300, 800, 0.7, 2); this.click(o, 1700, 1.1, 0.07); break;
+          case 'dusk': this.siren(o); break;
+          case 'howl': if (this.play(o, 'idle', 0.35, 0.5)) { for (let i = 1; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.15, 0.3), rnd(0.45, 0.65), i * 0.3); break; } for (let i = 0; i < 3; i++) this.tone(o, 2.6, 'sawtooth', rnd(85, 130), rnd(60, 80), 0.1, i * 0.35, 0.9); this.nz(o, 2.8, 'bandpass', 700, 380, 0.5, 3, 0, 0.9); break;
           case 'thud': this.tone(o, 0.5, 'sine', 70, 28, 2); this.nz(o, 0.5, 'lowpass', 800, 90, 1.6); break;
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
-          case 'dry': this.click(o, 2500, 0.8); break;
+          case 'dry': if (this.play(o, 'dry', 0.5, 1.3)) break; this.click(o, 2500, 0.8); break;
           case 'click': this.click(o, 2900, 0.45); break;
-          case 'swap': this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
+          case 'swap': this.play(o, 'cloth', 0.35, 1.2); this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
           case 'shove': this.nz(o, 0.16, 'bandpass', 420, 900, 0.8, 0.8, 0, 0.05); break;
-          case 'hit': this.tone(o, 0.12, 'sine', 170, 60, 1.3); this.nz(o, 0.1, 'lowpass', 1400, 300, 0.9); break;
+          case 'hit': this.play(o, 'bite', 0.7); this.tone(o, 0.12, 'sine', 170, 60, 1.3); this.nz(o, 0.1, 'lowpass', 1400, 300, 0.9); break;
           case 'pin': this.click(o, 3800, 0.6); this.nz(o, 0.18, 'bandpass', 500, 1100, 0.4, 0.8, 0.12, 0.06); break;
           case 'thud': this.nz(o, 0.35, 'lowpass', 500, 140, 1, 0.8, 0, 0.02); this.nz(o, 0.12, 'bandpass', 900, 600, 0.5, 0.8, 0, 0.01); break;
           case 'vault': this.nz(o, 0.3, 'bandpass', 350, 700, 0.6, 0.8, 0, 0.1); break;
-          case 'hammer': for (let i = 0; i < 3; i++) { this.click(o, 1200, 1.5, i * 0.14); this.tone(o, 0.07, 'sine', 240, 110, 0.9, i * 0.14); } break;
-          case 'bandage': for (let i = 0; i < 4; i++) this.nz(o, 0.25, 'bandpass', 2600, 1600, 0.14, 1, i * 0.5, 0.1); break;
-          case 'loot': this.click(o, 900, 1); this.nz(o, 0.2, 'bandpass', 1200, 2200, 0.4, 1.5, 0.08); break;
+          case 'hammer': if (this.play(o, 'hammer', 0.9)) { this.play(o, 'hammer', 0.9, 1, 0.16); this.play(o, 'hammer', 1, 1, 0.33); break; } for (let i = 0; i < 3; i++) { this.click(o, 1200, 1.5, i * 0.14); this.tone(o, 0.07, 'sine', 240, 110, 0.9, i * 0.14); } break;
+          case 'bandage': if (this.play(o, 'cloth', 0.6)) { this.play(o, 'cloth', 0.5, 0.9, 0.7); this.play(o, 'cloth', 0.5, 1.05, 1.4); break; } for (let i = 0; i < 4; i++) this.nz(o, 0.25, 'bandpass', 2600, 1600, 0.14, 1, i * 0.5, 0.1); break;
+          case 'loot': if (this.play(o, 'loot', 0.6)) break; this.click(o, 900, 1); this.nz(o, 0.2, 'bandpass', 1200, 2200, 0.4, 1.5, 0.08); break;
           case 'alarm': this.tone(o, 0.22, 'square', 780, 780, 0.28); this.tone(o, 0.22, 'square', 590, 590, 0.28, 0.24); break;
         }
       }

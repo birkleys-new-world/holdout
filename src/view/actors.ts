@@ -140,9 +140,13 @@ function reach(pose: Pose, up: number, fore: number, target: THREE.Vector3, pole
   V.copy(S).addScaledVector(D, d).sub(E).normalize(); pose.q[fore].setFromUnitVectors(down, V); pose.p[fore].copy(E).addScaledVector(V, 0.15);
 }
 
+/** The flashlight: half-angle in radians, and reach in metres. */
+export const BEAM = { angle: 0.5, range: 34 };
 export class PlayerView {
   worn: Record<string, THREE.Mesh> = {};
   pose = new Pose(); parts: THREE.Mesh[] = []; group = new THREE.Group(); guns: Record<string, GunModel>;
+  /** Where the flashlight shines, for working out what you can see at night. `w` is 1 when it is on. */
+  beam = { from: new THREE.Vector3(), dir: new THREE.Vector4() };
   gunPos = new THREE.Vector3(); muzzle = new THREE.Vector3(); gunQ = new THREE.Quaternion(); light: THREE.SpotLight; flash: THREE.Mesh; flashT = 0; deadT = 0;
   private chute: THREE.Group;
   private feet = [newFoot(), newFoot()]; private lastFoot = 1; private planted = false; private dip = 0;
@@ -171,7 +175,7 @@ export class PlayerView {
     for (const k in worn) { const m = mesh(worn[k].build(), mat); this.worn[k] = m; this.group.add(m); }
     this.guns = gunModels(vmat({ roughness: 0.45, metalness: 0.4 }));
     for (const k in this.guns) this.group.add(this.guns[k].root);
-    const l = this.light = new THREE.SpotLight(0xfff0d4, 250, 34, 0.5, 0.55, 1.25); l.map = cookie; l.castShadow = !friend; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = 0.15; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.02;
+    const l = this.light = new THREE.SpotLight(0xfff0d4, 250, BEAM.range, BEAM.angle, 0.55, 1.25); l.map = cookie; l.castShadow = !friend; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = 0.15; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.02;
     this.chute = new THREE.Group(); const c = mesh(chuteGeo(), vmat({ roughness: 0.95, side: THREE.DoubleSide })); c.scale.setScalar(0.8); c.position.y = 2; this.chute.add(c); this.chute.visible = false; this.group.add(this.chute);
     scene.add(this.group, l, l.target);
     const fl = new Kit(); for (let i = 0; i < 5; i++) { const a = i * 1.257; fl.cyl(0, 0.05, 0.34, Math.sin(a) * 0.09, Math.cos(a) * 0.09, 0.1, 0xffffff, Math.PI / 2 - Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0, 5); } fl.cyl(0, 0.07, 0.6, 0, 0, 0.28, 0xffffff, Math.PI / 2, 0, 0, 6);
@@ -279,6 +283,7 @@ export class PlayerView {
     this.light.intensity = !idle && !p.away && p.light ? 250 : 0; // never toggle visibility: that recompiles every shader mid-fight
     this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
     V.set(0, -0.13, 1).applyQuaternion(this.gunQ); this.light.target.position.copy(this.muzzle).addScaledVector(V, 10);
+    V.normalize(); this.beam.from.copy(this.light.position); this.beam.dir.set(V.x, V.y, V.z, this.light.intensity > 0 ? 1 : 0);
     this.flashT -= dt; this.flash.visible = this.flashT > 0;
     if (this.flash.visible) { this.flash.position.copy(this.muzzle); this.flash.quaternion.copy(this.gunQ); }
   }

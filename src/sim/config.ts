@@ -126,6 +126,4 @@ export const CYCLE = {
   runners: (n: number) => n < 2 ? 0 : Math.min(0.35, 0.05 + 0.035 * n),
   brutes: (n: number) => n < 3 ? 0 : Math.floor(n / 2),
   warn: 45,        // dusk warning
-  stayRadius: 45,  // spend consecutive nights within this range and the next horde is bigger
-  stayBonus: 0.3,
 };

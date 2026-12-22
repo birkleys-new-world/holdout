@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GRID, PLAYER, ROW_H } from '../sim/config.ts';
 import type { Sim } from '../sim/sim.ts';
+import { BEAM } from './actors.ts';
 import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
 
 const EXT = 30; // half-width of the visibility map, metres
@@ -91,11 +92,11 @@ export class Pipeline {
     this.sight = new ShaderPass({
       uniforms: {
         tDiffuse: { value: null }, tScene: { value: null }, tDepth: { value: null }, tMask: { value: null }, uInv: { value: new THREE.Matrix4() },
-        uP: { value: new THREE.Vector2() }, uDir: { value: new THREE.Vector2(0, 1) }, uPx: { value: new THREE.Vector2() }, uReveal: { value: 0 }, uDay: { value: 1 }, uWide: { value: 1 }, uLit: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+        uP: { value: new THREE.Vector2() }, uFrom: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, uBeam: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uPx: { value: new THREE.Vector2() }, uReveal: { value: 0 }, uDay: { value: 1 }, uWide: { value: 1 }, uLit: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
       },
       vertexShader: quad,
       fragmentShader: `
-        uniform sampler2D tScene, tDepth, tMask; uniform mat4 uInv; uniform vec2 uP, uDir, uPx; uniform float uReveal, uDay, uWide; uniform vec3 uLit[8]; varying vec2 vUv;
+        uniform sampler2D tScene, tDepth, tMask; uniform mat4 uInv; uniform vec2 uP, uPx; uniform vec3 uFrom[4]; uniform vec4 uBeam[4]; uniform float uReveal, uDay, uWide; uniform vec3 uLit[8]; varying vec2 vUv;
         float m(vec2 p){ return texture2D(tMask, clamp(p, .0, 1.)).r; }
         void main(){
           vec3 c = texture2D(tScene, vUv).rgb;
@@ -104,13 +105,15 @@ export class Pipeline {
           vec2 rel = w.xz - uP; float dist = length(rel);
           vec2 q = rel / ${(EXT * 2).toFixed(1)} + .5; float s = (.05 + dist * .006) / ${(EXT * 2).toFixed(1)};
           float v = (m(q) * 2. + m(q+vec2(s,0.)) + m(q-vec2(s,0.)) + m(q+vec2(0.,s)) + m(q-vec2(0.,s)) + m(q+vec2(s,s)*.7) + m(q-vec2(s,s)*.7) + m(q+vec2(s,-s)*.7) + m(q-vec2(s,-s)*.7)) / 10.;
-          float a = dot(normalize(rel + 1e-4), uDir);
-          float cone = max(smoothstep(.12, .42, a), 1. - smoothstep(2.2, 3.6, dist));
+          // At night you see what the flashlights reach, and just enough around your feet to know where you are.
+          float cone = .75 * (1. - smoothstep(.9, 2.1, dist));
+          for (int i = 0; i < 4; i++) if (uBeam[i].w > .5) { vec3 b = w.xyz - uFrom[i]; float l = length(b);
+            cone = max(cone, smoothstep(${Math.cos(BEAM.angle).toFixed(4)}, ${Math.cos(BEAM.angle * 0.84).toFixed(4)}, dot(b / l, uBeam[i].xyz)) * (1. - smoothstep(${(BEAM.range * 0.7).toFixed(1)}, ${(BEAM.range * 0.95).toFixed(1)}, l))); }
           cone = max(cone, uWide); // daylight and lamplight: only walls limit what you see
           for (int i = 0; i < 8; i++) if (uLit[i].z > 0.) cone = max(cone, 1. - smoothstep(uLit[i].z * .7, uLit[i].z, distance(w.xz, uLit[i].xy)));
           v = max(v * cone, uReveal); v = max(v, smoothstep(2.42, 2.62, w.y) * .8); // rooftops and branches are scenery, not secrets
           float g = dot(c, vec3(.3, .55, .15));
-          vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.3, .36, .46), vec3(.62, .64, .68), uDay);
+          vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.19, .23, .31), vec3(.62, .64, .68), uDay);
           gl_FragColor = vec4(mix(hidden, c * 1.3, v), 1.);
         }`,
     });
@@ -137,14 +140,14 @@ export class Pipeline {
     const pr = this.renderer.getPixelRatio();
     this.target.setSize(w * pr, h * pr); this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
   }
-  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, p: { x: number; z: number; yaw: number; eye: number }, reveal: number, day: number, wide: number, lit: THREE.Vector3[]) {
+  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, p: { x: number; z: number; eye: number }, reveal: number, day: number, wide: number, lit: THREE.Vector3[], beams: { from: THREE.Vector3; dir: THREE.Vector4 }[]) {
     const r = this.renderer;
     this.mask.render(r, p.x, p.z, p.eye);
     r.setRenderTarget(this.target); r.clear(); r.render(scene, cam); r.setRenderTarget(null);
     const u = this.sight.uniforms;
     u.tScene.value = this.target.texture; u.tDepth.value = this.target.depthTexture; u.tMask.value = this.mask.rt.texture;
     u.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse);
-    u.uP.value.set(p.x, p.z); u.uDir.value.set(Math.sin(p.yaw), Math.cos(p.yaw)); u.uReveal.value = reveal; u.uDay.value = day; u.uWide.value = wide; u.uLit.value = lit;
+    u.uP.value.set(p.x, p.z); for (let i = 0; i < 4; i++) { const b = beams[i]; if (b) { u.uFrom.value[i].copy(b.from); u.uBeam.value[i].copy(b.dir); } else u.uBeam.value[i].w = 0; } u.uReveal.value = reveal; u.uDay.value = day; u.uWide.value = wide; u.uLit.value = lit;
     this.composer.render();
   }
 }

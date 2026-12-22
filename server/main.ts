@@ -13,7 +13,7 @@ import type { ToServer } from '../src/net/protocol.ts';
 import { Room, type Link, type Seat } from '../src/net/room.ts';
 
 const PORT = Number(process.env.PORT) || 5200, LOCAL = process.argv.includes('--local'), DIST = fileURLToPath(new URL('../dist/', import.meta.url));
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg' };
 const word = (n: number) => randomBytes(n).toString('base64url').replace(/[-_]/g, 'x');
 
 await RAPIER.init();

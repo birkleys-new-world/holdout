@@ -127,8 +127,8 @@ export class Room {
       if (s.out.ev.length > 3000) s.out.ev.splice(0, 1000);
     }
   }
-  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0]; };
-  private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt] as [number, number] : 0 as const)]; };
+  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0, d.wear]; };
+  private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt, b.wear] as [number, number, number] : 0 as const)]; };
   private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.searched ? 1 : 0, i: c.searched ? c.items.map(packItem) : undefined, n: id >= this.base ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
@@ -148,7 +148,7 @@ export class Room {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
       tick: sim.tick, check: this.check, broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
-      d: st.doors.filter(d => !d.alive || d.target || d.braces).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
+      d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || c.id >= this.base).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       seen: btoa(String.fromCharCode(...sim.seen)), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
     };

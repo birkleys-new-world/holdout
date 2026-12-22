@@ -334,7 +334,7 @@ function bash(sim: Sim, z: Zombie, dmg: number) {
     for (let i = w!.boards.length - 1; i >= 0; i--) if (w!.boards[i].alive) { sim.st.damageBoard(w!, w!.boards[i], dmg, dx, dz); break; }
   } else {
     const col = sim.st.cells.get(c)!, b = col[2] ?? col[1] ?? col[3] ?? col[0];
-    if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (z.type === 'brute' ? 1.6 : 0.6), dx, dz); if (z.type === 'brute') for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }
+    if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (z.type === 'brute' ? 1.6 : 0.2), dx, dz); if (z.type === 'brute') for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }
   }
   sim.emit({ t: 'bash', x: cellX(c), z: cellZ(c), mat });
 }
