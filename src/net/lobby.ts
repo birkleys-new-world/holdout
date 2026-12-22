@@ -1,5 +1,6 @@
 // The browser's end of the connection, and the lobby screen: names, who is here, the link to share, start.
 import { PROTOCOL, type Full, type SeatInfo, type ToClient, type ToServer } from './protocol.ts';
+import { savedLook } from '../view/locker.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 /** Present when the page was opened from a host's or a friend's link. */
@@ -11,7 +12,7 @@ const myName = () => sessionStorage.getItem('holdout.name') ?? store.get('holdou
 /** Remembered per tab, so a reload takes you back to your own character and two tabs can be two players. */
 function token() { let t = sessionStorage.getItem('holdout.token'); if (!t) { t = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16)).join(''); sessionStorage.setItem('holdout.token', t); } return t; }
 
-export interface Handlers { start(seed: number, id: number): void; full(f: Full): void; snapshot(b: Uint8Array): void; seats(s: SeatInfo[]): void; lost(text: string): void }
+export interface Handlers { start(seed: number, id: number): void; full(f: Full): void; snapshot(b: Uint8Array): void; seats(s: SeatInfo[], go: number, playing: boolean): void; lost(text: string): void }
 export class Connection {
   host = false; you = 0; seats: SeatInfo[] = []; private ws: WebSocket | null = null; private run = 0; private on: Handlers; private ended = false; private tries = 0; private joined = false;
   constructor(on: Handlers) {
@@ -23,12 +24,14 @@ export class Connection {
     $('copy').addEventListener('click', () => { const l = $('sharelink') as HTMLInputElement; l.select(); navigator.clipboard?.writeText(l.value).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1600); }, () => {}); });
     if (sessionStorage.getItem('holdout.in') && name.value) this.open(); // back after a reload
   }
+  /** Ready up in the camp; the host's typed seed rides along for the auto-start. */
+  ready(on: boolean) { this.send({ t: 'rdy', on, seed: this.host ? readSeed(($('coseed') as HTMLInputElement).value) : undefined }); }
   begin(seed: string) { this.send({ t: 'start', seed: readSeed(seed) }); }
   send = (m: ToServer) => { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); };
   private status(s: string) { $('costatus').textContent = s; }
   private open() {
     this.status('Connecting'); const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { this.tries = 0; this.send({ t: 'hello', v: PROTOCOL, code: invite.join ?? '', host: invite.host, token: token(), name: myName() }); };
+    ws.onopen = () => { this.tries = 0; this.send({ t: 'hello', v: PROTOCOL, code: invite.join ?? '', host: invite.host, token: token(), name: myName(), look: savedLook() }); };
     ws.onmessage = e => { if (typeof e.data !== 'string') { this.on.snapshot(new Uint8Array(e.data)); return; } this.message(JSON.parse(e.data)); };
     ws.onclose = () => {
       if (this.ended) return;
@@ -40,7 +43,7 @@ export class Connection {
   private message(m: ToClient) {
     switch (m.t) {
       case 'no': this.ended = true; sessionStorage.removeItem('holdout.in'); this.status(m.why); this.on.lost(m.why); break;
-      case 'lobby': this.joined = true; this.host = m.host; this.you = m.you; this.seats = m.seats; this.draw(m.link, m.playing); this.on.seats(m.seats); break;
+      case 'lobby': this.joined = true; this.host = m.host; this.you = m.you; this.seats = m.seats; this.draw(m.link, m.playing); this.on.seats(m.seats, m.go, m.playing); break;
       case 'start':
         if (this.run) { this.ended = true; location.reload(); return; } // a new world: start from a clean page
         this.run = m.run; this.status('Building the world'); setTimeout(() => this.on.start(m.seed, m.you), 30); break;
@@ -50,10 +53,10 @@ export class Connection {
   private draw(link: string, playing: boolean) {
     document.body.classList.toggle('joined', true); document.body.classList.toggle('host', this.host);
     $('joinbtn').textContent = 'Change name';
-    $('seats').replaceChildren(...this.seats.map(s => { const li = document.createElement('li'); li.className = `c${s.id}`; li.textContent = s.name; const n = document.createElement('small'); n.textContent = [s.id === this.you && 'you', s.host && 'host', !s.here && 'away'].filter(Boolean).join(', '); li.append(n); return li; }));
+    $('seats').replaceChildren(...this.seats.map(s => { const li = document.createElement('li'); li.className = `c${s.id}`; li.textContent = (s.rdy && !playing ? '\u2713 ' : '') + s.name; const n = document.createElement('small'); n.textContent = [s.id === this.you && 'you', s.host && 'host', !s.here && 'away'].filter(Boolean).join(', '); li.append(n); return li; }));
     const ok = link.startsWith('http'); ($('sharelink') as HTMLInputElement).value = ok ? link : ''; $('share').classList.toggle('ready', ok);
     $('sharenote').textContent = ok ? 'Send this link to your friends. It works while you are hosting.' : link === 'missing' ? 'No link yet: the tunnel program is not installed. The host window says how to get it.' : link === 'failed' ? 'The public link closed. Start hosting again to get a new one.' : link === 'local' ? 'Local test: no public link.' : 'Getting a link for your friends';
-    if (!playing) this.status(this.host ? '' : 'Waiting for the host to start');
+    if (!playing) this.status(this.host ? 'Everyone ready starts the game, or start it now.' : 'Pick your gear, then ready up. The game starts when everyone is ready.');
   }
 }
 /** A typed seed gives a fixed world. Words work too. */

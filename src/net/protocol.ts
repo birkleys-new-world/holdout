@@ -4,19 +4,22 @@ import { weapon, type GunId, type ZType } from '../sim/config.ts';
 import type { Gun, Item, ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
+import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 4;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 5;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
 
 // --- lobby ---
-export interface SeatInfo { id: number; name: string; host: boolean; here: boolean }
+/** look: what they wear at camp and in the game. rdy: readied up in the camp lobby. */
+export interface SeatInfo { id: number; name: string; host: boolean; here: boolean; look: Look; rdy: boolean }
 export type ToServer =
-  | { t: 'hello'; v: number; code: string; host?: string; token: string; name: string } | { t: 'name'; name: string }
+  | { t: 'hello'; v: number; code: string; host?: string; token: string; name: string; look?: unknown } | { t: 'name'; name: string }
+  | { t: 'look'; look: unknown } | { t: 'rdy'; on: boolean; seed?: number }
   | { t: 'start'; seed: number } | { t: 'ready' } | { t: 'in'; i: WireInput[]; w: number };
 export type ToClient =
-  | { t: 'no'; why: string } | { t: 'lobby'; you: number; host: boolean; seats: SeatInfo[]; playing: boolean; link: string }
+  | { t: 'no'; why: string } | { t: 'lobby'; you: number; host: boolean; seats: SeatInfo[]; playing: boolean; link: string; go: number }
   | { t: 'start'; seed: number; you: number; run: number } | ({ t: 'full' } & Full);
 
 // --- input ---

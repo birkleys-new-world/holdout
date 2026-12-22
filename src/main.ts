@@ -5,6 +5,8 @@ import { cellAt } from './sim/structures.ts';
 import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
 import { introSeen, playIntro } from './view/intro.ts';
+import { Camp } from './view/camp.ts';
+import { Locker } from './view/locker.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
 import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
@@ -81,8 +83,8 @@ class Game {
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
-    this.world = new WorldView(sim, scene); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0);
-    if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
+    this.world = new WorldView(sim, scene); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
+    if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
@@ -247,6 +249,10 @@ $('seed').addEventListener('keydown', e => { if (e.key === 'Enter') $('regen').c
 addEventListener('resize', () => game?.resize());
 
 await RAPIER.init();
+// The camp lobby: your survivor and squad behind the menu, the locker on the right.
+const camp = new Camp($('lobbycv') as HTMLCanvasElement, $('camptags'), $('menu'));
+const locker = new Locker($('locker'), look => { camp.wear(look); game?.me.wear(look); net?.send({ t: 'look', look }); }, on => net?.ready(on));
+camp.wear(locker.look);
 const hello = (g: Game) => { $('world').textContent = String(g.sim.map.seed); $('start').removeAttribute('disabled'); $('start').textContent = 'Start'; };
 if (isCoop) {
   let rep: Replica | null = null;
@@ -258,7 +264,7 @@ if (isCoop) {
       setPaused(false); if (rep!.sim.over) showDeath(g);
     },
     snapshot(b) { rep?.receive(b); },
-    seats() {},
+    seats(s, go, live) { camp.squad(s, net!.you); locker.squad(s, net!.you, go, live); if (game) for (const x of s) game.friends.get(x.id)?.wear(x.look); },
     lost(text) { if (game) game.hud.banner(text, ''); },
   });
   addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start()); // browsers want a click before any sound
@@ -274,6 +280,10 @@ let last = performance.now();
 function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   requestAnimationFrame(loop);
+  // Before the run starts the menu sits over the camp instead of the world.
+  const lobby = $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
+  document.body.classList.toggle('lobby', lobby);
+  if (lobby) { camp.frame(dt); return; }
   const g = game; if (!g || (g.rep && !g.rep.live)) return;
   // After death the world keeps moving behind the results.
   g.frame(dt, playing || g.sim.over || !!g.rep);

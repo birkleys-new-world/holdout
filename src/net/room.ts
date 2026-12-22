@@ -3,6 +3,7 @@
 import { ZOMBIES } from '../sim/config.ts';
 import { emptyInput, type Player, type PlayerInput } from '../sim/player.ts';
 import { Sim, type SimEvent } from '../sim/sim.ts';
+import { sanitizeLook } from '../sim/cosmetics.ts';
 import { brief, cleanName, fingerprint, MATE_NUM, MAX_PLAYERS, ME_NUM, NEAR, packBusy, packGear, packItem, packPublic, PROTOCOL, SNAP_EVERY, unpackInput, Writer, writeZombie, type Full, type Head, type Tail, type ToClient, type ToServer, type WireBox, type WireDoor, type WireProp, type WireWindow } from './protocol.ts';
 
 export interface Link { send(data: string | Uint8Array): void; close(): void; /** bytes still waiting to go out */ backlog(): number }
@@ -11,18 +12,23 @@ class Seat {
   id: number; token: string; name: string; host: boolean; link: Link | null = null;
   /** Built its world and is getting snapshots. */
   ready = false;
+  /** Camp lobby: what they wear, and whether they have readied up. */
+  look = sanitizeLook(null); rdy = false;
   queue: { i: PlayerInput; shown: number }[] = []; ack = 0; idle = 0; low = 1e9; extra = 0; watch = 0; last = emptyInput();
   out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0;
   constructor(id: number, token: string, name: string, host: boolean) { this.id = id; this.token = token; this.name = name; this.host = host; }
   tell(m: ToClient) { this.link?.send(brief(m)); }
 }
 
+const GO_TICKS = 180;
 /** These reach everyone, however far away. */
 const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
 
 export class Room {
+  /** Ticks left on the countdown once everyone is ready (0: not counting), and the host's seed for it. */
+  go = 0; pick = 0;
   code: string; hostKey: string; link = ''; seats = new Map<number, Seat>(); sim: Sim | null = null; run = 0;
   private w = new Writer(); private pub = new Map<number, string>(); private ground = new Set<number>(); private base = 0; private check = 0;
   constructor(code: string, hostKey: string) { this.code = code; this.hostKey = hostKey; }
@@ -45,6 +51,7 @@ export class Room {
     }
     if (seat.link && seat.link !== link) { seat.tell({ t: 'no', why: 'You opened the game in another tab.' }); seat.link.close(); }
     Object.assign(seat, { link, token, name, ready: false }); seat.host ||= host;
+    if (m.look) seat.look = sanitizeLook(m.look);
     this.lobby();
     if (this.sim) seat.tell({ t: 'start', seed: this.sim.map.seed, you: seat.id, run: this.run });
     return seat;
@@ -61,6 +68,8 @@ export class Room {
       case 'name': seat.name = cleanName(m.name); { const p = this.sim?.players.get(seat.id); if (p) p.name = seat.name; } this.lobby(); break;
       case 'start': if (seat.host) this.start(Number.isFinite(m.seed) && m.seed > 0 ? Math.floor(m.seed) % 1e9 || 1 : 1 + Math.floor(Math.random() * 1e6)); break;
       case 'ready': this.ready(seat); break;
+      case 'look': seat.look = sanitizeLook(m.look); this.lobby(); break;
+      case 'rdy': if (!this.sim) { seat.rdy = !!m.on; if (seat.host && Number.isFinite(m.seed) && m.seed! > 0) this.pick = Math.floor(m.seed!) % 1e9 || 1; this.lobby(); } break;
       case 'in':
         if (!seat.ready || !Array.isArray(m.i)) break;
         seat.watch = Number(m.w) || 0;
@@ -69,14 +78,15 @@ export class Room {
     }
   }
   private lobby() {
-    const seats = [...this.seats.values()].map(s => ({ id: s.id, name: s.name, host: s.host, here: !!s.link }));
-    for (const s of this.seats.values()) s.tell({ t: 'lobby', you: s.id, host: s.host, seats, playing: !!this.sim, link: this.link });
+    const seats = [...this.seats.values()].map(s => ({ id: s.id, name: s.name, host: s.host, here: !!s.link, look: s.look, rdy: s.rdy }));
+    for (const s of this.seats.values()) s.tell({ t: 'lobby', you: s.id, host: s.host, seats, playing: !!this.sim, link: this.link, go: this.go });
   }
   /** The address to share changed or became known. */
   share(link: string) { this.link = link; this.lobby(); }
 
   start(seed: number) {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
+    this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++;
     this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); sim.touched.clear(); sim.builds.moved.clear();
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run }); }
@@ -90,11 +100,20 @@ export class Room {
     Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear();
     seat.tell({ t: 'full', ...this.full() });
   }
+  /** Before the first game: when everyone connected has readied up, count down three seconds and start. */
+  private waiting() {
+    const here = [...this.seats.values()].filter(s => s.link);
+    if (!here.length || !here.every(s => s.rdy)) { if (this.go) { this.go = 0; this.lobby(); } return; }
+    if (!this.go) { this.go = GO_TICKS; this.lobby(); return; }
+    if (--this.go <= 0) { this.start(this.pick || 1 + Math.floor(Math.random() * 1e6)); return; }
+    if (this.go % 60 === 0) this.lobby();
+  }
   get live() { return !!this.sim && [...this.seats.values()].some(s => s.ready); }
 
   /** One 60 Hz step. Waits while nobody is connected. */
   tick() {
-    const { sim } = this; if (!sim || !this.live) return;
+    const { sim } = this; if (!sim) { this.waiting(); return; }
+    if (!this.live) return;
     const inputs = new Map<number, PlayerInput[]>();
     for (const s of this.seats.values()) if (sim.players.has(s.id)) inputs.set(s.id, this.take(s));
     sim.step(inputs);

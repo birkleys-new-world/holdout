@@ -11,6 +11,7 @@ import type { Sim } from '../sim/sim.ts';
 import { poseAt } from '../sim/zombies.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { gunModels, type GunModel, chuteGeo } from './models.ts';
+import { dress } from './gear.ts';
 
 const CLOTH = 0, SKIN = 1, DARK = 2;
 type Box = [w: number, h: number, d: number, x: number, y: number, z: number, zone: number, r?: number];
@@ -181,6 +182,9 @@ export class PlayerView {
     const fl = new Kit(); for (let i = 0; i < 5; i++) { const a = i * 1.257; fl.cyl(0, 0.05, 0.34, Math.sin(a) * 0.09, Math.cos(a) * 0.09, 0.1, 0xffffff, Math.PI / 2 - Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0, 5); } fl.cyl(0, 0.07, 0.6, 0, 0, 0.28, 0xffffff, Math.PI / 2, 0, 0, 6);
     this.flash = new THREE.Mesh(fl.build(), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.5, 2.2), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })); this.flash.visible = false; scene.add(this.flash);
   }
+  private lookKey = '';
+  /** Put on a camp-lobby look (src/sim/cosmetics.ts). */
+  wear(look: unknown) { const k = JSON.stringify(look ?? null); if (k === this.lookKey) return; this.lookKey = k; dress(this.parts, look); }
   fire(big: boolean) { this.flashT = 0.045; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
