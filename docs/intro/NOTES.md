@@ -1,11 +1,13 @@
 # Intro and music notes
 
 ## Opening cinematic (built)
-- Code: `src/view/intro.ts`. Plays on first launch (after a "Project Ghost, click to begin" card, which browsers need before sound), then from **Watch intro** on the main menu. Co-op guests (`#join=` links) never get it automatically.
-- Hold any key or mouse button for 0.8 s to skip. Runs 4:18, cut to the Murphy test track (testing only: it needs a licence or a replacement before release; a new track means retiming `SHOTS`).
-- Shots: `public/intro/shots/*.webp` (20 low-poly stills, constructivist for Acts I-II, intel-briefing for Act III). Prompts in `art/intro/jobs.json`, contact sheet `art/intro/sheet.jpg`. Made through Birkley.OS Style Forge (gpt-image low quality, $0.10 for the set).
-- Timings and lines: the `SHOTS` table at the top of `intro.ts`. Change `at` (seconds) to retime cuts to the music.
-- Check a shot quickly: open the game with `#introAt=95` in the address to start at 1:35.
+- Code: `src/view/intro.ts` (the `SHOTS` table holds every cut, caption and timing). Runs 4:18, cut to the Murphy test track.
+- When: a new solo game plays it on Start (not Resume). In co-op it plays for everyone when the host starts the world; the world waits until players finish it. Late joiners skip it. Also under **Watch intro** on the main menu.
+- Skip: Enter (or Esc). In co-op every player has to press Enter; the corner shows `2/3 pressed Enter`. Server side: `skip` votes in `src/net/room.ts`, test `test/intro.test.ts`.
+- Shots: `public/intro/shots/*.webp`, 64 stills (constructivist for the fall, briefing look for the Ghosts, no plane/parachute). Prompts: `art/intro/jobs.json`, `art/intro2/jobs.json`.
+- **27 shots are placeholders** (copies of other shots) because the OpenAI account behind Style Forge ran out of credits mid-batch. List: `public/intro/PLACEHOLDERS.txt`. Top up and regenerate those names from `art/intro2/jobs.json`, convert to webp, overwrite; no code change needed.
+- Fonts: Oswald (captions) and Share Tech Mono (briefing lines), both SIL OFL, bundled in `public/intro/fonts/`.
+- Check a cut: add `#introAt=95` to the address. Shareable video: `python3 tools/render_intro.py` writes `docs/intro/intro-preview.mp4` from the same SHOTS table.
 
 ## Music slot
 Drop one file into `public/intro/` named `music.mp3` (or `music.mp4`, `.m4v`, `.m4a`, `.ogg`, `.webm`, `.wav`) and commit it. It plays under the intro automatically and fades out at the end. For an `.mp4` only the soundtrack is used. With no file the intro runs silent.

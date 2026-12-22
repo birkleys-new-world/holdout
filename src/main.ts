@@ -4,7 +4,7 @@ import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { cellAt } from './sim/structures.ts';
 import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
-import { introSeen, playIntro } from './view/intro.ts';
+import { playIntro, type IntroRun } from './view/intro.ts';
 import { Camp } from './view/camp.ts';
 import { Locker } from './view/locker.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
@@ -241,7 +241,13 @@ function showDeath(g: Game) {
 /** A reload is the cleanest way to free the GPU scene. */
 function newWorld(seed: number) { history.replaceState(null, '', seed ? `#seed=${seed}` : location.pathname); location.reload(); }
 
-$('start').addEventListener('click', () => { audio.start(); setPaused(false); });
+let introDone = false, coopIntro: IntroRun | null = null;
+$('start').addEventListener('click', () => {
+  audio.start();
+  // A new solo game opens with the intro (Enter skips); Resume does not.
+  if (!net && !introDone && game && game.sim.tick <= 5) { introDone = true; $('menu').classList.remove('show'); void playIntro().done.then(() => setPaused(false)); return; }
+  setPaused(false);
+});
 $('retry').addEventListener('click', () => net ? net.begin('') : newWorld(0));
 $('again').addEventListener('click', () => net ? net.begin(String(game!.sim.map.seed)) : newWorld(game!.sim.map.seed));
 $('regen').addEventListener('click', () => newWorld(readSeed(($('seed') as HTMLInputElement).value)));
@@ -257,7 +263,14 @@ const hello = (g: Game) => { $('world').textContent = String(g.sim.map.seed); $(
 if (isCoop) {
   let rep: Replica | null = null;
   net = new Connection({
-    start(seed, id) { rep = new Replica(seed, id, net!.send); net!.send({ t: 'ready' }); },
+    start(seed, id, fresh) {
+      rep = new Replica(seed, id, net!.send);
+      if (!fresh) { net!.send({ t: 'ready' }); return; } // joining a running game: straight in
+      // The host just started the world: everyone watches the intro, and the world waits until we are ready.
+      coopIntro = playIntro({ onEnter: () => net!.send({ t: 'skip' }) });
+      void coopIntro.done.then(() => { coopIntro = null; net!.send({ t: 'ready' }); });
+    },
+    skip(n, of, go) { coopIntro?.votes(n, of); if (go) coopIntro?.skip(); },
     full(f) {
       rep!.full(f); const g = game = new Game(rep!.sim.map.seed, rep); hello(g); document.body.classList.add('ingame');
       if (rep!.mismatch) g.hud.banner('World mismatch', 'Your browser built a different map. Try Chrome or Edge');
@@ -273,7 +286,6 @@ if (isCoop) {
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });
-if (!invite.join && !introSeen()) void playIntro(); // first launch only; co-op guests never get it
 (window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held };
 
 let last = performance.now();

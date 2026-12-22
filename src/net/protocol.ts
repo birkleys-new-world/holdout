@@ -17,10 +17,10 @@ export interface SeatInfo { id: number; name: string; host: boolean; here: boole
 export type ToServer =
   | { t: 'hello'; v: number; code: string; host?: string; token: string; name: string; look?: unknown } | { t: 'name'; name: string }
   | { t: 'look'; look: unknown } | { t: 'rdy'; on: boolean; seed?: number }
-  | { t: 'start'; seed: number } | { t: 'ready' } | { t: 'in'; i: WireInput[]; w: number };
+  | { t: 'start'; seed: number } | { t: 'ready' } | { t: 'skip' } | { t: 'in'; i: WireInput[]; w: number };
 export type ToClient =
   | { t: 'no'; why: string } | { t: 'lobby'; you: number; host: boolean; seats: SeatInfo[]; playing: boolean; link: string; go: number }
-  | { t: 'start'; seed: number; you: number; run: number } | ({ t: 'full' } & Full);
+  | { t: 'start'; seed: number; you: number; run: number; fresh?: boolean } | { t: 'skip'; n: number; of: number; go: boolean } | ({ t: 'full' } & Full);
 
 // --- input ---
 const FLAGS = ['fire', 'ads', 'sprint', 'crouch', 'reload', 'check', 'mode', 'shove', 'nade', 'light', 'use', 'bandage', 'vault', 'prone', 'slow'] as const;

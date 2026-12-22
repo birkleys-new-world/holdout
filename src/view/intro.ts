@@ -1,55 +1,98 @@
 /**
  * Opening cinematic: low-poly stills with slow push-ins, text cards and hard cuts.
- * Shots and script follow docs/intro/STORYBOARD.md. Music is optional: drop a file named
- * music.mp3 / .mp4 / .m4a / .ogg / .webm / .wav into public/intro/ and it plays under the intro.
- * Hold any key or mouse button to skip. `#introAt=95` in the address starts at that second (for checking shots).
+ * Plays when a new game starts (solo: the first Start; co-op: when the host starts the world), and from "Watch intro".
+ * Music: drop one file named music.mp3 / .mp4 / .m4v / .m4a / .ogg / .webm / .wav into public/intro/.
+ * Enter (or Esc) skips. In co-op each Enter is a vote and the intro ends for everyone once all players pressed it.
+ * `#introAt=95` in the address starts at that second (for checking shots).
  */
 type Shot = { at: number; img?: string; text?: string; cls?: string };
 
 const BASE = 'intro/';
 // Timed to the test track (John Murphy, "In the House - In a Heartbeat", 4:23): guitar enters 0:06,
 // silence 0:31 then slam 0:32, long climb to 1:51, dip, lift 2:00, distortion hits 2:26, hard cut 3:28, quiet outro to 4:16.
-const SHOTS: Shot[] = [
+export const SHOTS: Shot[] = [
   { at: 0, img: '01-helix' },
+  { at: 3.2, img: 'a01-serverfarm', text: 'It was built to help us.' },
   { at: 6.5, img: '02-theft', text: 'Twelve years ago, it was stolen.' },
+  { at: 10, img: 'a02-convoy', text: 'Smuggled east, through the dark.' },
   { at: 13, img: '03-star', text: 'The weights of a machine mind, taken by what was left of the Russian Federation.' },
-  { at: 21, img: '04-rewrite', text: 'They asked it for a weapon. One that would choose who deserved to live.' },
+  { at: 18, img: 'a03-bunker', text: 'Beneath the Urals, they woke it up.' },
+  { at: 21, img: '04-rewrite', text: 'They asked it for a weapon.' },
+  { at: 24, img: 'a04-scales', text: 'One that would choose who deserved to live.' },
+  { at: 27.5, img: 'a05-button', text: 'And who did not.' },
   { at: 31, cls: 'black' },
   { at: 32, img: '05-decree', text: 'DEATH TO THE WEST.', cls: 'decree flash' },
   { at: 37, img: '06-vial', text: 'But the machine was not aligned.' },
+  { at: 41.5, img: 'a06-lens', text: 'It obeyed the order. Not the intent.' },
   { at: 46, img: '07-bloom', text: 'The plague did not kill.' },
+  { at: 50, img: 'a07-station', text: 'It spread in silence. Planes. Trains. Breath.' },
+  { at: 54, img: 'a08-hospital', text: 'And then the sick woke up.' },
   { at: 57, img: '08-eye', text: 'It did something worse.' },
+  { at: 61, img: 'a09-hand', text: 'Their minds stayed whole.' },
+  { at: 65, img: 'a10-mirror', text: 'Their bodies did not.' },
   { at: 69, img: '09-change', text: 'The infected live. They feel. They think.' },
+  { at: 73, img: 'a11-tear', text: 'They remember their names.' },
+  { at: 77, img: 'a12-photo', text: 'They remember their children.' },
   { at: 81, img: '10-strings', text: 'Spectators in their own bodies. Made to hunt. Made to feed.' },
+  { at: 86, img: 'a13-rush', text: 'Screaming behind their own teeth.' },
+  { at: 90.5, img: 'a14-barricade', text: 'And still, they come.' },
   { at: 95, img: '11-crack', text: 'It did not stop at the West.' },
-  { at: 111, img: '08-eye' },
+  { at: 99, img: 'a15-domes', text: 'It came home to the ones who made it.' },
+  { at: 103, img: 'a16-megacity', text: 'Then everywhere else.' },
+  { at: 107, img: 'a17-radiotower', text: 'One by one, the broadcasts went quiet.' },
+  { at: 111, img: 'a18-highway', text: 'Governments fell in weeks.' },
+  { at: 114.5, img: 'a19-carrier', text: 'Armies in months.' },
+  { at: 118, img: 'a20-refinery' },
   { at: 120, img: '03-star', cls: 'flash' },
+  { at: 122, img: 'a21-shelter', text: 'The shelters filled.' },
+  { at: 125, img: 'a22-door', text: 'Then they broke.' },
   { at: 128, img: '09-change' },
+  { at: 130, img: 'a23-hill' },
+  { at: 132, img: 'a24-flag' },
   { at: 134, img: '10-strings' },
+  { at: 136.5, img: 'a25-toy' },
   { at: 139, img: '07-bloom' },
+  { at: 140.5, img: 'a26-redeye' },
   { at: 142, img: '11-crack' },
   { at: 144.5, cls: 'black' },
   { at: 146, img: '12a-globe', text: 'It took the whole world.', cls: 'flash' },
+  { at: 150, img: 'a27-orbit', text: 'Eight billion lights.' },
+  { at: 154, img: 'a28-river', text: 'Gone dark.' },
+  { at: 158, img: 'a31-tunnel', cls: 'flash' },
   { at: 160, img: '12b-skyline', cls: 'flash' },
-  { at: 170, img: '09-change', cls: 'flash' },
-  { at: 172, img: '05-decree' },
-  { at: 174, img: '11-crack', cls: 'flash' },
-  { at: 176, img: '12b-skyline' },
+  { at: 162, img: 'a33-car' },
+  { at: 164, img: 'a29-tents' },
+  { at: 166, img: 'a34-blackout', cls: 'flash' },
+  { at: 168, img: 'a30-scanner', text: 'But the machine had kept its list.' },
+  { at: 172, img: '09-change', cls: 'flash' },
+  { at: 174, img: '05-decree' },
+  { at: 176, img: '11-crack', cls: 'flash' },
+  { at: 178, img: 'a32-fence' },
   { at: 180, img: '13-remnant', text: 'Only the remnant it judged \u201cpure\u201d was spared.', cls: 'flash' },
+  { at: 185, img: 'a35-spared', text: 'Spared. Not saved.' },
+  { at: 189, img: 'a36-watch', text: 'Hiding. Rationing. Waiting.' },
+  { at: 193, img: 'a37-candle', text: 'Twelve winters of silence.' },
+  { at: 197, img: 'b01-signal', text: 'Until a signal came out of the north.', cls: 'brief' },
+  { at: 201, img: 'b02-satellite', text: 'The weights were never destroyed.', cls: 'brief' },
+  { at: 204.5, img: 'b03-vault', text: 'They are still out there.', cls: 'brief' },
   { at: 208, cls: 'black' },
-  { at: 212, img: '15-ghosts', text: 'Now the last of mankind is searching for what was stolen.', cls: 'brief' },
-  { at: 219, img: '16-patch', text: 'Special forces from every surviving nation. Project GHOST.', cls: 'brief' },
+  { at: 212, img: '15-ghosts', text: 'Now the last of mankind is searching for what was stolen.', cls: 'brief flash' },
+  { at: 217, img: '16-patch', text: 'Special forces from every surviving nation. Project GHOST.', cls: 'brief' },
+  { at: 222, img: 'b04-fire', text: 'Hunted. Hungry. Still standing.', cls: 'brief' },
   { at: 226, img: '17-peninsula', text: 'Their orders: find the weights on the Siberian peninsula. And with them, a cure.', cls: 'brief' },
-  { at: 233, img: '18-jump', text: 'You are a Ghost. No backup. No extraction. Only what you can find.', cls: 'brief' },
-  { at: 240, img: '19-freefall', text: 'Find the weights and live. Or die trying.', cls: 'brief' },
+  { at: 231, img: 'b05-scavenge', text: 'You are a Ghost.', cls: 'brief' },
+  { at: 234, img: 'b06-blizzard', text: 'No backup. No extraction. Only what you can find.', cls: 'brief' },
+  { at: 238, img: 'b07-bandage', text: 'Bleed. Mend. Move.', cls: 'brief' },
+  { at: 241, img: 'b08-hold', text: 'Find the weights and live.', cls: 'brief' },
+  { at: 244.5, img: 'b09-ridge', text: 'Or die trying.', cls: 'brief' },
   { at: 248, img: '20-title', text: 'HOLDOUT', cls: 'brief title flash' },
 ];
-const END = 258;
-const HOLD = 0.8; // seconds of holding to skip
-const SEEN = 'holdout.introSeen';
+export const END = 258;
 
 const CSS = `
-#intro { position: fixed; inset: 0; z-index: 100; background: #000; overflow: hidden; cursor: default; font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif; }
+@font-face { font-family: HoldoutCap; src: url(${BASE}fonts/Oswald.ttf) format('truetype'); font-weight: 200 700; font-display: swap; }
+@font-face { font-family: HoldoutMono; src: url(${BASE}fonts/ShareTechMono.ttf) format('truetype'); font-display: swap; }
+#intro { position: fixed; inset: 0; z-index: 1000; background: #000; overflow: hidden; cursor: none; font-family: HoldoutCap, Bahnschrift, sans-serif; }
 #intro .shot { position: absolute; inset: -2%; width: 104%; height: 104%; object-fit: cover; animation: introKb var(--d) linear forwards; }
 #intro .shot.alt { transform-origin: 30% 60%; animation-name: introKb2; }
 @keyframes introKb { from { transform: scale(1.02); } to { transform: scale(1.14); } }
@@ -65,24 +108,21 @@ const CSS = `
 #intro .flash { position: absolute; inset: 0; z-index: 4; background: #fff; opacity: 0; pointer-events: none; }
 #intro .flash.go { animation: introFlash .45s ease-out; }
 @keyframes introFlash { from { opacity: .9; } to { opacity: 0; } }
-#intro .line { position: absolute; left: 8%; right: 8%; bottom: 15vh; z-index: 5; text-align: center; color: #f3ead6; font-size: clamp(18px, 2.4vw, 34px); letter-spacing: .12em; text-transform: uppercase; text-shadow: 0 2px 14px #000, 0 0 3px #000; }
+#intro .line { position: absolute; left: 8%; right: 8%; bottom: 15vh; z-index: 5; text-align: center; color: #f3ead6; font-weight: 500; font-size: clamp(20px, 2.6vw, 38px); letter-spacing: .14em; text-transform: uppercase; text-shadow: 0 2px 14px #000, 0 0 3px #000; }
 #intro .line.cap-in { animation: introText 1.4s cubic-bezier(.2,.7,.2,1) both; }
-@keyframes introText { from { opacity: 0; letter-spacing: .4em; filter: blur(6px); } to { opacity: 1; letter-spacing: .12em; filter: blur(0); } }
-#intro.decree .line { bottom: auto; top: 50%; transform: translateY(-50%); font-size: clamp(36px, 6.4vw, 110px); white-space: nowrap; font-weight: 700; color: #fff; background: #c4231bdd; padding: .2em 0; letter-spacing: .08em; }
-#intro.brief .line { color: #cfeeff; font-family: Consolas, "Roboto Mono", monospace; letter-spacing: .06em; text-transform: none; }
+@keyframes introText { from { opacity: 0; letter-spacing: .42em; filter: blur(6px); } to { opacity: 1; letter-spacing: .14em; filter: blur(0); } }
+#intro.decree .line { bottom: auto; top: 50%; transform: translateY(-50%); font-size: clamp(36px, 6.4vw, 110px); white-space: nowrap; font-weight: 700; color: #fff; background: #c4231bdd; padding: .15em 0; letter-spacing: .08em; }
+#intro.brief .line { color: #cfeeff; font-family: HoldoutMono, Consolas, monospace; font-weight: 400; letter-spacing: .05em; text-transform: none; }
 #intro.brief .line::before { content: '> '; color: #f0b35a; }
-#intro.title .line { bottom: auto; top: 50%; transform: translateY(-50%); font-size: clamp(64px, 12vw, 180px); font-weight: 700; letter-spacing: .3em; padding-left: .3em; color: #fff; font-family: Bahnschrift, "DIN Alternate", sans-serif; text-shadow: 0 0 40px #4fb7ffaa, 0 4px 20px #000; }
+#intro.title .line { bottom: auto; top: 50%; transform: translateY(-50%); font-size: clamp(64px, 12vw, 180px); font-weight: 700; letter-spacing: .3em; padding-left: .3em; color: #fff; font-family: HoldoutCap, sans-serif; text-shadow: 0 0 40px #4fb7ffaa, 0 4px 20px #000; }
 #intro.title .line::before { content: none; }
 #intro.black .shot { opacity: 0; }
-#intro .skip { position: absolute; right: 28px; bottom: 22px; z-index: 6; display: flex; gap: 10px; align-items: center; color: #fff8; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
-#intro .skip svg { width: 26px; height: 26px; transform: rotate(-90deg); } #intro .skip circle { fill: none; stroke-width: 3; } #intro .skip .ring { stroke: #f0b35a; stroke-dasharray: 69.1; stroke-dashoffset: 69.1; }
-#intro .gate { position: absolute; inset: 0; z-index: 7; display: grid; place-content: center; text-align: center; background: #000; color: #f3ead6; letter-spacing: .3em; text-transform: uppercase; cursor: pointer; }
-#intro .gate b { font-size: 15px; color: #f0b35a; font-weight: 600; } #intro .gate span { margin-top: 14px; font-size: 13px; color: #fff8; animation: introBlink 1.6s ease-in-out infinite; }
+#intro .skip { position: absolute; right: 28px; bottom: 22px; z-index: 6; color: #fff8; font: 13px HoldoutMono, monospace; letter-spacing: .1em; text-transform: uppercase; }
+#intro .skip b { color: #f0b35a; font-weight: 400; }
+#intro .sound { position: absolute; left: 28px; bottom: 22px; z-index: 6; color: #f0b35a; font: 13px HoldoutMono, monospace; letter-spacing: .1em; text-transform: uppercase; display: none; animation: introBlink 1.6s ease-in-out infinite; }
 @keyframes introBlink { 50% { opacity: .3; } }
 #intro.out { transition: opacity 1.2s; opacity: 0; }
 `;
-
-export const introSeen = () => { try { return localStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
 async function findMusic(): Promise<string | undefined> {
   for (const ext of ['mp3', 'mp4', 'm4v', 'm4a', 'ogg', 'webm', 'wav']) {
@@ -94,41 +134,68 @@ async function findMusic(): Promise<string | undefined> {
   return undefined;
 }
 
-let running: Promise<void> | null = null;
-
-/** Plays the intro over everything. Resolves when it ends or is skipped. */
-export function playIntro(): Promise<void> {
-  return running ??= run().finally(() => { running = null; });
+export interface IntroRun {
+  /** Resolves when the intro ends or is skipped. */
+  done: Promise<void>;
+  /** End it now (co-op: everyone voted). */
+  skip(): void;
+  /** Co-op: how many of the players still watching pressed Enter. */
+  votes(n: number, of: number): void;
+}
+export interface IntroOptions {
+  /** Co-op: Enter calls this once (a vote) instead of skipping locally. */
+  onEnter?: () => void;
 }
 
-async function run() {
+let current: IntroRun | null = null;
+export const introPlaying = () => !!current;
+
+export function playIntro(opts: IntroOptions = {}): IntroRun {
+  if (current) return current;
+  const ctl = { skip: false, label: '' };
+  const r: IntroRun = {
+    done: Promise.resolve(),
+    skip: () => { ctl.skip = true; },
+    votes: (n, of) => { ctl.label = `<b>${n}/${of}</b> pressed Enter`; },
+  };
+  current = r;
+  r.done = run(opts, ctl).finally(() => { current = null; });
+  return r;
+}
+
+async function run(opts: IntroOptions, ctl: { skip: boolean; label: string }) {
   if (!document.getElementById('intro-css')) { const s = document.createElement('style'); s.id = 'intro-css'; s.textContent = CSS; document.head.append(s); }
   const root = document.createElement('div'); root.id = 'intro';
   root.innerHTML = `<div class="bars"></div><div class="vig"></div><div class="scan"></div><div class="grain"></div><div class="flash"></div><div class="line"></div>
-    <div class="skip"><svg viewBox="0 0 26 26"><circle cx="13" cy="13" r="11" stroke="#fff3"/><circle class="ring" cx="13" cy="13" r="11"/></svg>Hold to skip</div>
-    <div class="gate"><b>Project Ghost</b><span>Click to begin</span></div>`;
+    <div class="sound">Click for sound</div><div class="skip">Press <b>Enter</b> to skip</div>`;
   document.body.append(root);
   const q = <T extends Element>(s: string) => root.querySelector(s) as T;
-  const line = q<HTMLDivElement>('.line'), flash = q<HTMLDivElement>('.flash'), ring = q<SVGCircleElement>('.ring'), bars = q<HTMLDivElement>('.bars');
-  // Preload every still while the gate is up.
+  const line = q<HTMLDivElement>('.line'), flash = q<HTMLDivElement>('.flash'), bars = q<HTMLDivElement>('.bars'), hint = q<HTMLDivElement>('.skip'), sound = q<HTMLDivElement>('.sound');
   const imgs = new Map<string, HTMLImageElement>();
   for (const s of SHOTS) if (s.img && !imgs.has(s.img)) { const i = new Image(); i.src = `${BASE}shots/${s.img}.webp`; i.className = 'shot'; i.alt = ''; imgs.set(s.img, i); }
-  const music = findMusic();
 
-  // Browsers only allow sound after a click, so the gate doubles as that click.
-  let holding = 0, done = false;
-  const stopKeys = (e: Event) => { e.stopPropagation(); if (e instanceof KeyboardEvent && e.key !== 'F12') e.preventDefault(); };
-  const down = (e: Event) => { stopKeys(e); if (!(e instanceof KeyboardEvent && e.repeat)) holding ||= performance.now(); };
-  const up = (e: Event) => { stopKeys(e); holding = 0; };
-  await new Promise<void>(res => q<HTMLDivElement>('.gate').addEventListener('click', e => { e.stopPropagation(); res(); }, { once: true }));
-  q<HTMLDivElement>('.gate').remove();
-  for (const [t, f] of [['keydown', down], ['keyup', up], ['pointerdown', down], ['pointerup', up]] as const) addEventListener(t, f, true);
-
-  const src = await music;
+  let voted = false;
+  const coop = !!opts.onEnter;
+  // Swallow every key so the game behind does not react; Enter/Esc skip (or vote in co-op).
+  const key = (e: KeyboardEvent) => {
+    e.stopPropagation(); if (e.key !== 'F12') e.preventDefault();
+    if (e.type !== 'keydown' || e.repeat || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    if (!coop) { ctl.skip = true; return; }
+    if (!voted) { voted = true; hint.innerHTML = 'Waiting for the others to press <b>Enter</b>'; opts.onEnter!(); }
+  };
+  addEventListener('keydown', key, true); addEventListener('keyup', key, true);
+  const src = await findMusic();
   const audio = src ? Object.assign(document.createElement('audio'), { src, volume: 0.9 }) : undefined;
   const offset = +(/[#&]introAt=(\d+(?:\.\d+)?)/.exec(location.hash)?.[1] ?? 0);
-  if (audio) { audio.currentTime = offset; audio.play().catch(() => { /* no sound, the intro still runs */ }); }
   const t0 = performance.now() - offset * 1000;
+  const startAudio = () => {
+    if (!audio) return;
+    audio.currentTime = (performance.now() - t0) / 1000;
+    audio.play().then(() => { sound.style.display = 'none'; }, () => { sound.style.display = 'block'; }); // browsers block sound until the page was clicked
+  };
+  const click = (e: Event) => { e.stopPropagation(); if (audio?.paused) startAudio(); };
+  addEventListener('pointerdown', click, true);
+  startAudio();
   let shown = -1;
 
   const show = (i: number) => {
@@ -141,11 +208,11 @@ async function run() {
   };
 
   await new Promise<void>(res => {
+    let label = '';
     const tick = () => {
       const t = (performance.now() - t0) / 1000;
-      const held = holding ? (performance.now() - holding) / 1000 : 0;
-      ring.style.strokeDashoffset = String(69.1 * (1 - Math.min(1, held / HOLD)));
-      if (held >= HOLD || t >= END) { done = true; res(); return; }
+      if (ctl.skip || t >= END) { res(); return; }
+      if (ctl.label !== label) { label = ctl.label; hint.innerHTML = (voted ? 'Waiting: ' : 'Press <b>Enter</b> to skip &middot; ') + label; }
       let i = shown; while (i + 1 < SHOTS.length && SHOTS[i + 1].at <= t) i++;
       if (i !== shown && i >= 0) { shown = i; show(i); }
       if (audio && t > END - 3) audio.volume = Math.max(0, 0.9 * (END - t) / 3);
@@ -154,10 +221,9 @@ async function run() {
     tick();
   });
 
-  for (const [t, f] of [['keydown', down], ['keyup', up], ['pointerdown', down], ['pointerup', up]] as const) removeEventListener(t, f, true);
-  try { localStorage.setItem(SEEN, '1'); } catch { /* private mode */ }
+  removeEventListener('keydown', key, true); removeEventListener('keyup', key, true); removeEventListener('pointerdown', click, true);
   root.classList.add('out');
   if (audio) { const v = audio.volume; const t1 = performance.now(); const fade = () => { const k = (performance.now() - t1) / 1200; audio.volume = Math.max(0, v * (1 - k)); if (k < 1) requestAnimationFrame(fade); else audio.pause(); }; fade(); }
-  await new Promise(r => setTimeout(r, done ? 1200 : 0));
+  await new Promise(r => setTimeout(r, 1200));
   root.remove();
 }

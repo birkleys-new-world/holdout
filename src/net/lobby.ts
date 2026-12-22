@@ -12,7 +12,7 @@ const myName = () => sessionStorage.getItem('holdout.name') ?? store.get('holdou
 /** Remembered per tab, so a reload takes you back to your own character and two tabs can be two players. */
 function token() { let t = sessionStorage.getItem('holdout.token'); if (!t) { t = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16)).join(''); sessionStorage.setItem('holdout.token', t); } return t; }
 
-export interface Handlers { start(seed: number, id: number): void; full(f: Full): void; snapshot(b: Uint8Array): void; seats(s: SeatInfo[], go: number, playing: boolean): void; lost(text: string): void }
+export interface Handlers { start(seed: number, id: number, fresh: boolean): void; skip(n: number, of: number, go: boolean): void; full(f: Full): void; snapshot(b: Uint8Array): void; seats(s: SeatInfo[], go: number, playing: boolean): void; lost(text: string): void }
 export class Connection {
   host = false; you = 0; seats: SeatInfo[] = []; private ws: WebSocket | null = null; private run = 0; private on: Handlers; private ended = false; private tries = 0; private joined = false;
   constructor(on: Handlers) {
@@ -46,7 +46,8 @@ export class Connection {
       case 'lobby': this.joined = true; this.host = m.host; this.you = m.you; this.seats = m.seats; this.draw(m.link, m.playing); this.on.seats(m.seats, m.go, m.playing); break;
       case 'start':
         if (this.run) { this.ended = true; location.reload(); return; } // a new world: start from a clean page
-        this.run = m.run; this.status('Building the world'); setTimeout(() => this.on.start(m.seed, m.you), 30); break;
+        this.run = m.run; this.status('Building the world'); setTimeout(() => this.on.start(m.seed, m.you, !!m.fresh), 30); break;
+      case 'skip': this.on.skip(m.n, m.of, m.go); break;
       case 'full': this.status(''); this.on.full(m); break;
     }
   }

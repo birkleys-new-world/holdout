@@ -1,0 +1,416 @@
+[
+ {
+  "name": "holdout-intro-a01-serverfarm",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a vast server farm half buried in snow at night, rows of blinking lights.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a02-convoy",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a convoy of military trucks driving east through a dark snowy forest road, headlights cutting the night.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a03-bunker",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: an underground bunker laboratory carved into a mountain, scientist silhouettes around a glowing machine core.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a04-scales",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a giant balance scale; one pan holds a small glowing DNA strand, the other a pile of grey DNA strands.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a05-button",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a gloved hand hovering over a large red button on a steel console.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a06-lens",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a cold machine camera lens in macro, a red iris inside it, reflecting a tiny world map.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a07-station",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a crowded train station hall with many tiny commuter silhouettes, a faint red haze drifting over them.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a08-hospital",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a long row of hospital beds under hard overhead lamps, shapes beneath white sheets.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a09-hand",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a human hand trembling, the other hand gripping its wrist trying to hold it back.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a10-mirror",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a person's silhouette looking into a cracked mirror; the reflection is hunched and distorted.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a11-tear",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: close profile silhouette of a face in shadow, a single bright tear running down the cheek.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a12-photo",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a cracked framed family photograph lying on a dusty floor, the people shown as simple silhouettes.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a13-rush",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a crowd of hunched infected silhouettes sprinting down a narrow street toward camera.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a14-barricade",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a boarded-up wooden door straining inward, many hand silhouettes pressing against the planks.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a15-domes",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: onion-domed cathedral skyline at night going dark, red sky.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a16-megacity",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a dense megacity skyline of towers at night with the lights going out district by district.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a17-radiotower",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a tall radio broadcast tower in a storm, its red light blinking out.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a18-highway",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: an empty multi-lane highway jammed with abandoned cars stretching to the horizon.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a19-carrier",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a huge aircraft carrier adrift in a grey sea, listing, no crew.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a20-refinery",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: an oil refinery burning at night, huge column of black smoke.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a21-shelter",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: an underground shelter packed with tired civilians sitting on benches in dim light.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a22-door",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a massive round shelter blast door dented and bulging inward.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a23-hill",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a horde of silhouettes pouring over a hilltop against a red sky.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a24-flag",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a torn blank flag on a bent pole in a burned field, wind blowing.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a25-toy",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a small child's teddy bear sitting alone in the snow on an empty street.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a26-redeye",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: macro of a human eye with a red-tinted iris, calm and aware, faceted reflections.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a27-orbit",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: the night side of the Earth seen from orbit with almost no city lights left.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a28-river",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: an aerial view of a dense river of figures flowing through city streets between dark towers.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a29-tents",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: rows of abandoned refugee tents in mud, flapping in the wind.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a30-scanner",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a security gate with a glowing DNA scanner arch; a few people pass through lit, others stand in shadow.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a31-tunnel",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a subway tunnel with an abandoned train, red emergency light, shapes moving in the dark.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a32-fence",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: hands gripping a chain-link fence topped with razor wire, silhouettes beyond it.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a33-car",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a burning car on its side in an empty intersection at night.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a34-blackout",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: aerial view of a coastal city in total blackout, only fires glowing.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a35-spared",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a survivor silhouette staring at their own unchanged hands in a ruined room.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a36-watch",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: survivors on a rooftop behind sandbags watching a horde pass in the street below.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-a37-candle",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a single candle in the window of a ruined house at night in snow.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b01-signal",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: an old field radio on a table in a dark bunker, its amber dial glowing, receiving a faint signal.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b02-satellite",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: a satellite-image style view of a remote Siberian peninsula with a glowing amber target marker.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b03-vault",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: a sealed steel data vault door embedded in a wall of ice, frost on its bolts.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b04-fire",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: a small team of special forces operators with mixed gear huddled around a small fire inside a ruined cabin, rifles leaning on the wall.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b05-scavenge",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: a lone operator searching an abandoned farmhouse kitchen by flashlight, backpack and rifle slung.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b06-blizzard",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: a lone operator with rifle and heavy pack trudging through a blizzard across open tundra, face covered.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b07-bandage",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: close-up of gloved hands wrapping a bandage around a forearm by firelight.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b08-hold",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: an operator bracing a barricaded doorway with a rifle raised, dark shapes moving in the snow outside.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-b09-ridge",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, gritty survival mood: dark navy, grey-blue and snow-white palette, thin cyan wireframe and map-grid overlays, cold dawn light with one warm amber accent, wide cinematic framing, grounded and realistic, no aircraft, no parachutes. no text, no letters, no logos, no watermark. Subject: an operator crouched on a ridge at dawn looking down at a ruined snowy town, rifle across knees.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ }
+]

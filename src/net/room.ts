@@ -30,6 +30,8 @@ export class Room {
   /** Ticks left on the countdown once everyone is ready (0: not counting), and the host's seed for it. */
   go = 0; pick = 0;
   code: string; hostKey: string; link = ''; seats = new Map<number, Seat>(); sim: Sim | null = null; run = 0;
+  /** Seats that pressed Enter to skip the intro of this run. */
+  skips = new Set<number>();
   private w = new Writer(); private pub = new Map<number, string>(); private ground = new Set<number>(); private base = 0; private check = 0;
   constructor(code: string, hostKey: string) { this.code = code; this.hostKey = hostKey; }
 
@@ -61,7 +63,7 @@ export class Room {
     seat.link = null; seat.ready = false; seat.queue = [];
     const p = this.sim?.players.get(seat.id);
     if (p) p.away = true; else if (!this.sim) this.seats.delete(seat.id); // mid-game the seat is kept: everyone reloads when a new world starts
-    this.lobby();
+    this.lobby(); this.skipCheck();
   }
   message(seat: Seat, m: ToServer) {
     switch (m?.t) {
@@ -70,6 +72,7 @@ export class Room {
       case 'ready': this.ready(seat); break;
       case 'look': seat.look = sanitizeLook(m.look); this.lobby(); break;
       case 'rdy': if (!this.sim) { seat.rdy = !!m.on; if (seat.host && Number.isFinite(m.seed) && m.seed! > 0) this.pick = Math.floor(m.seed!) % 1e9 || 1; this.lobby(); } break;
+      case 'skip': if (this.sim && !seat.ready) { this.skips.add(seat.id); this.skipCheck(); } break;
       case 'in':
         if (!seat.ready || !Array.isArray(m.i)) break;
         seat.watch = Number(m.w) || 0;
@@ -87,9 +90,9 @@ export class Room {
   start(seed: number) {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
-    const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++;
+    const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
     this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); sim.touched.clear(); sim.builds.moved.clear();
-    for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run }); }
+    for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
   private ready(seat: Seat) {
@@ -107,6 +110,14 @@ export class Room {
     if (!this.go) { this.go = GO_TICKS; this.lobby(); return; }
     if (--this.go <= 0) { this.start(this.pick || 1 + Math.floor(Math.random() * 1e6)); return; }
     if (this.go % 60 === 0) this.lobby();
+  }
+  /** The intro ends for everyone once every connected player still watching it pressed Enter. Players who are in already do not count. */
+  private skipCheck() {
+    if (!this.sim || !this.skips.size) return;
+    const watching = [...this.seats.values()].filter(s => s.link && !s.ready);
+    const n = watching.filter(s => this.skips.has(s.id)).length, of = watching.length, go = of > 0 && n >= of;
+    for (const s of watching) s.tell({ t: 'skip', n, of, go });
+    if (go) this.skips.clear();
   }
   get live() { return !!this.sim && [...this.seats.values()].some(s => s.ready); }
 
