@@ -15,6 +15,7 @@ import { createPlayer, updatePlayer, type Player, type PlayerInput } from './pla
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { newStory, placeStory, type Story } from './story.ts';
+import { placeSide } from './side.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Builds, type Built } from './builds.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
@@ -164,6 +165,7 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
+    if (this.endless) placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1);
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
@@ -176,6 +178,7 @@ export class Sim {
     // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
     this.tag(this.world.createCollider(RAPIER.ColliderDesc.cuboid(TILE / 2 + 0.5, 0.5, TILE / 2 + 0.5).setTranslation(i * TILE, -0.5, j * TILE).setCollisionGroups(GROUPS.world).setFriction(0.9)), { kind: 'static', mat: 'fabric' });
     this.pages.set(i, j, m.ground);
+    const tilePois = m.pois.slice();
     for (const p of m.pois) { p.id = W.pois.length; W.pois.push(p); }
     for (const k of ['roads', 'lamps', 'buildings', 'trees', 'rocks', 'tents'] as const) for (const o of m[k]) (W[k] as unknown[]).push(o);
     for (let k = from.b; k < st.blocks.length; k++) fresh.push(st.blocks[k].cell);
@@ -185,6 +188,7 @@ export class Sim {
     this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
+    placeSide(this, i, j, tilePois, t.c, t.c1);
     return t;
   }
   /** The nearest missing tile within reach of a player, if any. */

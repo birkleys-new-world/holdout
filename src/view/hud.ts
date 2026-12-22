@@ -1,4 +1,4 @@
-import { BY_ID, readyEnding } from '../sim/story.ts';
+import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, strippable } from '../sim/builds.ts';
 import { bestMelee, CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
@@ -90,7 +90,7 @@ export class Hud {
     else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : plates && sim.st.plainBoard(it.w) ? `${E}Hold to bolt a plate on, tap to pry` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
-    else if (it?.kind === 'note') tip = `${E}Read: ${esc(BY_ID.get(it.n.id)?.title ?? '')}`;
+    else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);

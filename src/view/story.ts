@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim.ts';
 import type { Cmd } from '../sim/player.ts';
-import { BY_ID, cardsOf, isOpen, type Doc, type Form } from '../sim/story.ts';
+import { cardsOf, docOf, isOpen, type Doc, type Form, type Note } from '../sim/story.ts';
 import { DOCS, ENDINGS } from '../sim/story-data.ts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -57,15 +57,20 @@ export class StoryView {
       const b = (e.target as HTMLElement).closest('button'); if (b && this.open) { this.send({ c: 'pick', id: this.open.id, k: +b.dataset.k! }); b.parentElement!.innerHTML = '<p class="did">…</p>'; return; }
       if (e.target === this.read) this.close();
     });
-    this.book.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('[data-id]') as HTMLElement | null; if (b) this.show(BY_ID.get(b.dataset.id!)!); });
+    this.book.addEventListener('click', e => { const b = (e.target as HTMLElement).closest('[data-id]') as HTMLElement | null; if (b) this.show(docOf(this.sim, b.dataset.id!)!); });
     this.end.addEventListener('click', e => { if ((e.target as HTMLElement).tagName === 'BUTTON') { this.end.classList.remove('on'); this.card = -1; } else this.next(); });
-    const paper = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, emissive: 0x8a8068, emissiveIntensity: 0.5, roughness: 0.9 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x23282a, emissive: 0x2f6a62, emissiveIntensity: 0.6, roughness: 0.5 });
-    for (const n of sim.story.notes) {
-      const d = BY_ID.get(n.id)!, tape = d.form === 'tape' || d.form === 'radio';
-      const m = new THREE.Mesh(tape ? new THREE.BoxGeometry(0.16, 0.05, 0.11) : new THREE.BoxGeometry(0.24, 0.015, 0.32), tape ? dark : paper);
-      m.position.set(n.x, tape ? 0.03 : 0.01, n.z); m.rotation.y = (n.x * 7.1 + n.z * 3.3) % 6.28; m.visible = false; scene.add(m); this.meshes.set(n.id, m);
-    }
+    this.scene = scene;
+    for (const n of sim.story.notes) this.mesh(n);
+  }
+  private scene: THREE.Scene;
+  private paper = new THREE.MeshStandardMaterial({ color: 0xe8e0cc, emissive: 0x8a8068, emissiveIntensity: 0.5, roughness: 0.9 });
+  private dark = new THREE.MeshStandardMaterial({ color: 0x23282a, emissive: 0x2f6a62, emissiveIntensity: 0.6, roughness: 0.5 });
+  /** A page lying in the world. Side pages arrive as tiles are built, so they get theirs on first sight. */
+  private mesh(n: Note) {
+    const d = docOf(this.sim, n.id)!, tape = d.form === 'tape' || d.form === 'radio';
+    const m = new THREE.Mesh(tape ? new THREE.BoxGeometry(0.16, 0.05, 0.11) : new THREE.BoxGeometry(0.24, 0.015, 0.32), tape ? this.dark : this.paper);
+    m.position.set(n.x, tape ? 0.03 : 0.01, n.z); m.rotation.y = (n.x * 7.1 + n.z * 3.3) % 6.28; m.visible = false; this.scene.add(m); this.meshes.set(n.id, m);
+    return m;
   }
   get busy() { return this.read.classList.contains('on') || this.end.classList.contains('on'); }
   /** Keys: E/Esc close the page, J the journal; ending cards take any key. */
@@ -90,19 +95,26 @@ export class StoryView {
   }
   private renderBook() {
     const s = this.sim.story, docs = DOCS.filter(d => s.read.includes(d.id));
-    const leads = [...new Set(s.notes.filter(n => { const d = BY_ID.get(n.id)!; return !d.hidden && isOpen(this.sim, d); }).map(n => this.sim.map.pois[n.poi]?.name))].filter(Boolean);
+    const leadsOf = (l: Note[]) => [...new Set(l.filter(n => { const d = docOf(this.sim, n.id)!; return !d.hidden && isOpen(this.sim, d); }).map(n => this.sim.map.pois[n.poi]?.name))].filter(Boolean);
+    const leads = leadsOf(s.notes);
     let h = `<div class="bk"><div class="k" style="letter-spacing:.2em;opacity:.6;font-size:12px">JOURNAL · ${docs.length} of ${DOCS.length} found</div>`;
     h += `<h3>Leads</h3>${leads.length ? leads.map(l => `<div class="lead">${esc(l!)}</div>`).join('') : `<div class="lead">${docs.length ? 'Nothing marked. Keep looking' : 'Look in houses and stations for anything written down'}</div>`}`;
     for (let a = 1; a < ACTS.length; a++) {
       const l = docs.filter(d => d.act === a); if (!l.length) continue;
       h += `<h3>${ACTS[a]}</h3>` + l.map(d => `<button class="it" data-id="${d.id}">${esc(d.title)}<small>${FORM[d.form]} · ${esc(d.by)}</small></button>`).join('');
     }
+    const side = s.read.map(id => s.docs.get(id)).filter((d): d is Doc => !!d), sideLeads = leadsOf(s.extra);
+    if (side.length || sideLeads.length) {
+      h += `<h3>Side stories</h3>` + sideLeads.map(l => `<div class="lead">${esc(l!)}</div>`).join('');
+      const groups = new Map<string, Doc[]>(); for (const d of side) { const k = d.side!.q; groups.set(k, [...(groups.get(k) ?? []), d]); }
+      for (const [k, l] of groups) h += (k === 'lore' ? '' : `<div class="k" style="margin-top:.8em;opacity:.6;font-size:11px">${esc(l[0].side!.title)}</div>`) + l.map(d => `<button class="it" data-id="${d.id}">${esc(d.title)}<small>${FORM[d.form]} · ${esc(d.by)}</small></button>`).join('');
+    }
     if (s.ended) h += `<h3>Ending</h3><div class="lead">${esc(ENDINGS.find(e => e.id === s.ended)?.title ?? '')}</div>`;
     this.book.innerHTML = h + '</div>';
   }
   onEvent(e: SimEvent, me: number, msg: (s: string) => void) {
     if (e.t === 'story') {
-      const d = BY_ID.get(e.id); if (!d) return;
+      const d = docOf(this.sim, e.id); if (!d) return;
       if (e.p === me) this.show(d); else msg(`${this.sim.players.get(e.p)?.name ?? 'Someone'} found "${d.title}". J to read it`);
       if (this.book.classList.contains('on')) this.renderBook();
     } else if (e.t === 'pick') { if (this.open?.id === e.id) { this.show(this.open); const pg = this.read.querySelector('.pg'); if (pg) pg.scrollTop = pg.scrollHeight; } }
@@ -121,8 +133,8 @@ export class StoryView {
     requestAnimationFrame(() => { this.end.querySelector('p')?.classList.add('on'); const b = this.end.querySelector('button') as HTMLElement | null; if (b) b.style.display = 'inline-block'; });
   }
   update(dt: number, time: number) {
-    for (const n of this.sim.story.notes) {
-      const m = this.meshes.get(n.id)!, d = BY_ID.get(n.id)!; m.visible = isOpen(this.sim, d);
+    for (const n of [...this.sim.story.notes, ...this.sim.story.extra]) {
+      const m = this.meshes.get(n.id) ?? this.mesh(n), d = docOf(this.sim, n.id)!; m.visible = isOpen(this.sim, d);
       if (m.visible) (m.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.35 + 0.25 * Math.sin(time * 2.2);
     }
     if (this.card >= 0 && this.card < this.cards.length && (this.cardT += dt) > 3.2 + this.cards[this.card].length * 0.045) this.next();
