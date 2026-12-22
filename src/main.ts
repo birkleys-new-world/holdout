@@ -31,7 +31,7 @@ const SH = 29;
 const held = new Set<string>(), tapped = new Set<string>();
 const mouse = { x: innerWidth / 2, y: innerHeight / 2 - 120 };
 let crouch = false, prone = false, walk = false, slot = -1, zoom = 22, playing = false;
-const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', KeyG: 'nade', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
+const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', KeyG: 'nade', KeyU: 'lure', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
 const press = (c: string) => { held.add(c); tapped.add(c); };
 addEventListener('keydown', e => {
   if (playing && (e.key === 'Alt' || e.altKey)) e.preventDefault(); // Alt leans: keep the browser's menu bar and Alt+D (address bar) out of it

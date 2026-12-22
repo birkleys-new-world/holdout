@@ -153,6 +153,11 @@ const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
   sandbag: () => new Kit().round(0.34, 0.05, 0.22, 0.02, 0, 0.03, 0, 0x8f8059).round(0.32, 0.05, 0.2, 0.02, 0.01, 0.08, 0, 0x9c8c63, 0, 0.1).build(),
   wire: () => { const k = new Kit(); for (let i = 0; i < 4; i++) k.ring(0.14, 0.008, 0, 0.02 + i * 0.022, 0, i % 2 ? 0x9a9c98 : 0x86604a, Math.PI / 2 + (i - 1.5) * 0.05); return k.build(); },
   spikes: () => { const k = new Kit().box(0.5, 0.04, 0.12, 0, 0.02, 0, 0x7d5f3e); for (let i = 0; i < 9; i++) k.cyl(0.001, 0.008, 0.1, -0.22 + i * 0.055, 0.09, (i % 2 - 0.5) * 0.06, 0xb9bcb8, 0, 0, 0, 5); return k.build(); },
+  knife: () => new Kit().box(0.2, 0.008, 0.035, 0.06, 0.01, 0, 0xc9cdd0).box(0.1, 0.022, 0.028, -0.09, 0.012, 0, 0x26211d).build(),
+  machete: () => new Kit().box(0.42, 0.008, 0.06, 0.1, 0.01, 0, 0x8d9194).box(0.13, 0.024, 0.032, -0.18, 0.013, 0, 0x2f2a25).build(),
+  bat: () => new Kit().cyl(0.036, 0.018, 0.8, 0, 0.036, 0, 0xb08a5a, 0, 0, Math.PI / 2).build(),
+  axe: () => new Kit().cyl(0.018, 0.018, 0.85, 0, 0.02, 0, 0x9a2a24, 0, 0, Math.PI / 2).box(0.06, 0.03, 0.22, 0.38, 0.02, 0.05, 0x8d9194).build(),
+  bottle: () => new Kit().cyl(0.035, 0.035, 0.2, 0, 0.035, 0, 0x3d6b3a, 0, 0, Math.PI / 2).cyl(0.012, 0.014, 0.08, 0.13, 0.035, 0, 0x3d6b3a, 0, 0, Math.PI / 2).build(),
   cans: () => { const k = new Kit(); for (let i = 0; i < 3; i++) k.cyl(0.04, 0.04, 0.1, -0.1 + i * 0.1, 0.04, (i % 2) * 0.05, [0xb9bcb8, 0xa8402e, 0x55803f][i], Math.PI / 2, i * 0.6); return k.build(); },
 };
 const itemCache = new Map<string, THREE.BufferGeometry>();

@@ -133,7 +133,7 @@ export class Replica {
         return;
       }
       case 'shot': launch(sim, e.shot); break;
-      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v); break;
+      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v, e.b ?? 0); break;
       case 'explosion': sim.blast(e.x, e.y, e.z, e.r); break;
       case 'poi': sim.map.pois[e.id].known = true; return;
       case 'reveal': sim.seen.fill(1); for (const q of sim.map.pois) q.known = true; return;

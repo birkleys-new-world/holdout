@@ -23,8 +23,8 @@ export type ToClient =
   | { t: 'start'; seed: number; you: number; run: number; fresh?: boolean } | { t: 'skip'; n: number; of: number; go: boolean } | ({ t: 'full' } & Full);
 
 // --- input ---
-const FLAGS = ['fire', 'ads', 'sprint', 'crouch', 'reload', 'check', 'mode', 'shove', 'nade', 'light', 'use', 'bandage', 'vault', 'prone', 'slow'] as const;
-const LEAN_L = 1 << 15, LEAN_R = 1 << 16;
+const FLAGS = ['fire', 'ads', 'sprint', 'crouch', 'reload', 'check', 'mode', 'shove', 'nade', 'light', 'use', 'bandage', 'vault', 'prone', 'slow', 'lure'] as const;
+const LEAN_L = 1 << 16, LEAN_R = 1 << 17;
 /** number, flags, mx, mz, ax, ay, az, slot, tick shown on screen, commands */
 export type WireInput = [number, number, number, number, number, number, number, number, number, Cmd[]?];
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -95,7 +95,7 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;

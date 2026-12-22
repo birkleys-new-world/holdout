@@ -171,6 +171,7 @@ export class Audio {
           case 'click': this.click(o, 2900, 0.45); break;
           case 'swap': this.play(o, 'cloth', 0.35, 1.2); this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
           case 'shove': this.nz(o, 0.16, 'bandpass', 420, 900, 0.8, 0.8, 0, 0.05); break;
+          case 'stab': this.play(o, 'flesh', 0.6, 1.15); this.nz(o, 0.1, 'bandpass', 300, 700, 0.7, 0.8, 0, 0.03); break;
           case 'hit': this.play(o, 'bite', 0.7); this.tone(o, 0.12, 'sine', 170, 60, 1.3); this.nz(o, 0.1, 'lowpass', 1400, 300, 0.9); break;
           case 'pin': this.click(o, 3800, 0.6); this.nz(o, 0.18, 'bandpass', 500, 1100, 0.4, 0.8, 0.12, 0.06); break;
           case 'thud': this.nz(o, 0.35, 'lowpass', 500, 140, 1, 0.8, 0, 0.02); this.nz(o, 0.12, 'bandpass', 900, 600, 0.5, 0.8, 0, 0.01); break;

@@ -1,13 +1,14 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { BOUND, GROUPS, HANDS, PLAYER } from './config.ts';
-import { CONTAINERS, consume, countOf, gunItem, ITEMS, itemKg, itemName, makeGun, makeItem, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
+import { bestMelee, CONTAINERS, consume, countOf, gunItem, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
 import type { Container, Ground, PingKind, Prop, Sim } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
-import { staggerZombie } from './zombies.ts';
+import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
+import { P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, strippable, WALL_COST, whyNot, type Built } from './builds.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
@@ -22,7 +23,7 @@ export interface PlayerInput {
   mx: number; mz: number;             // movement, world axes, length <= 1
   ax: number; ay: number; az: number; // point in the world being aimed at
   fire: boolean; ads: boolean; sprint: boolean; crouch: boolean;
-  reload: boolean; check: boolean; mode: boolean; shove: boolean; nade: boolean; light: boolean;
+  reload: boolean; check: boolean; mode: boolean; shove: boolean; nade: boolean; light: boolean; lure: boolean;
   use: boolean; bandage: boolean; vault: boolean; slot: number; cmds?: Cmd[];
   /** lean: -1 left, 1 right. prone: lie flat. slow: a careful, quiet walk. */
   lean: number; prone: boolean; slow: boolean;
@@ -31,7 +32,7 @@ export interface PlayerInput {
 }
 export const emptyInput = (): PlayerInput => ({
   mx: 0, mz: 0, ax: 0, ay: 1.3, az: 5, fire: false, ads: false, sprint: false, crouch: false, reload: false, check: false,
-  mode: false, shove: false, nade: false, light: false, use: false, bandage: false, vault: false, slot: -1, lean: 0, prone: false, slow: false,
+  mode: false, shove: false, nade: false, light: false, lure: false, use: false, bandage: false, vault: false, slot: -1, lean: 0, prone: false, slow: false,
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell'; dur: number }
@@ -55,6 +56,8 @@ export interface Player {
   reload: { steps: ReloadStep[]; i: number; t: number } | null;
   recoilYaw: number; recoilPitch: number; bloom: number; spread: number; kick: number;
   checkT: number; known: number; shoveT: number; throwT: number;
+  /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
+  detect: number; canTD: number;
   action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; at?: [uid: number, x: number, z: number, turn: number] } | null;
@@ -74,9 +77,9 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
     hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
-    inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 8), makeItem('nails', 8)], pack: null, vest: null, open: -1,
+    inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8), makeItem('knife')], pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
-    recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0,
+    recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
     lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0,
   };
@@ -302,14 +305,35 @@ function tryVault(sim: Sim, p: Player, dx: number, dz: number) {
   }
 }
 
-export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[]) {
+export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[], bottle = 0) {
   const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(v[0], v[1], v[2]).setAngvel({ x: 8, y: 3, z: 5 })
     .setCcdEnabled(true).setAngularDamping(1.5).setLinearDamping(0.15));
   sim.world.createCollider(RAPIER.ColliderDesc.ball(0.05).setDensity(900).setRestitution(0.35).setFriction(0.9).setCollisionGroups(GROUPS.nade), body);
-  sim.nades.push({ id, body, fuse: 3, owner });
-  if (sim.auth) sim.emit({ t: 'nade', id, x, y, z, v, p: owner });
+  // A bottle breaks where it lands: its fuse is its time in the air.
+  sim.nades.push({ id, body, fuse: bottle || 3, owner, bottle: bottle > 0 });
+  if (sim.auth) sim.emit({ t: 'nade', id, x, y, z, v, p: owner, ...(bottle ? { b: bottle } : {}) });
 }
 /** Things only the server may decide. What it emits here goes to everyone, the player included. */
+/** An unaware zombie in front of you, close, with its back turned (or crawling): one you can kill quietly. */
+export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: boolean }): Zombie | null {
+  for (const z of sim.zombies) {
+    if (z.aware || z.climb || (z.type === 'brute' && !m.brute)) continue;
+    const dx = z.x - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
+    if (d > m.reach + 0.2 || Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 0.9) continue;
+    const behind = Math.abs(wrap(Math.atan2(-dx, -dz) - z.yaw)) > 1.75;
+    if (behind || z.crawl) return z;
+  }
+  return null;
+}
+/** The nearest zombie in front of you within reach. */
+function strikeTarget(sim: Sim, p: Player, reach: number) {
+  let best: Zombie | null = null, bd = reach + 0.25;
+  for (const z of sim.zombies) {
+    const dx = z.x - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
+    if (d < bd && Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) < 0.9) { bd = d; best = z; }
+  }
+  return best;
+}
 function decide(sim: Sim, f: () => void) { if (!sim.auth) return; const q = sim.quiet; sim.quiet = 0; f(); sim.quiet = q; }
 
 export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, dt: number) {
@@ -516,8 +540,34 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.checkT > 0) { p.checkT -= dt; if (p.checkT <= 0) p.known = 5; }
   if (hit('light')) { p.light = !p.light; snd(sim, p, 'click'); }
 
-  // Shove
-  if (hit('shove') && p.shoveT <= 0 && !p.climb && p.stamina > 8 && upright && !busy) {
+  // Melee: with a blade or club in the pack, V strikes, and an unaware zombie taken from behind dies without a sound.
+  const melee = bestMelee(p.inv), mel = melee ? MELEE[melee]! : null;
+  if (sim.auth) p.canTD = mel && upright && !busy && !p.climb && takedownTarget(sim, p, mel) ? 1 : 0;
+  if (hit('shove') && mel && p.shoveT <= 0 && !p.climb && p.stamina > mel.cost * 0.6 && upright && !busy) {
+    p.shoveT = 0.65; p.stamina -= mel.cost; p.reload = null; p.action = null; p.grabbed = 0;
+    snd(sim, p, 'shove');
+    decide(sim, () => {
+      const td = takedownTarget(sim, p, mel), z = td ?? strikeTarget(sim, p, mel.reach);
+      if (!z) return;
+      const d = Math.hypot(z.x - p.x, z.z - p.z) + 0.01, dir = new Vector3((z.x - p.x) / d, 0, (z.z - p.z) / d);
+      sim.shooter = p.id;
+      if (td) {
+        // Silent: no noise for the others to hear. A heavy blade takes the head clean off.
+        z.limb.head = Math.min(z.limb.head, 1); z.hp = Math.min(z.hp, 1);
+        damageZombie(sim, z, PART.head, mel.dmg >= 55 ? 999 : 39, dir, 30, false);
+        sim.emit({ t: 'msg', p: p.id, text: 'Silent takedown' });
+        sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: p.id });
+      } else {
+        // Out in the open it is a fight: the head only when it is reeling or down, the body otherwise.
+        const head = z.stagger > 0 || z.crawl || z.flinch > 0.5;
+        damageZombie(sim, z, head ? PART.head : PART.chest, mel.dmg, dir, 60, false);
+        if (z.alive) staggerZombie(z, z.type === 'brute' ? mel.stun * 0.2 : mel.stun, dir.x * 200, dir.z * 200);
+        sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: p.id });
+        sim.noise(p.x, p.z, 4);
+      }
+      sim.shooter = 0;
+    });
+  } else if (hit('shove') && p.shoveT <= 0 && !p.climb && p.stamina > 8 && upright && !busy) {
     p.shoveT = 0.65; p.stamina -= 13; p.reload = null; p.action = null; p.grabbed = 0;
     snd(sim, p, 'shove');
     let n = 0;
@@ -536,6 +586,16 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       const dist = clamp(p.aimDist, 2, 17), vy = 4.2, air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * 0.86 / air;
       decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3]));
       snd(sim, p, 'pin');
+    }
+  }
+  // Bottle: thrown to break somewhere else and pull the dead that way.
+  if (hit('lure') && !p.climb && !fallen) {
+    if (!countOf(p.inv, 'bottle')) say(sim, p, 'No bottles to throw');
+    else if (p.throwT <= 0) {
+      consume(p.inv, 'bottle'); p.throwT = 0.6; p.reload = null; p.action = null;
+      const dist = clamp(p.aimDist, 2, 20), vy = 4.6, air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * 0.92 / air;
+      decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], air));
+      snd(sim, p, 'shove');
     }
   }
 

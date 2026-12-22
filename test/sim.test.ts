@@ -385,4 +385,65 @@ test('rifle scope: aiming along the scope line lands a head shot from range', as
     run(1 / 60, { ax: s.point.x, ay: s.point.y, az: s.point.z, ads: true, fire: i === 150 });
   }
   assert.equal(z.alive, false); assert.equal(z.mask & 1, 0, 'head gone');
+// --- stealth ---
+/** An unaware walker standing still in the open, facing +z (away from a player to its south). */
+function idle(sim: Sim, x: number, z: number, yaw = 0) {
+  sim.phaseT = sim.phaseLen - 20; // broad daylight (setup stops the clock at a dark hour)
+  const zb = spawnZombie(sim, 'walker', x, z, false); zb.yaw = yaw; zb.wanderT = 1e9; zb.wanderYaw = 99; zb.groanT = 1e9; return zb;
+}
+test('sneaking up behind an unaware zombie goes unnoticed, walking up does not', () => {
+  for (const sneak of [true, false]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+    const z = idle(sim, open.x, open.z + 7);
+    run(5, { ax: z.x, ay: 1.2, az: z.z, mz: 1, crouch: sneak, slow: sneak }, () => { if (Math.hypot(p.x - z.x, p.z - z.z) < 1.4) p.vx = p.vz = 0; });
+    if (sneak) assert.equal(z.aware, false, `heard a sneak at ${Math.hypot(p.x - z.x, p.z - z.z).toFixed(1)} m`);
+    else assert.equal(z.aware || z.ht > 0, true, 'footsteps turn its head');
+  }
+});
+test('standing in front of a zombie gets you spotted in a moment, and its cry brings the others', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+  const z = idle(sim, open.x, open.z + 7, Math.PI), near = idle(sim, open.x + 4, open.z + 9), far = idle(sim, open.x - 11, open.z + 7);
+  run(0.1, { ax: z.x, ay: 1.2, az: z.z }); assert.equal(z.aware, false, 'not instantly');
+  run(2.5, { ax: z.x, ay: 1.2, az: z.z });
+  assert.equal(z.aware, true); assert.equal(near.aware, true, 'a close one joins in'); assert.ok(far.aware || far.ht > 0, 'a far one comes to look');
+  assert.equal(p.detect, 1);
+});
+test('crouched and still at range, a zombie looking your way is slow to make you out', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+  const z = idle(sim, open.x, open.z + 9, Math.PI);
+  run(1.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(z.aware, false); assert.ok(z.sus > 0, 'but it is getting suspicious');
+});
+test('a thrown bottle breaks and pulls zombies to it without them knowing where you are', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [makeItem('bottle', 2)];
+  const z = idle(sim, open.x + 14, open.z + 20), spot = { x: open.x + 14, z: open.z + 12 };
+  run(0.6, { ax: spot.x, ay: 0, az: spot.z, crouch: true });
+  run(0.05, { ax: spot.x, ay: 0, az: spot.z, crouch: true, lure: true }); assert.equal(countOf(p.inv, 'bottle'), 1);
+  const d0 = Math.hypot(z.x - spot.x, z.z - spot.z); run(9, { ax: spot.x, ay: 0, az: spot.z, crouch: true });
+  assert.ok(Math.hypot(z.hx - spot.x, z.hz - spot.z) < 3, `heard it at ${z.hx.toFixed(1)},${z.hz.toFixed(1)}`);
+  assert.ok(Math.hypot(z.x - spot.x, z.z - spot.z) < d0 - 3, 'walked over to look'); assert.equal(z.aware, false);
+});
+test('zombies smell blood', () => {
+  for (const bleed of [0, 2]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = []; p.bleed = bleed; p.hp = 1e4;
+    const z = idle(sim, open.x, open.z + 6); // facing away
+    run(1, { ax: open.x, ay: 1.2, az: open.z - 5, crouch: true });
+    assert.equal(z.ht > 0, bleed > 0, `bleed ${bleed}`);
+  }
+});
+test('a knife takedown from behind kills an unaware zombie silently; bare hands only shove', () => {
+  for (const knife of [true, false]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = knife ? [makeItem('knife')] : []; p.guns = [null, null, null];
+    const z = idle(sim, open.x, open.z + 1.3), other = idle(sim, open.x + 6, open.z + 4);
+    run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(p.canTD, knife ? 1 : 0);
+    run(0.05, { ax: z.x, ay: 1.2, az: z.z, crouch: true, shove: true }); run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true });
+    assert.equal(z.alive, !knife); assert.equal(other.aware, false); assert.equal(other.alert, 0, 'nobody heard it');
+    if (knife) assert.equal(p.kills, 1);
+  }
+});
+test('a machete strike on a zombie that sees you hurts it but is no takedown', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [makeItem('machete')]; p.guns = [null, null, null];
+  const z = idle(sim, open.x, open.z + 1.4, Math.PI); z.aware = true; const hp = z.hp; z.hp = 1e3;
+  run(0.2, { ax: z.x, ay: 1.2, az: z.z }); assert.equal(p.canTD, 0);
+  run(0.05, { ax: z.x, ay: 1.2, az: z.z, shove: true }); run(0.2, { ax: z.x, ay: 1.2, az: z.z });
+  assert.ok(z.alive && z.hp < 1e3 && z.hp > 1e3 - hp, `hp ${z.hp}`);
 });

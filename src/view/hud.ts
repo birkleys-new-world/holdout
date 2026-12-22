@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, strippable } from '../sim/builds.ts';
-import { CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
+import { bestMelee, CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
@@ -73,7 +73,8 @@ export class Hud {
     this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '') : 'empty'}</span>`).join(''));
     this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
-    this.set('kit', `<span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>`);
+    const mw = bestMelee(p.inv);
+    this.set('kit', `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>U</kbd>Bottle ${countOf(p.inv, 'bottle')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
@@ -88,6 +89,7 @@ export class Hud {
     else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : plates && sim.st.plainBoard(it.w) ? `${E}Hold to bolt a plate on, tap to pry` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
     else if (it?.kind === 'radio') tip = sim.call ? 'Calling for help' : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
+    if (!tip && p.canTD) tip = '<kbd>V</kbd>Stealth takedown';
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
 

@@ -3,7 +3,7 @@ import { weapon, type GunId, type WeaponDef } from './config.ts';
 import type { Rng } from './rng.ts';
 
 export type ItemId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun { def: WeaponDef; mag: number | null; chamber: boolean; mode: number }
 export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun }
@@ -34,6 +34,25 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   wire: { name: 'Barbed wire', kg: 1.2, stack: 5, kind: 'build' },
   spikes: { name: 'Spike strip', kg: 1.5, stack: 5, kind: 'build' },
   cans: { name: 'Cans on a string', kg: 0.4, stack: 5, kind: 'build' },
+  knife: { name: 'Kitchen knife', kg: 0.3, stack: 1, kind: 'tool' },
+  machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
+  bat: { name: 'Baseball bat', kg: 1, stack: 1, kind: 'tool' },
+  axe: { name: 'Fire axe', kg: 1.8, stack: 1, kind: 'tool' },
+  bottle: { name: 'Empty bottle', kg: 0.35, stack: 4, kind: 'tool' },
+};
+/** Melee weapons: carried in the pack, swung with V. Any of them can take down an unaware zombie from behind; a brute needs a heavy blade.
+ *  dmg: per strike. reach: metres. cost: stamina. stun: how long a strike rocks the zombie. */
+export const MELEE: Partial<Record<ItemId, { dmg: number; reach: number; cost: number; stun: number; brute: boolean }>> = {
+  knife: { dmg: 34, reach: 1.5, cost: 8, stun: 0.35, brute: false },
+  bat: { dmg: 30, reach: 1.85, cost: 13, stun: 1.0, brute: false },
+  machete: { dmg: 55, reach: 1.75, cost: 11, stun: 0.5, brute: true },
+  axe: { dmg: 80, reach: 1.85, cost: 17, stun: 0.7, brute: true },
+};
+/** The best melee weapon in a pack, by damage. */
+export const bestMelee = (inv: Item[]) => {
+  let best: ItemId | null = null;
+  for (const i of inv) { const m = MELEE[i.id]; if (m && (!best || m.dmg > MELEE[best]!.dmg)) best = i.id; }
+  return best;
 };
 export const PACKS: Partial<Record<ItemId, number>> = { pack1: 15, pack2: 22, pack3: 32 };
 export const POCKETS = 8; // kg with no backpack
@@ -91,7 +110,7 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   bench: { name: 'Workbench', h: [0.72, 0.45, 0.34], time: 0.5 },
 };
 type Roll = [what: ItemId | `gun:${GunId}`, weight: number, min?: number, max?: number];
-const HOME: Roll[] = [['bandage', 10, 1, 2], ['pistolMag', 9], ['shells', 6, 2, 6], ['plank', 9, 3, 6], ['r308', 3, 2, 5], ['pack1', 4], ['smgMag', 1], ['nails', 4, 6, 14], ['cloth', 5, 1, 3], ['scrap', 2, 1, 2]];
+const HOME: Roll[] = [['bandage', 10, 1, 2], ['pistolMag', 9], ['shells', 6, 2, 6], ['plank', 9, 3, 6], ['r308', 3, 2, 5], ['pack1', 4], ['smgMag', 1], ['nails', 4, 6, 14], ['cloth', 5, 1, 3], ['scrap', 2, 1, 2], ['bottle', 6, 1, 2], ['knife', 2]];
 const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empty: number; rolls: [number, number]; t: Roll[] }> = {
   cabinet: { empty: 0.3, rolls: [1, 2], t: HOME },
   cupboard: { empty: 0.35, rolls: [1, 2], t: [['bandage', 8, 1, 2], ['plank', 10, 3, 6], ['pistolMag', 5], ['shells', 4, 2, 5], ['scrap', 4, 1, 3], ['nails', 3, 5, 10]] },
@@ -99,13 +118,13 @@ const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empt
   wardrobe: { empty: 0.25, rolls: [1, 2], t: [['pack1', 8], ['pack2', 3], ['bandage', 6], ['shells', 7, 4, 8], ['gun:shotgun', 5], ['gun:rifle', 3], ['r308', 5, 4, 8], ['vest1', 2], ['pistolMag', 6]] },
   fridge: { empty: 0.65, rolls: [1, 1], t: [['bandage', 5], ['medkit', 1]] },
   medcab: { empty: 0.08, rolls: [1, 3], t: [['bandage', 12, 1, 3], ['medkit', 5]] },
-  locker: { empty: 0.2, rolls: [1, 2], t: [['pistolMag', 10, 1, 2], ['smgMag', 5], ['vest1', 4], ['bandage', 6, 1, 2], ['shells', 6, 3, 8], ['pack2', 2], ['gun:smg', 1.5]] },
-  toolbox: { empty: 0.1, rolls: [1, 3], t: [['plank', 18, 5, 10], ['nails', 14, 12, 30], ['scrap', 9, 2, 5], ['bandage', 3], ['shells', 4, 2, 6], ['r308', 3, 2, 6], ['frag', 1]] },
+  locker: { empty: 0.2, rolls: [1, 2], t: [['pistolMag', 10, 1, 2], ['smgMag', 5], ['vest1', 4], ['bandage', 6, 1, 2], ['shells', 6, 3, 8], ['pack2', 2], ['gun:smg', 1.5], ['bat', 3], ['machete', 1]] },
+  toolbox: { empty: 0.1, rolls: [1, 3], t: [['plank', 18, 5, 10], ['nails', 14, 12, 30], ['scrap', 9, 2, 5], ['bandage', 3], ['shells', 4, 2, 6], ['r308', 3, 2, 6], ['frag', 1], ['machete', 2], ['axe', 1.5], ['bat', 1.5]] },
   goods: { empty: 0.35, rolls: [1, 2], t: [['bandage', 9, 1, 2], ['plank', 10, 4, 8], ['shells', 4, 3, 6], ['pistolMag', 5], ['pack1', 3], ['pack2', 1], ['nails', 6, 12, 30], ['cloth', 5, 2, 4], ['scrap', 4, 2, 4]] },
   gunlocker: { empty: 0, rolls: [3, 4], t: [['gun:shotgun', 5], ['gun:smg', 6], ['gun:carbine', 3], ['smgMag', 8, 1, 2], ['rifleMag', 6, 1, 2], ['shells', 7, 6, 12], ['pistolMag', 5, 1, 2], ['vest1', 4], ['vest2', 1.5]] },
   ammobox: { empty: 0, rolls: [2, 4], t: [['rifleMag', 10, 1, 2], ['smgMag', 7, 1, 2], ['frag', 5, 1, 2], ['r308', 4, 5, 10], ['shells', 5, 5, 12], ['medkit', 2], ['vest2', 1.2], ['pack3', 1], ['gun:carbine', 1.6]] },
   duffel: { empty: 0.05, rolls: [1, 3], t: [...HOME, ['medkit', 2], ['frag', 1.5], ['gun:rifle', 2], ['pack2', 2], ['smgMag', 3]] },
-  crate: { empty: 0.1, rolls: [1, 3], t: [['plank', 16, 6, 10], ['nails', 7, 10, 24], ['scrap', 6, 2, 5], ['shells', 5, 4, 10], ['bandage', 5, 1, 2], ['r308', 3, 3, 8], ['frag', 1.5], ['rifleMag', 1.5]] },
+  crate: { empty: 0.1, rolls: [1, 3], t: [['plank', 16, 6, 10], ['nails', 7, 10, 24], ['scrap', 6, 2, 5], ['shells', 5, 4, 10], ['bandage', 5, 1, 2], ['r308', 3, 3, 8], ['frag', 1.5], ['rifleMag', 1.5], ['bottle', 5, 1, 3]] },
 };
 function roll(r: Rng, t: Roll[]): Item[] {
   let k = r.next() * t.reduce((s, x) => s + x[1], 0);

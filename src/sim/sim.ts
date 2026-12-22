@@ -29,7 +29,7 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
 };
 export interface Prop { id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean }
 export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
-export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number }
+export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean }
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
@@ -62,7 +62,7 @@ export type SimEvent =
   | { t: 'groan'; x: number; z: number; kind: ZType; mood: 'idle' | 'alert' | 'attack' }
   | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
   | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
-  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number }
+  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number; b?: number }
   | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
@@ -234,7 +234,7 @@ export class Sim {
     let heard = false;
     for (const zb of this.zombies) if (Math.hypot(zb.x - x, zb.z - z) < radius) {
       heard = true;
-      if (!zb.aware) zb.alert = Math.max(zb.alert, 12);
+      if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
     }
     if (heard && (!this.noiseAt || radius > 6)) this.noiseAt = { x, z, t: 12 };
   }
@@ -544,6 +544,7 @@ export class Sim {
       if (n.fuse <= 0) {
         const t = n.body.translation();
         this.world.removeRigidBody(n.body); this.nades.splice(i, 1);
+        if (n.bottle) { this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); continue; }
         this.explode(t.x, Math.max(0.25, t.y), t.z, 6.5, 300, n.owner);
       }
     }
