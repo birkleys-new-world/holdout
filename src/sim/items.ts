@@ -2,11 +2,12 @@
 import { weapon, type GunId, type WeaponDef } from './config.ts';
 import type { Rng } from './rng.ts';
 
-export type ItemId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun';
+export type ItemId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun { def: WeaponDef; mag: number | null; chamber: boolean; mode: number }
 export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun }
-export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun'; mag?: GunId }
+export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun' | 'mat' | 'build'; mag?: GunId }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   pistolMag: { name: 'Pistol magazine', kg: 0.35, stack: 1, kind: 'ammo', mag: 'pistol' },
@@ -24,6 +25,15 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   pack2: { name: 'Hiking pack', kg: 1.5, stack: 1, kind: 'gear' },
   pack3: { name: 'Military rucksack', kg: 2, stack: 1, kind: 'gear' },
   gun: { name: 'Gun', kg: 3.5, stack: 1, kind: 'gun' },
+  nails: { name: 'Nails', kg: 0.01, stack: 60, kind: 'mat' },
+  scrap: { name: 'Scrap metal', kg: 0.3, stack: 20, kind: 'mat' },
+  cloth: { name: 'Cloth', kg: 0.1, stack: 20, kind: 'mat' },
+  plate: { name: 'Metal plate', kg: 1.6, stack: 4, kind: 'tool' },
+  benchkit: { name: 'Workbench', kg: 5, stack: 1, kind: 'build' },
+  sandbag: { name: 'Sandbags', kg: 1.2, stack: 5, kind: 'build' },
+  wire: { name: 'Barbed wire', kg: 1.2, stack: 5, kind: 'build' },
+  spikes: { name: 'Spike strip', kg: 1.5, stack: 5, kind: 'build' },
+  cans: { name: 'Cans on a string', kg: 0.4, stack: 5, kind: 'build' },
 };
 export const PACKS: Partial<Record<ItemId, number>> = { pack1: 15, pack2: 22, pack3: 32 };
 export const POCKETS = 8; // kg with no backpack
@@ -68,7 +78,7 @@ export function consume(inv: Item[], id: ItemId, n = 1): boolean {
 }
 
 // --- loot ---
-export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag';
+export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench';
 /** h: half extents. time: seconds to search. */
 export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, number, number]; time: number }> = {
   cabinet: { name: 'Cabinet', h: [0.5, 0.42, 0.24], time: 0.9 }, cupboard: { name: 'Kitchen unit', h: [0.6, 0.45, 0.27], time: 0.9 },
@@ -78,23 +88,24 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   goods: { name: 'Store shelf', h: [0.75, 0.72, 0.22], time: 0.9 }, gunlocker: { name: 'Gun locker', h: [0.5, 0.95, 0.28], time: 1.8 },
   ammobox: { name: 'Ammo crate', h: [0.42, 0.3, 0.28], time: 1.3 }, duffel: { name: 'Duffel bag', h: [0.38, 0.17, 0.2], time: 0.9 },
   crate: { name: 'Crate', h: [0.45, 0.4, 0.38], time: 1.2 }, airdrop: { name: 'Airdrop', h: [0.9, 0.6, 0.6], time: 2.2 }, bag: { name: 'Dropped gear', h: [0.38, 0.17, 0.2], time: 0.5 },
+  bench: { name: 'Workbench', h: [0.72, 0.45, 0.34], time: 0.5 },
 };
 type Roll = [what: ItemId | `gun:${GunId}`, weight: number, min?: number, max?: number];
-const HOME: Roll[] = [['bandage', 10, 1, 2], ['pistolMag', 9], ['shells', 6, 2, 6], ['plank', 9, 3, 6], ['r308', 3, 2, 5], ['pack1', 4], ['smgMag', 1]];
-const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag'>, { empty: number; rolls: [number, number]; t: Roll[] }> = {
+const HOME: Roll[] = [['bandage', 10, 1, 2], ['pistolMag', 9], ['shells', 6, 2, 6], ['plank', 9, 3, 6], ['r308', 3, 2, 5], ['pack1', 4], ['smgMag', 1], ['nails', 4, 6, 14], ['cloth', 5, 1, 3], ['scrap', 2, 1, 2]];
+const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empty: number; rolls: [number, number]; t: Roll[] }> = {
   cabinet: { empty: 0.3, rolls: [1, 2], t: HOME },
-  cupboard: { empty: 0.35, rolls: [1, 2], t: [['bandage', 8, 1, 2], ['plank', 10, 3, 6], ['pistolMag', 5], ['shells', 4, 2, 5]] },
+  cupboard: { empty: 0.35, rolls: [1, 2], t: [['bandage', 8, 1, 2], ['plank', 10, 3, 6], ['pistolMag', 5], ['shells', 4, 2, 5], ['scrap', 4, 1, 3], ['nails', 3, 5, 10]] },
   dresser: { empty: 0.3, rolls: [1, 2], t: [...HOME, ['gun:pistol', 1.5], ['vest1', 1]] },
   wardrobe: { empty: 0.25, rolls: [1, 2], t: [['pack1', 8], ['pack2', 3], ['bandage', 6], ['shells', 7, 4, 8], ['gun:shotgun', 5], ['gun:rifle', 3], ['r308', 5, 4, 8], ['vest1', 2], ['pistolMag', 6]] },
   fridge: { empty: 0.65, rolls: [1, 1], t: [['bandage', 5], ['medkit', 1]] },
   medcab: { empty: 0.08, rolls: [1, 3], t: [['bandage', 12, 1, 3], ['medkit', 5]] },
   locker: { empty: 0.2, rolls: [1, 2], t: [['pistolMag', 10, 1, 2], ['smgMag', 5], ['vest1', 4], ['bandage', 6, 1, 2], ['shells', 6, 3, 8], ['pack2', 2], ['gun:smg', 1.5]] },
-  toolbox: { empty: 0.1, rolls: [1, 3], t: [['plank', 18, 5, 10], ['bandage', 3], ['shells', 4, 2, 6], ['r308', 3, 2, 6], ['frag', 1]] },
-  goods: { empty: 0.35, rolls: [1, 2], t: [['bandage', 9, 1, 2], ['plank', 10, 4, 8], ['shells', 4, 3, 6], ['pistolMag', 5], ['pack1', 3], ['pack2', 1]] },
+  toolbox: { empty: 0.1, rolls: [1, 3], t: [['plank', 18, 5, 10], ['nails', 14, 12, 30], ['scrap', 9, 2, 5], ['bandage', 3], ['shells', 4, 2, 6], ['r308', 3, 2, 6], ['frag', 1]] },
+  goods: { empty: 0.35, rolls: [1, 2], t: [['bandage', 9, 1, 2], ['plank', 10, 4, 8], ['shells', 4, 3, 6], ['pistolMag', 5], ['pack1', 3], ['pack2', 1], ['nails', 6, 12, 30], ['cloth', 5, 2, 4], ['scrap', 4, 2, 4]] },
   gunlocker: { empty: 0, rolls: [3, 4], t: [['gun:shotgun', 5], ['gun:smg', 6], ['gun:carbine', 3], ['smgMag', 8, 1, 2], ['rifleMag', 6, 1, 2], ['shells', 7, 6, 12], ['pistolMag', 5, 1, 2], ['vest1', 4], ['vest2', 1.5]] },
   ammobox: { empty: 0, rolls: [2, 4], t: [['rifleMag', 10, 1, 2], ['smgMag', 7, 1, 2], ['frag', 5, 1, 2], ['r308', 4, 5, 10], ['shells', 5, 5, 12], ['medkit', 2], ['vest2', 1.2], ['pack3', 1], ['gun:carbine', 1.6]] },
   duffel: { empty: 0.05, rolls: [1, 3], t: [...HOME, ['medkit', 2], ['frag', 1.5], ['gun:rifle', 2], ['pack2', 2], ['smgMag', 3]] },
-  crate: { empty: 0.1, rolls: [1, 3], t: [['plank', 16, 6, 10], ['shells', 5, 4, 10], ['bandage', 5, 1, 2], ['r308', 3, 3, 8], ['frag', 1.5], ['rifleMag', 1.5]] },
+  crate: { empty: 0.1, rolls: [1, 3], t: [['plank', 16, 6, 10], ['nails', 7, 10, 24], ['scrap', 6, 2, 5], ['shells', 5, 4, 10], ['bandage', 5, 1, 2], ['r308', 3, 3, 8], ['frag', 1.5], ['rifleMag', 1.5]] },
 };
 function roll(r: Rng, t: Roll[]): Item[] {
   let k = r.next() * t.reduce((s, x) => s + x[1], 0);
@@ -116,7 +127,7 @@ export function rollLoot(r: Rng, kind: ContainerKind): Item[] {
       makeItem('r308', 10), makeItem('medkit'), makeItem('frag', 3), makeItem('bandage', 3), makeItem('plank', 8), makeItem(r.next() < 0.5 ? 'vest2' : 'pack3')]);
     return out;
   }
-  if (kind === 'bag') return out;
+  if (kind === 'bag' || kind === 'bench') return out;
   const t = TABLES[kind];
   if (r.next() < t.empty) return out;
   for (let i = t.rolls[0] + r.int(t.rolls[1] - t.rolls[0] + 1); i > 0; i--) add(roll(r, t.t));

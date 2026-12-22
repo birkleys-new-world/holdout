@@ -17,6 +17,7 @@ export class Kit {
   box(w: number, h: number, d: number, x: number, y: number, z: number, color: number, rx = 0, ry = 0, rz = 0) { return this.add(new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz); }
   round(w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: number, rx = 0, ry = 0, rz = 0) { return this.add(new RoundedBoxGeometry(w, h, d, 2, r), color, x, y, z, rx, ry, rz); }
   cyl(r0: number, r1: number, h: number, x: number, y: number, z: number, color: number, rx = 0, ry = 0, rz = 0, seg = 12) { return this.add(new THREE.CylinderGeometry(r0, r1, h, seg), color, x, y, z, rx, ry, rz); }
+  ring(r: number, t: number, x: number, y: number, z: number, color: number, rx = 0, ry = 0) { return this.add(new THREE.TorusGeometry(r, t, 4, 14), color, x, y, z, rx, ry, 0); }
   build() { return mergeGeometries(this.parts)!; }
 }
 export const vmat = (o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, ...o });

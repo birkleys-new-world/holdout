@@ -56,10 +56,13 @@ Server on the host's PC, join by link, predicted movement and shots, downed and 
 ### Movement overhaul (done)
 Weighty movement: momentum on starting, stopping and turning, gear weight that slows and tires you, gun sway and inertia, planted feet, lean (hold Alt + A/D), prone (Z), slow walk (X). No stumbles. Numbers are in `PLAYER` in `src/sim/config.ts` and `act()` in `src/sim/player.ts`; footwork is `stepFeet` in `src/view/actors.ts`.
 
-### Phase 3: survival loop (next)
-- Crafting, food and water
-- Traps, sandbags, generators and lights
-- Save and load
+### Phase 3: a base worth keeping (in progress)
+1. Base building (done): break up furniture for planks, nails, scrap and cloth; a workbench indoors makes a house your base; metal plates, wall mending, sandbags, barbed wire, spike strips and cans on a string within 18 m of it. Costs and strengths are in `src/sim/builds.ts`, plate strength is in `src/sim/structures.ts`.
+2. Power and light (next): a noisy generator, fuel, floodlights
+3. Saving at dawn, co-op included
+4. Light food and water, special nights (fog, storm, blackout, brute siege)
+
+Endless for now. A radio tower could become a way to win later.
 
 ### Phase 4: depth
 - Weapon attachments, suppressors, malfunctions, magazine repacking, melee weapons, more guns

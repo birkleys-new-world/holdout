@@ -181,6 +181,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     return;
   }
 
+  sim.builds.tread(z, dt); if (!z.alive) return;
+
   // Perception, spread across ticks.
   if ((sim.tick + z.id) % 12 === 0) {
     z.sees = false;
@@ -278,6 +280,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (!z.aware && z.alert > 0) speed *= 0.8;
   if (z.type === 'runner') { if (!fast) speed *= 0.36; else if (!z.aware) speed *= 0.3; }
   if (z.crawl) speed = Math.min(0.75, speed * 0.5);
+  speed *= sim.builds.slow(z.x, z.z);
   if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
 
   const yaw = Math.atan2(gx, gz);
@@ -299,8 +302,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 }
 
 function startClimb(sim: Sim, z: Zombie, cell: number) {
-  const b = sim.st.cells.get(cell)!.find(Boolean)!;
-  const sx = b.axis === 'z' ? Math.sign(cellX(cell) - z.x) : 0, sz = b.axis === 'x' ? Math.sign(cellZ(cell) - z.z) : 0;
+  const axis = sim.st.vaultAxis(cell);
+  const sx = axis === 'z' ? Math.sign(cellX(cell) - z.x) : 0, sz = axis === 'x' ? Math.sign(cellZ(cell) - z.z) : 0;
   const x1 = sx ? cellX(cell) + sx * 0.6 : cellX(cell), z1 = sz ? cellZ(cell) + sz * 0.6 : cellZ(cell);
   if (!sim.nav.isOpen(x1, z1)) return false;
   for (const o of sim.zombies) if (o !== z && o.climb && Math.hypot(o.climb.x1 - x1, o.climb.z1 - z1) < 0.45) return true; // wait for your turn
@@ -326,12 +329,13 @@ function bash(sim: Sim, z: Zombie, dmg: number) {
   }
   const c = z.bashCell, ob = sim.st.obstacle(c);
   if (ob === 'free' || ob === 'solid') return;
-  const w = sim.st.windowAt.get(c), door = sim.st.doorAt.get(c);
+  const w = sim.st.windowAt.get(c), door = sim.st.doorAt.get(c), bag = ob === 'vault' && sim.builds.bag(c);
   let mat: Mat = 'wood';
-  if (ob === 'door') { mat = door!.mat; sim.st.damageDoor(door!, dmg, dx, dz); }
+  if (bag) { mat = 'sandbag'; sim.builds.damage(bag, dmg * (z.type === 'brute' ? 2 : 1), dx, dz); }
+  else if (ob === 'door') { mat = door!.mat; sim.st.damageDoor(door!, dmg, dx, dz); }
   else if (ob === 'boards') {
     sim.st.breakGlass(w!, dx, dz);
-    for (let i = w!.boards.length - 1; i >= 0; i--) if (w!.boards[i].alive) { sim.st.damageBoard(w!, w!.boards[i], dmg, dx, dz); break; }
+    for (let i = w!.boards.length - 1; i >= 0; i--) if (w!.boards[i].alive) { if (w!.boards[i].metal) mat = 'metal'; sim.st.damageBoard(w!, w!.boards[i], dmg, dx, dz); break; }
   } else {
     const col = sim.st.cells.get(c)!, b = col[2] ?? col[1] ?? col[3] ?? col[0];
     if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (z.type === 'brute' ? 1.6 : 0.2), dx, dz); if (z.type === 'brute') for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }

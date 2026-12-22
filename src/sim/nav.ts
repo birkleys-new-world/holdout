@@ -43,9 +43,9 @@ export class Nav {
     if (x === 0 || z === 0 || x === GRID - 1 || z === GRID - 1) return 0;
     switch (this.st.obstacle(c)) {
       case 'solid': return 0;
-      case 'door': return 9 + 4 * this.st.doorAt.get(c)!.braces;
+      case 'door': { const d = this.st.doorAt.get(c)!; return 9 + 4 * d.braces + 2 * d.plates; }
       case 'vault': return 7;
-      case 'boards': return 7 + 4 * this.st.boardCount(this.st.windowAt.get(c)!);
+      case 'boards': { const w = this.st.windowAt.get(c)!; return 7 + 4 * this.st.boardCount(w) + 2 * w.boards.filter(b => b.alive && b.metal).length; }
       case 'wall': {
         let hp = 0;
         for (const b of this.st.cells.get(c)!) if (b && b.row < 4) hp += b.hp;

@@ -14,6 +14,7 @@ import { createPlayer, updatePlayer, type Player, type PlayerInput } from './pla
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
+import { Builds, type Built } from './builds.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed';
@@ -32,12 +33,12 @@ export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner:
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
-export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean }
+export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
 export type Tag =
   | { kind: 'block'; mat: Mat; b: Block } | { kind: 'glass'; mat: Mat; w: Window } | { kind: 'board'; mat: Mat; w: Window; board: Board }
-  | { kind: 'door'; mat: Mat; d: Door } | { kind: 'prop'; mat: Mat; p: Prop } | { kind: 'car'; mat: Mat; car: number } | { kind: 'static'; mat: Mat };
+  | { kind: 'door'; mat: Mat; d: Door } | { kind: 'prop'; mat: Mat; p: Prop } | { kind: 'car'; mat: Mat; car: number } | { kind: 'static'; mat: Mat } | { kind: 'built'; mat: Mat; u: Built };
 
 export type SimEvent =
   | { t: 'shot'; p: number; weapon: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; shot: Shot }
@@ -52,6 +53,7 @@ export type SimEvent =
   | { t: 'break'; x: number; y: number; z: number; mat: Mat; size: number }
   | { t: 'glass'; x: number; y: number; z: number; axis: 'x' | 'z'; len: number; dx: number; dz: number }
   | { t: 'blockHurt'; b: Block } | { t: 'blockBreak'; b: Block; collapse: boolean; dx: number; dz: number } | { t: 'collapse'; n: number; x: number; z: number }
+  | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
   | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
   | { t: 'explosion'; x: number; y: number; z: number; r: number }
@@ -82,7 +84,7 @@ export class Sim {
   kcc: RAPIER.KinematicCharacterController;
   rng: Rng;
   tick = 0; time = 0;
-  st: Structures; nav: Nav;
+  st: Structures; nav: Nav; builds: Builds;
   tags = new Map<number, Tag>();
   players = new Map<number, Player>();
   zombies: Zombie[] = [];
@@ -133,6 +135,7 @@ export class Sim {
     this.kcc = this.world.createCharacterController(0.02);
     this.kcc.setApplyImpulsesToDynamicBodies(true);
     this.kcc.setCharacterMass(85);
+    this.builds = new Builds(this);
     this.st = new Structures(this);
     this.nav = new Nav(this.st);
     this.stream = new Stream(this);
@@ -261,6 +264,12 @@ export class Sim {
     if (kind !== 'bag') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
+  /** Break an empty container up: it is gone for good. */
+  removeContainer(c: Container) {
+    if (c.gone) return;
+    c.gone = c.searched = true; c.items = []; this.touched.add(c.id); if (c.kind !== 'bag') this.stream.removeBox(c.x, c.z, c.id);
+    for (const p of this.players.values()) if (p.open === c.id) p.open = -1;
+  }
   dropItem(item: Item, x: number, z: number, auto = -1) {
     if (!this.auth) return;
     this.ground.push({ id: this.nextId++, item, x: x + this.rng.range(-0.25, 0.25), z: z + this.rng.range(-0.25, 0.25), yaw: this.rng.range(0, 6.28), auto });
@@ -327,7 +336,7 @@ export class Sim {
       const k = Math.hypot(d.hx - x, d.hz - z);
       if (k < r * 0.8) this.st.damageDoor(d, dmg * 1.6 * (1 - k / (r * 0.8)), (d.hx - x) / (k + 0.1), (d.hz - z) / (k + 0.1));
     }
-    this.blast(x, y, z, r);
+    this.blast(x, y, z, r); this.builds.blast(x, z, r, dmg);
     for (const p of [...this.props]) {
       if (!p.alive) continue;
       this.push(p.body, 10, x, y, z, r);

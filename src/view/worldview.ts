@@ -6,6 +6,7 @@ import type { Container, Sim, SimEvent } from '../sim/sim.ts';
 import { chunkAt, CHUNKS, type Chunk } from '../sim/stream.ts';
 import type { Roof } from '../sim/structures.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
+import { BuildView } from './builds.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
@@ -40,8 +41,9 @@ export class WorldView {
   /** Pools of lamplight after dark (x, z, radius). You can see into these without facing them. */
   lit: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3());
 
+  builds: BuildView;
   constructor(sim: Sim, scene: THREE.Scene) {
-    this.sim = sim; this.scene = scene;
+    this.sim = sim; this.scene = scene; this.builds = new BuildView(scene);
     this.ground(); this.markings();
     for (const mat of MATS) {
       const m = new THREE.MeshStandardMaterial({ map: blockTexture(mat), roughness: mat === 'metal' ? 0.45 : 0.88, metalness: mat === 'metal' ? 0.5 : 0 });
@@ -141,7 +143,7 @@ export class WorldView {
       else if (s.look === 'radio') { const m = mesh(this.geo('radio', radioGeo), this.plain); m.position.set(s.x, 0, s.z); const b = new THREE.Mesh(this.geo('led', () => { const g = new THREE.BoxGeometry(0.18, 0.1, 0.01); g.translate(-0.2, 0.92, 0.158); return g; }), this.dial); m.add(b); group.add(m); }
       else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); }
     }
-    for (const b of sim.containers) if (b.kind === 'bag' && chunkAt(b.x, b.z) === c.i) { this.addBox(b, group); v.boxes.push(b.id); }
+    for (const b of sim.containers) if (b.kind === 'bag' && !b.gone && chunkAt(b.x, b.z) === c.i) { this.addBox(b, group); v.boxes.push(b.id); }
     const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; z: number; s: number; r: number }[], y = 0) => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(g, mat, list.length); im.castShadow = im.receiveShadow = true;
@@ -192,22 +194,26 @@ export class WorldView {
     }
     w.boards.forEach((b, i) => {
       if (!b.alive) return;
-      const m = mesh(this.plank(w.len + 0.35, i), this.worn[b.wear]); m.position.set(0, b.y, i % 2 ? 0.05 : -0.05); m.rotation.z = b.tilt + b.wear * (i % 2 ? 0.035 : -0.035); m.scale.y = 1 - b.wear * 0.12; g.add(m);
+      const m = mesh(b.metal ? this.plated(w.len + 0.35) : this.plank(w.len + 0.35, i), b.metal ? this.wornMetal[b.wear] : this.worn[b.wear]); m.position.set(0, b.y, i % 2 ? 0.05 : -0.05); m.rotation.z = b.tilt + b.wear * (i % 2 ? 0.035 : -0.035); m.scale.y = 1 - b.wear * 0.12; g.add(m);
     });
   }
+  private wornMetal = [0xffffff, 0xc2bcb4, 0x958c84, 0x6b5f56].map(color => vmat({ roughness: 0.5, metalness: 0.35, color }));
+  /** A plank with a steel plate bolted over it. */
+  private plated(len: number) { return this.geo('plated' + len, () => { const k = new Kit().box(len, 0.18, 0.05, 0, 0, 0, 0x6a4f33).box(len - 0.1, 0.215, 0.075, 0, 0, 0, 0x6f797e); for (let x = -len / 2 + 0.14; x < len / 2 - 0.05; x += (len - 0.28) / 4) for (const y of [-0.07, 0.07]) k.cyl(0.014, 0.014, 0.09, x, y, 0, 0x33383a, Math.PI / 2, 0, 0, 6); return k.build(); }); }
   private plank(len: number, i: number) { return this.geo(`plank${len}:${i % 4}`, () => new Kit().box(len, 0.18, 0.05, 0, 0, 0, [0x8f6f48, 0x7c5d3a, 0x9a7a52, 0x856743][i % 4]).cyl(0.012, 0.012, 0.07, len / 2 - 0.15, 0.03, 0, 0x333333, Math.PI / 2).cyl(0.012, 0.012, 0.07, -len / 2 + 0.15, -0.03, 0, 0x333333, Math.PI / 2).build()); }
   private buildDoor(d: Door) {
     const g = this.doors.get(d.id); if (!g) return;
     g.clear(); if (!d.alive) return;
     const l = d.cells.length * 0.5, metal = d.mat === 'metal';
     g.add(mesh(this.geo(`door${l}${metal}`, () => doorGeo(l, metal, DOOR_H)), metal ? this.metal : this.plain));
-    for (let i = 0; i < d.braces; i++) { const k = i === d.braces - 1 ? d.wear : 0, m = mesh(this.plank(l + 0.45, i), this.worn[k]); m.scale.y = 1 - k * 0.12; m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = (i % 2 ? 0.12 : -0.09) * (1 + k * 0.5); g.add(m); }
+    for (let i = 0; i < d.braces; i++) { const k = i === d.braces - 1 ? d.wear : 0, steel = i >= d.braces - d.plates, m = mesh(steel ? this.plated(l + 0.45) : this.plank(l + 0.45, i), (steel ? this.wornMetal : this.worn)[k]); m.scale.y = 1 - k * 0.12; m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = (i % 2 ? 0.12 : -0.09) * (1 + k * 0.5); g.add(m); }
   }
 
   onEvent(e: SimEvent) {
     switch (e.t) {
       case 'blockBreak': { const r = this.blockRef.get(e.b.id); if (r) { r.m.setMatrixAt(r.i, ZERO); r.m.instanceMatrix.needsUpdate = true; } break; }
       case 'blockHurt': { const r = this.blockRef.get(e.b.id); if (r) { r.m.setColorAt(r.i, col.copy(r.c).multiplyScalar(0.45 + 0.55 * e.b.hp / e.b.maxHp)); r.m.instanceColor!.needsUpdate = true; } break; }
+      case 'blockFix': { const b = this.sim.st.plan.get(e.c)?.[0]; if (b) { const c = this.sim.stream.at(b.x, b.z), v = this.views.get(c.i); if (v) { this.drop(c.i, v); this.build(c); } } break; } // a mended wall may have blocks the picture never had
       case 'window': this.buildWindow(e.w); break;
       case 'brace': this.buildDoor(e.d); break;
       case 'container': this.extra.push(e.c); break;
@@ -228,7 +234,8 @@ export class WorldView {
     }
     if (next && !all) this.build(next);
     for (const [i, v] of this.views) if (edge(sim.stream.chunks[i]) > OUT) this.drop(i, v);
-    this.extra = this.extra.filter(c => { const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
+    this.builds.update(sim);
+    this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
 
     for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close.
       const d = Math.hypot(Math.max(0, r.r.x0 - x, x - r.r.x1), Math.max(0, r.r.z0 - z, z - r.r.z1)), want = r.r.gone || d < 5.5 ? 0 : 1;
@@ -237,7 +244,7 @@ export class WorldView {
       r.m.visible = r.k > 0.01; r.mat.opacity = r.k; r.m.castShadow = r.k > 0.5;
     }
     for (const [i, g] of this.doors) { const d = sim.st.doors[i]; if (!d.alive) { if (g.children.length) g.clear(); continue; } g.position.set(d.hx, DOOR_H / 2, d.hz); g.rotation.y = sim.st.doorYaw(d); }
-    for (const [i, m] of this.boxes) { const c = sim.containers[i]; m.material = c.searched && !c.items.length ? this.dim : METAL.has(c.kind) ? this.metal : this.plain; }
+    for (const [i, m] of this.boxes) { const c = sim.containers[i]; if (c.gone) { m.removeFromParent(); this.boxes.delete(i); continue; } m.material = c.searched && !c.items.length && c.kind !== 'bench' ? this.dim : METAL.has(c.kind) ? this.metal : this.plain; }
 
     const seen = new Set<number>();
     for (const p of sim.props) {

@@ -55,11 +55,16 @@ class SightMask {
       if (bl.axis !== 'x') list.push(this.seg(u, v - 0.26, u, v + 0.26, r));
       this.byCell.set(cell, list);
     }
+    for (const b of this.sim.builds.list.values()) if (b.kind === 'sandbag') this.seg(b.x - (b.turn ? 0 : 0.75), b.z - (b.turn ? 0.75 : 0), b.x + (b.turn ? 0 : 0.75), b.z + (b.turn ? 0.75 : 0), 3);
     for (const d of st.doors) if (d.alive && Math.abs(d.hx - x) < EXT + 7 && Math.abs(d.hz - z) < EXT + 7) { const i = this.seg(0, 0, 0, 0, 0); if (i >= 0) this.doors.push({ d, i }); }
     this.geo.setDrawRange(0, this.n * 6);
   }
+  private bags = 0;
+  /** Raise when a wall is mended, to have the walls collected afresh. */
+  fixes = 0;
   touch(cell: number) { const l = this.byCell.get(cell); if (!l) return; const r = this.bits(cell); for (const i of l) if (i >= 0) for (let k = 0; k < 4; k++) this.rows.setX(i + k, r); }
   render(r: THREE.WebGLRenderer, x: number, z: number, eye: number) {
+    let bags = this.fixes; for (const b of this.sim.builds.list.values()) if (b.kind === 'sandbag') bags += b.id * 7 + 1; if (bags !== this.bags) { this.bags = bags; this.at.x = 1e9; }
     if (Math.abs(x - this.at.x) > 5 || Math.abs(z - this.at.z) > 5) this.gather(x, z);
     for (const { d, i } of this.doors) {
       const yaw = this.sim.st.doorYaw(d), l = d.cells.length * 0.5, ex = d.hx + Math.cos(yaw) * l, ez = d.hz - Math.sin(yaw) * l;

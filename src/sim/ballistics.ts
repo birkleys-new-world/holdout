@@ -100,6 +100,7 @@ export function stepProjectiles(sim: Sim, dt: number) {
         case 'glass': sim.st.breakGlass(tag.w, d.x, d.z); break;
         case 'board': sim.st.damageBoard(tag.w, tag.board, p.structural, d.x, d.z); break;
         case 'door': sim.st.damageDoor(tag.d, p.structural, d.x, d.z); break;
+        case 'built': sim.builds.damage(tag.u, p.structural * 0.5, d.x, d.z); break;
         case 'car': sim.hitCar(tag.car); break;
         case 'prop': {
           const f = p.impulse * 0.8;

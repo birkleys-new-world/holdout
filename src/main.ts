@@ -13,7 +13,9 @@ import { HordeView, BEAM, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { Hud } from './view/hud.ts';
-import { Panels } from './view/panels.ts';
+import { Panels, placeables } from './view/panels.ts';
+import { REACH, whyNot } from './sim/builds.ts';
+import { countOf, ITEMS } from './sim/items.ts';
 import { Pipeline } from './view/post.ts';
 import { flashlightCookie } from './view/textures.ts';
 import { WorldView } from './view/worldview.ts';
@@ -32,6 +34,8 @@ addEventListener('keydown', e => {
   if (e.repeat || !playing || !game || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
   const ui = game.panels;
+  if (e.code === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
+  if (ui.placing) { if (e.code === 'KeyR') { game.turn ^= 1; return; } if (e.code === 'Escape') { ui.placing = null; return; } }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
   if (e.code === 'Tab' || e.code === 'KeyI') { ui.togglePack(game.p); return; }
   if (e.code === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
@@ -117,6 +121,17 @@ class Game {
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
   };
 
+  /** Quarter turn of whatever is being placed, where it would go, and what stops it. */
+  turn = 0; spot = { x: 0, z: 0, why: null as string | null };
+  private place(i: PlayerInput, ray: THREE.Ray) {
+    const ui = this.panels, { p } = this, kind = ui.placing; if (!kind) return;
+    const it = p.inv.find(q => q.id === kind); if (!it || !p.alive || p.down > 0 || i.ads) { ui.placing = null; i.ads = i.fire = false; return; }
+    const t = -ray.origin.y / ray.direction.y; let dx = ray.origin.x + ray.direction.x * t - p.x, dz = ray.origin.z + ray.direction.z * t - p.z; const l = Math.hypot(dx, dz), m = REACH - 0.1; if (l > m) { dx *= m / l; dz *= m / l; }
+    this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
+    if (tapped.has('Mouse0') && !p.action) { if (this.spot.why) this.hud.message(this.spot.why); else (i.cmds ??= []).push({ c: 'place', uid: it.uid, x: this.spot.x, z: this.spot.z, turn: this.turn }); }
+    i.fire = i.ads = i.reload = false;
+  }
+
   readInput(): PlayerInput {
     if (!playing) { const i = emptyInput(); i.crouch = crouch; i.prone = prone; i.slow = walk; i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; i.cmds = this.panels.queue.splice(0); return i; } // co-op carries on behind the menu
     const i = emptyInput(), down = (c: string) => held.has(c) || tapped.has(c);
@@ -133,7 +148,7 @@ class Game {
     const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
     const hit = pickZombie(this.sim, o, d, 60, skip), gy = gunY(this.p);
     this.aim.copy(o).addScaledVector(d, hit ? hit.t + 0.05 : (gy - o.y) / d.y);
-    i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z;
+    i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; this.place(i, ray.ray);
     return i;
   }
 
@@ -153,7 +168,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
+          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); else if (e.t === 'blockFix') this.pipe.mask.fixes++; this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -191,6 +206,8 @@ class Game {
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
     this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit, this.beams);
+    const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
+    this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);
     this.hud.update(sim, p, dt, this.cam, mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
   }

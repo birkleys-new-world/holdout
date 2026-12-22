@@ -10,12 +10,13 @@ export interface Block {
   col: RAPIER.Collider | null; alive: boolean;
 }
 /** `wear` runs from 0 (sound) to 3 (about to go). It is what players see, and all that co-op clients are told. */
-export interface Board { hp: number; wear: number; alive: boolean; col: RAPIER.Collider | null; y: number; tilt: number }
+export interface Board { hp: number; wear: number; alive: boolean; metal: boolean; col: RAPIER.Collider | null; y: number; tilt: number }
 export interface Window { id: number; cells: number[]; axis: 'x' | 'z'; x: number; z: number; len: number; glass: boolean; glassCol: RAPIER.Collider | null; boards: Board[]; active: boolean }
 export interface Door {
   id: number; cells: number[]; axis: 'x' | 'z'; hx: number; hz: number; // hinge
   open: number; target: number; hp: number; maxHp: number; alive: boolean; body: RAPIER.RigidBody | null; col: RAPIER.Collider | null; mat: Mat;
   braces: number; // planks nailed across it
+  plates: number; // how many of those carry a metal plate
   wear: number;
 }
 export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean }
@@ -25,8 +26,13 @@ export const MAX_BOARDS = 4;
 export const DOOR_H = 1.92;
 export const BOARD_HP = 900;
 export const BRACE_HP = 1000;
+/** A plated plank on a window, and what a plate adds to one on a door. */
+export const PLATE_HP = 2200, PLATE_ADD = 1300;
 /** What one round of hammering puts back. */
 export const REPAIR_HP = 220;
+const full = (b: Board) => b.metal ? PLATE_HP : BOARD_HP;
+/** Strength of the outermost plank on a door: plated ones take the beating first. */
+const outer = (d: Door) => BRACE_HP + (d.plates ? PLATE_ADD : 0);
 const wearOf = (k: number) => k > 0.8 ? 0 : k > 0.55 ? 1 : k > 0.28 ? 2 : 3;
 
 export const cellAt = (x: number, z: number) => {
@@ -41,6 +47,8 @@ export class Structures {
   sim: Sim;
   blocks: Block[] = [];
   cells = new Map<number, (Block | null)[]>();
+  /** Every block a cell was built with, standing or not, so walls can be mended. */
+  plan = new Map<number, Block[]>();
   windows: Window[] = [];
   doors: Door[] = [];
   windowAt = new Map<number, Window>();
@@ -75,7 +83,7 @@ export class Structures {
         col[r] = b;
         if (s.ext) st.ring++;
       }
-      this.cells.set(cell, col); st.cells.push(cell);
+      this.cells.set(cell, col); this.plan.set(cell, col.filter(b => b !== null)); st.cells.push(cell);
     }
     if (roof) roof.total = st.ring;
     return st;
@@ -117,28 +125,36 @@ export class Structures {
     const want = w.active && b.alive, ax = w.axis === 'x';
     if (want && !b.col) {
       b.col = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(ax ? w.len / 2 + 0.15 : 0.025, 0.09, ax ? 0.025 : w.len / 2 + 0.15).setTranslation(w.x, b.y, w.z).setCollisionGroups(GROUPS.world));
-      this.sim.tag(b.col, { kind: 'board', mat: 'wood', w, board: b });
+      this.sim.tag(b.col, { kind: 'board', mat: b.metal ? 'metal' : 'wood', w, board: b });
     } else if (!want && b.col) { this.sim.untag(b.col); b.col = null; }
   }
   addBoard(w: Window) {
     let slot = w.boards.findIndex(b => !b.alive); // fill the lowest missing slot
     if (slot < 0) { if (w.boards.length >= MAX_BOARDS) return false; slot = w.boards.length; }
-    const b: Board = { hp: BOARD_HP, wear: 0, alive: true, col: null, y: 1.08 + slot * 0.235, tilt: this.sim.rng.range(-0.06, 0.06) };
+    const b: Board = { hp: BOARD_HP, wear: 0, alive: true, metal: false, col: null, y: 1.08 + slot * 0.235, tilt: this.sim.rng.range(-0.06, 0.06) };
     w.boards[slot] = b;
     this.boardCollider(w, b);
     this.sim.nav.touch(w.cells); this.moved.windows.add(w.id);
     this.sim.emit({ t: 'window', w });
     return true;
   }
-  /** Take one plank back off. */
+  /** Take one plank back off. Returns 0 for nothing, 1 for a plank, 2 when a plate comes with it. */
   pryBoard(w: Window) {
     for (let i = w.boards.length - 1; i >= 0; i--) if (w.boards[i].alive) {
       w.boards[i].alive = false; this.boardCollider(w, w.boards[i]);
       this.sim.nav.touch(w.cells); this.moved.windows.add(w.id); this.sim.emit({ t: 'window', w });
-      return true;
+      return w.boards[i].metal ? 2 : 1;
     }
-    return false;
+    return 0;
   }
+  /** The plank most in need of a plate. */
+  plainBoard(w: Window) { let m: Board | null = null; for (const b of w.boards) if (b.alive && !b.metal && (!m || b.hp < m.hp)) m = b; return m; }
+  plateBoard(w: Window) {
+    const b = this.plainBoard(w); if (!b) return false;
+    b.metal = true; b.hp = PLATE_HP; b.wear = 0; this.recover(w, b);
+    this.sim.nav.touch(w.cells); this.moved.windows.add(w.id); this.sim.emit({ t: 'window', w }); return true;
+  }
+  private recover(w: Window, b: Board) { if (b.col) { this.sim.untag(b.col); b.col = null; } this.boardCollider(w, b); }
   boardCount(w: Window) { let n = 0; for (const b of w.boards) if (b.alive) n++; return n; }
 
   damageBoard(w: Window, b: Board, dmg: number, dx: number, dz: number) {
@@ -148,24 +164,24 @@ export class Structures {
     b.alive = false; this.boardCollider(w, b);
     for (let i = -1; i <= 1; i += 2)
       this.sim.spawnDebris(w.x + (w.axis === 'x' ? i * 0.35 : 0), b.y, w.z + (w.axis === 'z' ? i * 0.35 : 0),
-        w.axis === 'x' ? 0.33 : 0.025, 0.08, w.axis === 'x' ? 0.025 : 0.33, 'wood', dx * 2.5, 1, dz * 2.5);
+        w.axis === 'x' ? 0.33 : 0.025, 0.08, w.axis === 'x' ? 0.025 : 0.33, b.metal ? 'metal' : 'wood', dx * 2.5, 1, dz * 2.5);
     this.sim.nav.touch(w.cells); this.moved.windows.add(w.id);
     this.sim.emit({ t: 'window', w });
-    this.sim.emit({ t: 'break', x: w.x, y: b.y, z: w.z, mat: 'wood', size: 0.7 });
+    this.sim.emit({ t: 'break', x: w.x, y: b.y, z: w.z, mat: b.metal ? 'metal' : 'wood', size: 0.7 });
   }
   private wearBoard(w: Window, b: Board) {
-    const k = wearOf(b.hp / BOARD_HP); if (k === b.wear) return;
+    const k = wearOf(b.hp / full(b)); if (k === b.wear) return;
     b.wear = k; this.moved.windows.add(w.id); this.sim.emit({ t: 'window', w });
   }
   private wearDoor(d: Door) {
-    const k = wearOf(d.braces ? (d.hp - d.maxHp + BRACE_HP) / BRACE_HP : d.hp / d.maxHp); if (k === d.wear) return;
+    const k = wearOf(d.braces ? (d.hp - d.maxHp + outer(d)) / outer(d) : d.hp / d.maxHp); if (k === d.wear) return;
     d.wear = k; this.moved.doors.add(d.id); this.sim.emit({ t: 'brace', d });
   }
   wornBoard(w: Window) { let m: Board | null = null; for (const b of w.boards) if (b.alive && b.wear && (!m || b.wear > m.wear)) m = b; return m; }
   /** Hammer the worst plank back into shape. Costs nothing but time at the window. */
   repairBoard(w: Window) {
     const b = this.wornBoard(w); if (!b) return false;
-    b.hp = Math.min(BOARD_HP, b.hp + REPAIR_HP); this.wearBoard(w, b); return true;
+    b.hp = Math.min(full(b), b.hp + REPAIR_HP); this.wearBoard(w, b); return true;
   }
   repairDoor(d: Door) {
     if (!d.alive || !d.wear) return false;
@@ -184,7 +200,7 @@ export class Structures {
     const first = cells[0];
     const hx = cellX(first) - (axis === 'x' ? CELL / 2 : 0), hz = cellZ(first) - (axis === 'z' ? CELL / 2 : 0);
     const hp = mat === 'metal' ? 420 : 190;
-    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: 0, wear: 0 };
+    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: 0, plates: 0, wear: 0 };
     this.doors.push(d);
     for (const c of cells) this.doorAt.set(c, d);
     return d;
@@ -207,10 +223,15 @@ export class Structures {
     return true;
   }
   unbrace(d: Door) {
-    if (d.braces <= 0) return false;
-    this.moved.doors.add(d.id); d.braces--; d.maxHp -= BRACE_HP; d.hp = Math.max(20, Math.min(d.hp, d.maxHp)); this.wearDoor(d);
+    if (d.braces <= 0) return 0;
+    const top = outer(d), got = d.plates ? 2 : 1; this.moved.doors.add(d.id); d.braces--; if (d.plates) d.plates--; d.maxHp -= top; d.hp = Math.max(20, Math.min(d.hp, d.maxHp)); this.wearDoor(d);
     this.sim.nav.touch(d.cells); this.sim.emit({ t: 'brace', d });
-    return true;
+    return got;
+  }
+  plateDoor(d: Door) {
+    if (!d.alive || d.plates >= d.braces) return false;
+    d.plates++; d.maxHp += PLATE_ADD; d.hp = Math.min(d.maxHp, d.hp + PLATE_ADD + REPAIR_HP); this.moved.doors.add(d.id); this.wearDoor(d);
+    this.sim.nav.touch(d.cells); this.sim.emit({ t: 'brace', d }); return true;
   }
   doorYaw(d: Door) { return (d.axis === 'x' ? 0 : -Math.PI / 2) + d.open; }
   setDoorRot(d: Door) {
@@ -239,11 +260,11 @@ export class Structures {
     if (!d.alive) return;
     d.hp -= dmg;
     // Planks splinter off one by one as the door weakens.
-    while (d.braces > 0 && d.hp < d.maxHp - BRACE_HP) {
-      d.braces--; d.maxHp -= BRACE_HP; this.moved.doors.add(d.id);
+    while (d.braces > 0 && d.hp < d.maxHp - outer(d)) {
+      const mat: Mat = d.plates ? 'metal' : 'wood'; d.maxHp -= outer(d); d.braces--; if (d.plates) d.plates--; this.moved.doors.add(d.id);
       const e = d.cells[d.cells.length - 1], cx = (cellX(d.cells[0]) + cellX(e)) / 2, cz = (cellZ(d.cells[0]) + cellZ(e)) / 2;
-      this.sim.spawnDebris(cx, 1.2, cz, d.axis === 'x' ? 0.5 : 0.03, 0.08, d.axis === 'x' ? 0.03 : 0.5, 'wood', dx * 2, 1, dz * 2);
-      this.sim.emit({ t: 'break', x: cx, y: 1.2, z: cz, mat: 'wood', size: 0.6 }); this.sim.emit({ t: 'brace', d });
+      this.sim.spawnDebris(cx, 1.2, cz, d.axis === 'x' ? 0.5 : 0.03, 0.08, d.axis === 'x' ? 0.03 : 0.5, mat, dx * 2, 1, dz * 2);
+      this.sim.emit({ t: 'break', x: cx, y: 1.2, z: cz, mat, size: 0.6 }); this.sim.emit({ t: 'brace', d });
       this.sim.nav.touch(d.cells);
     }
     if (d.hp > 0) { this.wearDoor(d); return; }
@@ -263,18 +284,18 @@ export class Structures {
     this.sim.nav.touch(d.cells);
   }
   // --- what the server says happened, applied to a client's copy ---
-  setDoor(d: Door, target: number, braces: number, alive: boolean, wear = 0) {
+  setDoor(d: Door, target: number, braces: number, alive: boolean, wear = 0, plates = 0) {
     if (d.target !== target) { d.target = target; d.col?.setCollisionGroups(target === 0 ? GROUPS.wall : GROUPS.doorOpen); }
-    d.braces = braces; d.wear = wear;
+    d.braces = braces; d.wear = wear; d.plates = plates;
     if (d.alive && !alive) { d.alive = false; this.dropDoor(d); } else this.sim.nav.touch(d.cells);
     this.sim.emit({ t: 'brace', d });
   }
-  setWindow(w: Window, glass: boolean, boards: (0 | [number, number, number])[]) {
+  setWindow(w: Window, glass: boolean, boards: (0 | [number, number, number, number])[]) {
     if (w.glass && !glass) { w.glass = false; if (w.glassCol) { this.sim.untag(w.glassCol); w.glassCol = null; } }
     boards.forEach((b, i) => {
-      const o = w.boards[i] ??= { hp: BOARD_HP, wear: 0, alive: false, col: null, y: 0, tilt: 0 };
+      const o = w.boards[i] ??= { hp: BOARD_HP, wear: 0, alive: false, metal: false, col: null, y: 0, tilt: 0 };
       o.alive = !!b; if (b) { o.y = b[0]; o.tilt = b[1]; o.wear = b[2]; }
-      this.boardCollider(w, o);
+      if (b && o.metal !== !!b[3]) { o.metal = !!b[3]; this.recover(w, o); } else this.boardCollider(w, o);
     });
     this.sim.nav.touch(w.cells); this.sim.emit({ t: 'window', w });
   }
@@ -285,6 +306,18 @@ export class Structures {
     this.cells.get(b.cell)![b.row] = null; this.sim.nav.touch([b.cell]);
   }
 
+  /** Is there damage in this bit of wall worth mending? Only where it stands on the ground. */
+  holed(c: number) { const l = this.plan.get(c); return !!l && l[0]?.row === 0 && l.some(b => !b.alive || b.hp < b.maxHp * 0.7); }
+  /** Put a column of wall back as it was. */
+  mend(c: number) {
+    const l = this.plan.get(c); if (!l) return;
+    for (const b of l) {
+      b.hp = b.maxHp; if (b.alive) continue;
+      b.alive = true; this.cells.get(c)![b.row] = b; if (this.sim.stream.at(b.x, b.z).active) this.setBlockActive(b, true);
+      const s = this.structures[b.sid]; if (s.roof && !s.roof.gone) s.ring++;
+    }
+    this.sim.nav.touch([c]); this.sim.emit({ t: 'blockFix', c });
+  }
   damageBlock(b: Block, dmg: number, dx = 0, dz = 0) {
     if (!b.alive) return;
     b.hp -= dmg;
@@ -362,11 +395,14 @@ export class Structures {
     this.updateSupport();
   }
 
+  /** Which way a low wall runs. */
+  vaultAxis(c: number): Axis { const b = this.sim.builds.bag(c); return b ? (b.turn ? 'z' : 'x') : this.cells.get(c)!.find(Boolean)!.axis; }
   /** What stands in this cell, from a walker's point of view. */
   obstacle(c: number): 'free' | 'solid' | 'wall' | 'vault' | 'door' | 'boards' {
     if (this.solid.has(c)) return 'solid';
     const d = this.doorAt.get(c);
     if (d && d.alive && d.target === 0) return 'door';
+    if (this.sim.builds.bag(c)) return 'vault';
     const col = this.cells.get(c);
     const w = this.windowAt.get(c);
     if (w && this.boardCount(w) > 0) return 'boards';

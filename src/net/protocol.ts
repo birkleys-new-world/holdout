@@ -1,10 +1,11 @@
 // What travels between the server and the browsers. Lobby talk and input are JSON text; snapshots are binary with a JSON tail for rare changes.
+import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type GunId, type ZType } from '../sim/config.ts';
 import type { Gun, Item, ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
 
-export const PROTOCOL = 3;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 4;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -47,6 +48,8 @@ function validCmd(c: any, dev: boolean): boolean {
   const n = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   switch (c?.c) {
     case 'take': case 'put': case 'drop': case 'use': return n(c.uid);
+    case 'craft': return RECIPES.some(r => r.id === c.id);
+    case 'place': return n(c.uid) && n(c.x) && n(c.z);
     case 'takeAll': case 'close': return true;
     case 'stowGun': case 'dropGun': return c.slot === 0 || c.slot === 1 || c.slot === 2;
     case 'takeOff': return c.what === 'vest' || c.what === 'pack';
@@ -94,17 +97,17 @@ export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitc
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
-type WireAction = { kind: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number };
+type WireAction = { kind: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; at?: [number, number, number, number] };
 export interface Busy { a?: WireAction; c?: Player['climb']; r?: Player['reload'] }
 export function packBusy(p: Player): Busy | undefined {
   const o: Busy = {};
-  if (p.action) { const a = p.action; o.a = { kind: a.kind, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id }; }
+  if (p.action) { const a = p.action; o.a = { kind: a.kind, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id, prop: a.prop, cell: a.cell, u: a.u?.id, at: a.at }; }
   if (p.climb) o.c = p.climb; if (p.reload) o.r = p.reload;
   return o.a || o.c || o.r ? o : undefined;
 }
 export function unpackBusy(sim: Sim, p: Player, o: Busy | undefined) {
   const a = o?.a;
-  p.action = a ? { kind: a.kind as any, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1] } : null;
+  p.action = a ? { kind: a.kind as any, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1], prop: a.prop, cell: a.cell, u: sim.builds.list.get(a.u ?? -1), at: a.at } : null;
   p.climb = o?.c ? { ...o.c } : null;
   p.reload = o?.r ? { steps: o.r.steps.map(s => ({ ...s })), i: o.r.i, t: o.r.t } : null;
 }
@@ -147,18 +150,18 @@ export function readZombie(r: Reader): ZState {
 }
 
 // --- the rest of the world ---
-export type WireDoor = [id: number, target: number, braces: number, alive: 0 | 1, wear: number];
-export type WireWindow = [id: number, glass: 0 | 1, ...boards: (0 | [y: number, tilt: number, wear: number])[]];
-export interface WireBox { id: number; s: 0 | 1; i?: WireItem[]; /** only for boxes added after the world was made */ n?: [kind: string, x: number, z: number, yaw: number] }
+export type WireDoor = [id: number, target: number, braces: number, alive: 0 | 1, wear: number, plates: number];
+export type WireWindow = [id: number, glass: 0 | 1, ...boards: (0 | [y: number, tilt: number, wear: number, metal: number])[]];
+export interface WireBox { id: number; /** 2: broken up */ s: 0 | 1 | 2; i?: WireItem[]; /** only for boxes added after the world was made */ n?: [kind: string, x: number, z: number, yaw: number] }
 export type WireGround = [id: number, item: WireItem, x: number, z: number, yaw: number];
 export type WireProp = [id: number, kind: string, x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];
 /** The clock, the horde and other things there is one of. */
 export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; clock: number; god: boolean; ammo: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; call: Sim['call'] }
 export interface Tail {
-  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[];
+  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; seen: string; known: number[]; h: Head; pub: Record<number, Public> }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; seen: string; known: number[]; h: Head; pub: Record<number, Public> }
 
 /** Fingerprint of a generated world, to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

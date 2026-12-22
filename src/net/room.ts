@@ -18,7 +18,7 @@ class Seat {
 }
 
 /** These reach everyone, however far away. */
-const ALWAYS = new Set(['blockBreak', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane']);
+const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
 
@@ -78,7 +78,7 @@ export class Room {
   start(seed: number) {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++;
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); sim.touched.clear();
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); sim.touched.clear(); sim.builds.moved.clear();
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run }); }
     this.lobby();
   }
@@ -127,9 +127,9 @@ export class Room {
       if (s.out.ev.length > 3000) s.out.ev.splice(0, 1000);
     }
   }
-  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0, d.wear]; };
-  private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt, b.wear] as [number, number, number] : 0 as const)]; };
-  private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.searched ? 1 : 0, i: c.searched ? c.items.map(packItem) : undefined, n: id >= this.base ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
+  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0, d.wear, d.plates]; };
+  private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt, b.wear, b.metal ? 1 : 0] as [number, number, number, number] : 0 as const)]; };
+  private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
     return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, clock: s.dev.clock, god: s.dev.god, ammo: s.dev.ammo, over: s.over,
@@ -137,8 +137,9 @@ export class Room {
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
-    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
+    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
     put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
+    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear();
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
@@ -150,6 +151,7 @@ export class Room {
       tick: sim.tick, check: this.check, broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || c.id >= this.base).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
+      u: [...sim.builds.list.values()].map(sim.builds.wire),
       seen: btoa(String.fromCharCode(...sim.seen)), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
     };
   }

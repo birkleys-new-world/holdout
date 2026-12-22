@@ -12,7 +12,7 @@ const WAKE = 46, SLEEP = 72;           // zombies appear and are stored away at 
 
 export interface Solid {
   x: number; z: number; yaw: number; mat: Mat; kind: 'static' | 'car' | 'container'; ref?: number; round?: boolean; look?: string;
-  boxes: [hx: number, hy: number, hz: number, y: number, oz?: number][]; cols?: RAPIER.Collider[];
+  boxes: [hx: number, hy: number, hz: number, y: number, oz?: number][]; cols?: RAPIER.Collider[]; cells?: number[];
 }
 export interface StoredProp { kind: PropKind; x: number; y: number; z: number; q: { x: number; y: number; z: number; w: number }; hp: number }
 export interface Pop { x: number; z: number; type: ZType; hp?: number }
@@ -36,13 +36,21 @@ export class Stream {
   addProp(kind: PropKind, x: number, z: number, yaw: number) { this.at(x, z).props.push({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
   addSolid(s: Solid) {
     const c = this.at(s.x, s.z), sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), cells: number[] = [];
-    c.solids.push(s);
+    c.solids.push(s); s.cells = cells;
     for (const [hx, , hz, , oz = 0] of s.boxes) {
       const st = this.sim.st.solid, k = cellAt(s.x, s.z); if (hx < 0.3) { if (k >= 0) { st.add(k); cells.push(k); } continue; }
       for (let u = -hz + 0.1; u <= hz - 0.05; u += 0.25) for (let v = -hx + 0.1; v <= hx - 0.05; v += 0.25) { const q = cellAt(s.x + sn * (u + oz) + cs * v, s.z + cs * (u + oz) - sn * v); if (q >= 0) { st.add(q); cells.push(q); } }
     }
     if (this.ready) this.sim.nav.touch(cells);
     if (c.active) this.solidOn(s);
+  }
+  /** A container was broken up: free the ground it stood on, except what a neighbour also covers. */
+  removeBox(x: number, z: number, ref: number) {
+    const c = this.at(x, z), i = c.solids.findIndex(s => s.kind === 'container' && s.ref === ref); if (i < 0) return;
+    const [s] = c.solids.splice(i, 1), st = this.sim.st.solid; if (s.cols) for (const k of s.cols) this.sim.untag(k);
+    for (const k of s.cells!) st.delete(k);
+    for (const o of this.chunks) if (Math.abs(o.x - x) < CHUNK * 1.5 && Math.abs(o.z - z) < CHUNK * 1.5) for (const q of o.solids) if (Math.hypot(q.x - x, q.z - z) < 8) for (const k of q.cells!) st.add(k);
+    this.sim.nav.touch(s.cells!);
   }
   /** Sort finished structures into chunks and drop zombies that landed inside walls. */
   index() {

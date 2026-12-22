@@ -46,7 +46,7 @@ export class Replica {
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     const bin = atob(f.seen); for (let i = 0; i < sim.seen.length; i++) sim.seen[i] ||= bin.charCodeAt(i);
     for (const id of f.known) sim.map.pois[id].known = true;
-    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, h: f.h, pub: f.pub });
+    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, h: f.h, pub: f.pub });
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
@@ -90,12 +90,13 @@ export class Replica {
 
   private apply(o: Tail) {
     const { sim } = this, st = sim.st;
-    for (const [id, t, b, a, k] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k);
+    for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
+    for (const u of o.u ?? []) sim.builds.sync(u);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];
       if (!c && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], []); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
-      if (c) { c.searched = !!b.s; c.items = (b.i ?? []).map(unpackItem); if (!b.s) c.items.length = 0; }
+      if (c && b.s === 2) sim.removeContainer(c); else if (c) { c.searched = !!b.s; c.items = (b.i ?? []).map(unpackItem); if (!b.s) c.items.length = 0; }
     }
     for (const [id, i, x, z, yaw] of o.g ?? []) sim.ground.push({ id, item: unpackItem(i), x, z, yaw, auto: -1 });
     if (o.gx) { const x = new Set(o.gx); sim.ground = sim.ground.filter(g => !x.has(g.id)); }
@@ -119,10 +120,11 @@ export class Replica {
 
   /** old: from while the tab was in the background. Only its lasting effects count. */
   private event(e: any, old = false) {
-    if (old && !['blockBreak', 'ragdoll', 'over'].includes(e.t)) return;
+    if (old && !['blockBreak', 'blockFix', 'ragdoll', 'over'].includes(e.t)) return;
     const { sim } = this, near = (x: number, z: number) => Math.hypot(x - sim.view!.x, z - sim.view!.z) < 45;
     switch (e.t) {
       case 'blockBreak': { const b = sim.st.blocks[e.b]; if (b?.alive) sim.st.breakBlock(b, e.dx, e.dz, !!e.c); return; }
+      case 'blockFix': sim.st.mend(e.c); return;
       case 'debris': sim.spawnDebris(...(e.a as Parameters<Sim['spawnDebris']>)); return;
       case 'ragdoll': {
         const z = this.byId.get(e.z); if (!e.gib) this.dead.set(e.z, this.clock + 300); if (!z) return;

@@ -34,6 +34,7 @@
   h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; } .list { max-height: 38vh; overflow: auto; } .list p { color: var(--dim); margin: 6px 0; } .hint { color: var(--dim); font-size: 13px; margin: 10px 0 0; }
   .it { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 20px 1fr auto 30px; gap: 9px; align-items: center; padding: 6px 8px; position: relative; cursor: pointer; font-size: 14.5px; border-radius: 3px; } .it:hover { background: #2b2f24; } .it svg { width: 18px; fill: #b7b39f; } .it em { font-style: normal; color: var(--amber); font-variant-numeric: tabular-nums; font-size: 13.5px; } .it small { color: #7d7b6e; text-align: right; font-size: 12.5px; } .it > i { position: absolute; left: 37px; bottom: 2px; height: 2px; max-width: calc(100% - 45px); background: #a9b59a; opacity: .55; }
   .slots { display: grid; gap: 2px; margin-bottom: 12px; } .slots .it { grid-template-columns: 20px 1fr auto; background: #1d2019; } .slots .it:hover { background: #2b2f24; } .slots .on { box-shadow: inset 2px 0 var(--amber); } .slots .none { color: #6d6b5f; cursor: default; grid-template-columns: 1fr auto; } .slots .none em { color: #6d6b5f; }
+  .make { grid-template-columns: 20px 1fr auto; } .make small { display: block; text-align: left; } .make em { max-width: 104px; text-align: right; } .make u { text-decoration: none; } .make .no { color: var(--red); } #pack { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 40px); } #pack .build { width: 330px; } #pack .build .list { max-height: 52vh; }
   .kg { color: var(--dim); font-size: 14px; margin-bottom: 8px; } .kg b { color: var(--ink); } .kg i { display: block; height: 4px; background: #000; margin-top: 4px; } .kg u { display: block; height: 100%; background: var(--amber); }
   .all { font-size: 15px; padding: 7px 14px; margin-top: 10px; width: 100%; }
   #mapwrap { inset: 0; align-items: center; justify-content: center; background: #07090bcc; flex-direction: column; gap: 10px; } #mapcv { width: min(84vh, 92vw); height: min(84vh, 92vw); background: #1b1c17; border-radius: 4px; cursor: crosshair; } #mapwrap p { margin: 0; color: var(--dim); }
@@ -79,7 +80,7 @@
 </div>
 <div id="menu" class="panel show"><div class="inner">
   <h1>Holdout</h1>
-  <p>Scavenge by day. Fortify somewhere before dark, because every night brings a bigger horde. Nail planks over windows and doors, and hold E to hammer damaged ones back together while they pound on the other side.</p>
+  <p>Scavenge by day. Fortify somewhere before dark, because every night brings a bigger horde. Nail planks over windows and doors, and hold E to hammer damaged ones back together while they pound on the other side. Break up furniture for materials, build a workbench indoors, and ring your base with wire, spikes and sandbags.</p>
   <section id="coop">
     <div class="row pre"><input id="name" placeholder="Your name" maxlength="16" autocomplete="off" spellcheck="false"><button id="joinbtn" class="second">Join</button></div>
     <ul id="seats" class="in"></ul>
@@ -93,8 +94,8 @@
     <span><kbd>WASD</kbd>Move</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>C</kbd>Crouch</span><span><kbd>Z</kbd>Prone</span><span><kbd>X</kbd>Slow walk</span><span><kbd>Alt</kbd><kbd>A</kbd><kbd>D</kbd>Lean</span><span><kbd>Space</kbd>Vault fence or window</span>
     <span><kbd>LMB</kbd>Fire</span><span><kbd>RMB</kbd>Shoulder weapon</span><span><kbd>R</kbd>Reload, keep magazine</span><span><kbd>R</kbd><kbd>R</kbd>Speed reload, drop it</span>
     <span><kbd>T</kbd>Check magazine</span><span><kbd>B</kbd>Fire mode</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Weapons</span><span><kbd>V</kbd>Shove</span>
-    <span><kbd>G</kbd>Frag grenade</span><span><kbd>E</kbd>Open, search, pick up</span><span><kbd>E</kbd>Hold: nail up or repair planks</span><span><kbd>H</kbd>Heal</span><span><kbd>F</kbd>Flashlight</span>
-    <span><kbd>Tab</kbd>Backpack</span><span><kbd>M</kbd>Map</span><span><kbd>`</kbd><kbd>F1</kbd>Dev tools</span><span><kbd>Wheel</kbd>Zoom</span><span><kbd>Q</kbd>Ping for your team</span><span><kbd>Esc</kbd>Pause</span>
+    <span><kbd>G</kbd>Frag grenade</span><span><kbd>E</kbd>Open, search, pick up</span><span><kbd>E</kbd>Hold: board up, repair, break up furniture</span><span><kbd>N</kbd>Place a defence</span><span><kbd>H</kbd>Heal</span><span><kbd>F</kbd>Flashlight</span>
+    <span><kbd>Tab</kbd>Backpack and building</span><span><kbd>M</kbd>Map</span><span><kbd>`</kbd><kbd>F1</kbd>Dev tools</span><span><kbd>Wheel</kbd>Zoom</span><span><kbd>Q</kbd>Ping for your team</span><span><kbd>Esc</kbd>Pause</span>
   </div>
 </div></div>
 <div id="death" class="panel"><div class="inner"><h1>Overrun</h1><p id="result"></p><button id="retry" class="pick">New world</button><p id="waithost"></p><div class="row"><button id="again" class="second pick">Same world again</button></div></div></div>
