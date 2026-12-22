@@ -373,3 +373,16 @@ test('runners only run at night', () => {
   };
   assert.ok(speed(false) < 1.8, 'walks by day'); assert.ok(speed(true) > 2.8, 'runs by night');
 });
+
+test('rifle scope: aiming along the scope line lands a head shot from range', async () => {
+  const { scopeAim, scopeDir } = await import('../src/view/scope.ts');
+  const { sim, p, run } = setup(open.x, open.z); p.guns[0] = makeGun('rifle'); p.cur = 0;
+  const z = spawnZombie(sim, 'walker', open.x + 18, open.z + 6, false); z.stagger = 99;
+  for (let i = 0; i < 240 && z.alive; i++) {
+    const h = headOf(p), t = zombiePose(z).p[P.head], o = new Vector3(h.x, h.y, h.z), dx = t.x - o.x, dy = t.y - o.y, dz = t.z - o.z;
+    const s = scopeAim(sim, o, scopeDir(Math.atan2(dx, dz), Math.atan2(dy, Math.hypot(dx, dz))));
+    if (i === 0) { assert.ok(s.zombie, 'crosshair is on the zombie'); assert.ok(Math.abs(s.range - Math.hypot(dx, dy, dz)) < 0.6, `range ${s.range}`); }
+    run(1 / 60, { ax: s.point.x, ay: s.point.y, az: s.point.z, ads: true, fire: i === 150 });
+  }
+  assert.equal(z.alive, false); assert.equal(z.mask & 1, 0, 'head gone');
+});

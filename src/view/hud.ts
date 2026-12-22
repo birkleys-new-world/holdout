@@ -135,9 +135,11 @@ export class Hud {
     const gy = p.muzzle.y, ax = p.muzzle.x + Math.sin(p.gunYaw) * dist, az = p.muzzle.z + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
     const [bx, by] = scr(ax, ay, az), [ex, ey] = scr(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
     const r = Math.max(5, Math.hypot(ex - bx, ey - by)), ok = p.blocked < 0.5 && p.ready > 0.85 && !p.reload && !p.action && p.swap <= 0;
-    g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(mouse.x, mouse.y, r, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + Math.PI / 2 - 0.3); g.stroke(); }
-    g.fillStyle = ok ? '#f0b35a' : 'rgba(240,179,90,.35)'; g.beginPath(); g.arc(bx, by, 2.4, 0, 6.29); g.fill();
+    if (!document.body.classList.contains('scoped')) { // the scope has its own reticle
+      g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(mouse.x, mouse.y, r, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + Math.PI / 2 - 0.3); g.stroke(); }
+      g.fillStyle = ok ? '#f0b35a' : 'rgba(240,179,90,.35)'; g.beginPath(); g.arc(bx, by, 2.4, 0, 6.29); g.fill();
+    }
     if (p.blocked >= 0.5) { g.strokeStyle = '#c8402f'; g.lineWidth = 2; g.beginPath(); g.moveTo(mouse.x - 6, mouse.y - 6); g.lineTo(mouse.x + 6, mouse.y + 6); g.moveTo(mouse.x + 6, mouse.y - 6); g.lineTo(mouse.x - 6, mouse.y + 6); g.stroke(); }
     if ((this.marker -= dt) > 0) { g.strokeStyle = `rgba(214,70,50,${this.marker / 0.22})`; g.lineWidth = 2; for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(mouse.x + Math.cos(a) * (r + 4), mouse.y + Math.sin(a) * (r + 4)); g.lineTo(mouse.x + Math.cos(a) * (r + 11), mouse.y + Math.sin(a) * (r + 11)); g.stroke(); } }
   }

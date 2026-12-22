@@ -31,6 +31,8 @@ export class WorldView {
   /** Planks darken and hang loose as they take a beating. */
   private worn = [0xffffff, 0xc4b8a8, 0x8f7f70, 0x5e4a3e].map(color => vmat({ roughness: 0.8, color }));
   private glass = new THREE.MeshStandardMaterial({ color: 0x9fc0c4, transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.4, depthWrite: false });
+  /** Set while scoped: roofs stay on, since you are looking from inside the world, not from above. */
+  keepRoofs = false;
   private roofTex = { gable: roofTexture('gable'), flat: roofTexture('flat') };
   private grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }); private grassGeo: THREE.BufferGeometry; private rockMat = new THREE.MeshStandardMaterial({ color: 0x83847d, roughness: 0.95, flatShading: true });
   private dial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.5, 0.6) });
@@ -238,7 +240,7 @@ export class WorldView {
     this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
 
     for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close.
-      const d = Math.hypot(Math.max(0, r.r.x0 - x, x - r.r.x1), Math.max(0, r.r.z0 - z, z - r.r.z1)), want = r.r.gone || d < 5.5 ? 0 : 1;
+      const d = Math.hypot(Math.max(0, r.r.x0 - x, x - r.r.x1), Math.max(0, r.r.z0 - z, z - r.r.z1)), want = r.r.gone || (d < 5.5 && !this.keepRoofs) ? 0 : 1;
       if (r.k === want && r.m.visible === want > 0) continue;
       r.k = all ? want : want > r.k ? Math.min(1, r.k + dt * 3) : Math.max(0, r.k - dt * 4);
       r.m.visible = r.k > 0.01; r.mat.opacity = r.k; r.m.castShadow = r.k > 0.5;

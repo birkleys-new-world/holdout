@@ -1,0 +1,31 @@
+// The Hunting Rifle's scope: first-person look maths, kept free of the DOM so tests can drive it.
+import { Vector3 } from 'three';
+import { pickZombie } from '../sim/ballistics.ts';
+import { GROUPS } from '../sim/config.ts';
+import type { Sim } from '../sim/sim.ts';
+
+/** Guns that have a scope. */
+export const SCOPED = new Set(['rifle']);
+/** How far up and down you can look through it (radians); the gun itself stops at -0.9 / 0.5. */
+export const PITCH = { min: -0.85, max: 0.45 };
+/** Magnification steps on the wheel, and the furthest the scope ranges out. */
+export const POWERS = [3, 4, 6, 8]; export const REACH = 160;
+
+/** Unit vector for a yaw/pitch, in the same convention the bullets use (yaw 0 = +z). */
+export const scopeDir = (yaw: number, pitch: number, out = new Vector3()) => out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+
+/** Turn the look by a mouse move. Finer at higher magnification. */
+export function scopeTurn(look: { yaw: number; pitch: number }, mx: number, my: number, power: number) {
+  const k = 0.0024 / power; look.yaw -= mx * k; look.pitch = Math.min(PITCH.max, Math.max(PITCH.min, look.pitch - my * k));
+}
+
+/** What the crosshair covers: the zombie part, wall or ground it lands on, as an aim point plus the range to it. */
+export function scopeAim(sim: Sim, o: Vector3, d: Vector3, skip?: Set<number>) {
+  const start = 0.6; // clear of our own body
+  const wall = sim.castRay(o.x + d.x * start, o.y + d.y * start, o.z + d.z * start, d.x, d.y, d.z, REACH, GROUPS.qBullet);
+  let t = wall ? wall.timeOfImpact + start : Infinity;
+  if (d.y < -1e-3) t = Math.min(t, -o.y / d.y); // the ground
+  const z = pickZombie(sim, o, d, Math.min(t, REACH), skip); if (z) t = z.t + 0.05;
+  const range = Number.isFinite(t) ? t : -1;
+  return { point: o.clone().addScaledVector(d, Number.isFinite(t) ? t : REACH), range, zombie: !!z };
+}
