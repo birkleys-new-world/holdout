@@ -8,7 +8,7 @@
 - Check a shot quickly: open the game with `#introAt=95` in the address to start at 1:35.
 
 ## Music slot
-Drop one file into `public/intro/` named `music.mp3` (or `music.mp4`, `.m4a`, `.ogg`, `.webm`, `.wav`) and commit it. It plays under the intro automatically and fades out at the end. For an `.mp4` only the soundtrack is used. With no file the intro runs silent.
+Drop one file into `public/intro/` named `music.mp3` (or `music.mp4`, `.m4v`, `.m4a`, `.ogg`, `.webm`, `.wav`) and commit it. It plays under the intro automatically and fades out at the end. For an `.mp4` only the soundtrack is used. With no file the intro runs silent.
 
 Licence check before committing a track: it must be public domain, CC0, or a licence we hold. "In the House - In a Heartbeat" (John Murphy) is copyrighted and needs a sync licence.
 

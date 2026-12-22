@@ -71,7 +71,7 @@ const CSS = `
 export const introSeen = () => { try { return localStorage.getItem(SEEN) === '1'; } catch { return true; } };
 
 async function findMusic(): Promise<string | undefined> {
-  for (const ext of ['mp3', 'mp4', 'm4a', 'ogg', 'webm', 'wav']) {
+  for (const ext of ['mp3', 'mp4', 'm4v', 'm4a', 'ogg', 'webm', 'wav']) {
     try {
       const r = await fetch(`${BASE}music.${ext}`, { method: 'HEAD', cache: 'no-store' });
       if (r.ok && /^(audio|video)\//.test(r.headers.get('content-type') ?? '')) return `${BASE}music.${ext}`;
