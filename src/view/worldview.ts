@@ -62,7 +62,7 @@ export class WorldView {
   constructor(sim: Sim, scene: THREE.Scene) {
     this.sim = sim; this.scene = scene; this.builds = new BuildView(scene);
     this.tiles();
-    const outer = mesh(new THREE.PlaneGeometry(120000, 120000), new THREE.MeshStandardMaterial({ color: 0x14170f, roughness: 1 }), false); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.04; this.scene.add(outer);
+    const outer = this.outer = mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x14170f, roughness: 1 }), false); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.04; this.scene.add(outer);
     for (const mat of MATS) {
       const m = new THREE.MeshStandardMaterial({ map: blockTexture(mat), roughness: mat === 'metal' ? 0.45 : 0.88, metalness: mat === 'metal' ? 0.5 : 0 });
       this.mats.set(mat, m);
@@ -83,6 +83,8 @@ export class WorldView {
   }
   private geo(key: string, make: () => THREE.BufferGeometry) { let g = this.geos.get(key); if (!g) { g = make(); this.geos.set(key, g); } return g; }
 
+  /** Bare earth under tiles that aren't built yet. It follows the camera: one plane big enough for the whole map is so large that rounding on the GPU lets it flash through the real ground. */
+  private outer: THREE.Mesh;
   /** Ground and road paint for map tiles the sim has built since last time. */
   private shown = 0;
   private tiles() { const l = this.sim.tiles; while (this.shown < l.length) { const t = l[this.shown++]; this.ground(t.i, t.j); this.markings(t.i, t.j); } }
@@ -251,6 +253,7 @@ export class WorldView {
     // Chunks: build the nearest missing one, drop those left behind.
     let best = IN, next: Chunk | null = null;
     const edge = (c: Chunk) => Math.hypot(Math.max(0, Math.abs(c.x - fx) - 16), Math.max(0, Math.abs(c.z - fz) - 16));
+    this.outer.position.x = fx; this.outer.position.z = fz;
     this.tiles();
     for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
       const c = sim.stream.get(chunkAt(fx + a * 32, fz + b * 32)); if (this.views.has(c.i)) continue;
