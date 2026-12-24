@@ -283,7 +283,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         if (d < reach + 0.3 && ang < 0.9 && !p.climb) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
           const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
-          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (p.x - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01));
+          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (p.x - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
           sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
         }

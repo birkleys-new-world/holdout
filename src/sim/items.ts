@@ -2,7 +2,7 @@
 import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type WeaponDef } from './config.ts';
 import { Rng } from './rng.ts';
 
-export type ItemId = AmmoId | BigMag | AttId | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
+export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
   | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
@@ -32,6 +32,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   r308: { name: '.308 rounds', kg: 0.04, stack: 20, kind: 'ammo' },
   bandage: { name: 'Bandage', kg: 0.1, stack: 5, kind: 'med' },
   medkit: { name: 'Medkit', kg: 0.9, stack: 1, kind: 'med' },
+  splint: { name: 'Splint', kg: 0.4, stack: 3, kind: 'med' },
+  pills: { name: 'Painkillers', kg: 0.05, stack: 4, kind: 'med' },
   frag: { name: 'Frag grenade', kg: 0.4, stack: 3, kind: 'tool' },
   plank: { name: 'Planks', kg: 0.5, stack: 10, kind: 'tool' },
   vest1: { name: 'Stab vest', kg: 3, stack: 1, kind: 'gear' },
@@ -209,10 +211,11 @@ const LOOSE: Partial<Record<ContainerKind, [chance: number, t: Roll[]]>> = {
   gunlocker: [0.65, [['suppressor', 4], ['reddot', 5], ['foregrip', 5], ['gunlight', 5], ['pistolMagX', 3], ['smgMagX', 3], ['rifleMagX', 2], ['akMag', 4, 1, 2], ['akMagX', 2], ['r357', 4, 6, 14]]],
   ammobox: [0.55, [['suppressor', 3], ['reddot', 4], ['foregrip', 4], ['gunlight', 3], ['rifleMagX', 3], ['smgMagX', 2], ['akMag', 6, 1, 2], ['akMagX', 2], ['lmgBox', 3]]],
   locker: [0.2, [['gunlight', 5], ['reddot', 3], ['pistolMagX', 4], ['r357', 5, 6, 12], ['suppressor', 1]]],
-  duffel: [0.25, [['r357', 6, 4, 10], ['akMag', 5], ['gunlight', 3], ['foregrip', 2], ['reddot', 2], ['suppressor', 1.5]]],
-  dresser: [0.1, [['r357', 8, 4, 10], ['pistolMagX', 1]]], wardrobe: [0.12, [['r357', 5, 6, 12], ['reddot', 1], ['gunlight', 2]]],
+  medcab: [0.6, [['pills', 6, 1, 2], ['splint', 4]]], cupboard: [0.08, [['pills', 1]]], goods: [0.12, [['pills', 3], ['splint', 1]]],
+  duffel: [0.25, [['pills', 4], ['splint', 3], ['r357', 6, 4, 10], ['akMag', 5], ['gunlight', 3], ['foregrip', 2], ['reddot', 2], ['suppressor', 1.5]]],
+  dresser: [0.14, [['pills', 5], ['r357', 8, 4, 10], ['pistolMagX', 1]]], wardrobe: [0.12, [['r357', 5, 6, 12], ['reddot', 1], ['gunlight', 2]]],
   toolbox: [0.08, [['gunlight', 3], ['foregrip', 1]]], crate: [0.05, [['akMag', 3], ['gunlight', 1]]],
-  airdrop: [1, [['suppressor', 5], ['reddot', 3], ['foregrip', 3], ['rifleMagX', 3], ['lmgBox', 3, 1, 2]]],
+  airdrop: [1, [['suppressor', 5], ['splint', 3, 2, 3],  ['reddot', 3], ['foregrip', 3], ['rifleMagX', 3], ['lmgBox', 3, 1, 2]]],
 };
 export function rareFinds(seed: number, kind: ContainerKind, items: Item[]) {
   const r = new Rng(seed);

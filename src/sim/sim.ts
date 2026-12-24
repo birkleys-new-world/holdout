@@ -11,7 +11,9 @@ import { cellAt, Structures, type Block, type Board, type Door, type Structure, 
 import { Field, Nav, UNREACHABLE } from './nav.ts';
 import { generate, type WorldMap } from './worldgen.ts';
 import { Stream, type StoredProp } from './stream.ts';
+import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
+import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
@@ -229,6 +231,9 @@ export class Sim {
     this.players.set(id, p); this.settle(p);
     return p;
   }
+  /** Stand-in friends made with the dev tools, by id. They have no player behind them. */
+  bots = new Set<number>();
+  removePlayer(id: number) { const p = this.players.get(id); if (!p) return; letGo(this, p); this.world.removeRigidBody(p.body); this.players.delete(id); this.bots.delete(id); }
   /** Move a body at once instead of waiting for the next physics step, to run several inputs in one tick. */
   place(p: Player) { p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, false); this.world.propagateModifiedBodyPositionsToColliders(); }
   /** Points the world is kept loaded around. */
@@ -426,13 +431,15 @@ export class Sim {
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < r && p.alive) {
         const cover = this.canSee(x, y + 0.3, z, p.x, p.prone > 0.5 ? 0.3 : p.crouch > 0.5 ? 0.8 : 1.3, p.z) ? 1 : 0.2;
-        this.hurtPlayer(p, 130 * (1 - d / r) ** 1.4 * cover * (owner && owner !== p.id ? FRIENDLY : 1), 0.5, (p.x - x) / (d + 0.1), (p.z - z) / (d + 0.1));
+        this.hurtPlayer(p, 130 * (1 - d / r) ** 1.4 * cover * (owner && owner !== p.id ? FRIENDLY : 1), 0.5, (p.x - x) / (d + 0.1), (p.z - z) / (d + 0.1), 'blast');
       }
     }
     this.st.updateSupport(); this.shooter = 0;
   }
 
-  hurtPlayer(p: Player, dmg: number, bleed: number, dx: number, dz: number) {
+  /** Rolls where hits land, apart from everything else. */
+  private dice = new Rng(1);
+  hurtPlayer(p: Player, dmg: number, bleed: number, dx: number, dz: number, where: Hit = 'bite') {
     if (!this.auth || !p.alive || p.away || p.air > 0 || dmg < 0.5 || this.dev.god) return;
     if (p.down) { // hits on the ground cost time, not health
       p.down -= dmg * 0.3; this.emit({ t: 'hurt', p: p.id, dmg, dx, dz }); this.emit({ t: 'blood', x: p.x, y: 0.3, z: p.z, dx, dy: 0, dz, amount: 0.6 });
@@ -445,6 +452,9 @@ export class Sim {
       if (p.vest.dura! <= 0) { p.vest = null; this.emit({ t: 'msg', p: p.id, text: 'Your armour is ruined' }); }
     }
     p.hp -= dmg; p.pain = Math.min(1, p.pain + dmg / 30);
+    const w = whereHit(where, this.dice);
+    if (wound(p, w, where === 'blast' ? dmg * 0.6 : dmg) && p.hp > 0) this.emit({ t: 'msg', p: p.id, text: `Your ${PART[w].name} is broken: it needs a splint` });
+    if (where === 'blast') wound(p, whereHit(where, this.dice), dmg * 0.6);
     p.vx += dx * 1.6; p.vz += dz * 1.6;
     if (this.rng.next() < bleed) p.bleed = Math.min(3, p.bleed + 1);
     this.emit({ t: 'hurt', p: p.id, dmg, dx, dz });
@@ -455,7 +465,7 @@ export class Sim {
   dropPlayer(p: Player) {
     if (!this.auth) { p.hp = 0.01; return; }
     const ps = [...this.players.values()];
-    if (!ps.some(q => q !== p && q.alive && !q.down)) { for (const q of ps) if (q.alive) this.killPlayer(q); return; }
+    if (!ps.some(q => q !== p && q.alive && !q.down && !this.bots.has(q.id))) { for (const q of ps) if (q.alive) this.killPlayer(q); return; }
     p.hp = 0; p.bleed = 0; p.down = Math.max(DOWN.least, DOWN.time - DOWN.less * p.downs++); p.helped = 0;
     p.open = -1; p.reload = null; p.action = null; p.climb = null;
     this.emit({ t: 'down', p: p.id });
@@ -618,9 +628,10 @@ export class Sim {
     this.tick++; this.time += dt;
     if (this.autoTiles && this.tick % 30 === 0) this.grow();
     for (const p of this.players.values()) {
-      const i = inputs.get(p.id);
+      const i = inputs.get(p.id) ?? (this.bots.has(p.id) ? botInput(inputs, p) : undefined);
       if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);
     }
+    updateCarry(this, dt);
     stepProjectiles(this, dt);
     this.st.update(dt); this.builds.update(dt);
 

@@ -43,6 +43,7 @@ export const isPlaceable = (id: ItemId): id is PlaceKind => id in BUILDS;
 export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note: string }[] = [
   { id: 'benchkit', n: 1, cost: { plank: 4, nails: 8 }, bench: false, note: 'Put it in a house to make that your base' },
   { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, note: 'Stops bleeding' },
+  { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, note: 'Fixes a broken arm or leg' },
   { id: 'plate', n: 1, cost: { scrap: 3, nails: 2 }, bench: true, note: 'Bolts over planks, far stronger' },
   { id: 'sandbag', n: 1, cost: { cloth: 3 }, bench: true, note: 'Cover to shoot over' },
   { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, note: 'Slows them to a crawl' },

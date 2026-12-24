@@ -38,9 +38,10 @@ test('a suppressed shot is heard from far less away', () => {
   assert.equal(heard(false), true); assert.equal(heard(true), false);
 });
 test('a suppressor wears with every shot, gets louder near the end, then burns out', () => {
-  const { p, g, tap, log, shots } = yard('rifle'); const it = makeItem('suppressor'); it.dura = 6; fit(g, it); p.inv.push(makeItem('r308', 20));
-  assert.ok(handling(g).noise > ATTACH.suppressor.noise * 1.4); tap(1.4); assert.ok(g.can > 3 && g.can < 4); tap(1.4); tap(1.4);
+  const { p, g, tap, log, shots } = yard('rifle'); const it = makeItem('suppressor'); it.dura = 4; fit(g, it); p.inv.push(makeItem('r308', 20));
+  assert.ok(handling(g).noise > ATTACH.suppressor.noise * 1.4); tap(1.4); assert.ok(g.can > 2 && g.can < 3); tap(1.4); tap(1.4);
   assert.equal(shots(), 3); assert.ok(!g.att.includes('suppressor')); assert.ok(log.some(e => e.t === 'msg' && /burned out/.test(e.text)));
+  const y = yard('pistol'); fit(y.g, makeItem('suppressor')); y.sim.dev.ammo = true; for (let i = 0; i < 10; i++) y.tap(0.3); assert.equal(y.shots(), 10); assert.ok(y.g.can > 95 && y.g.can < 97, 'endless ammo does not save it');
 });
 test('attachments are fitted from the pack, come off again, and only go where they fit', () => {
   const { p, g, cmd, log } = yard('carbine'); p.guns[2] = makeGun('revolver');

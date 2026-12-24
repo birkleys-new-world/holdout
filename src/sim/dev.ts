@@ -4,12 +4,14 @@ import { fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemI
 import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
+import { canCarry, hold, legsBroken, letGo } from './carry.ts';
+import { unhurt, WOUNDS } from './injuries.ts';
 import { SPECIALS, specialOf } from './nights.ts';
 import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -63,7 +65,20 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'god': sim.dev.god = !sim.dev.god; break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;
-    case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; break;
+    case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; unhurt(p); break;
+    case 'injure': { const w = WOUNDS.find(x => x === a); if (w) p[w] = p[w] < 45 ? 45 : p[w] < 85 ? 85 : 0; break; } // fine, hurt, broken, fine again
+    case 'friend': { // a stand-in friend, for trying things that take two: 'leg' and 'legs' need your help, 'helper' helps you, 'none' sends them away
+      let q = [...sim.players.values()].find(o => sim.bots.has(o.id));
+      if (a === 'none') { if (q) sim.removePlayer(q.id); break; }
+      if (!sim.autoTiles) { sim.emit({ t: 'msg', p: p.id, text: 'Only when playing alone: here you have real friends' }); break; }
+      if (!q) { q = sim.addPlayer([2, 3, 4, 1].find(i => !sim.players.has(i))!); sim.bots.add(q.id); q.name = 'Test friend'; }
+      letGo(sim, p); letGo(sim, q); if (!q.alive || q.down || Math.hypot(q.x - p.x, q.z - p.z) > 1.6) { q.alive = true; q.down = 0; sim.teleport(q, p.x + Math.cos(p.yaw), p.z - Math.sin(p.yaw)); }
+      unhurt(q); q.hp = 100; q.bleed = 0; if (a === 'leg' || a === 'legs') q.wLegL = 85; if (a === 'legs') q.wLegR = 85;
+      if (a === 'helper') { if (!legsBroken(p)) p.wLegL = 85; if (canCarry(q, p)) hold(sim, q, p); }
+      break;
+    }
+    case 'bleed': p.bleed = p.bleed ? 0 : 1; break;
+    case 'meds': for (const [id, k] of [['bandage', 5], ['splint', 3], ['pills', 4], ['medkit', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'tp': sim.teleport(p, n, b ?? 0); break;
     case 'drop': sim.drop = null; sim.callDrop(); break;

@@ -1,12 +1,13 @@
 // What travels between the server and the browsers. Lobby talk and input are JSON text; snapshots are binary with a JSON tail for rare changes.
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
+import { WOUNDS } from '../sim/injuries.ts';
 import { isAtt, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 12;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 13;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -97,9 +98,9 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'carry'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
-export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen'] as const;
+export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
 type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
@@ -128,13 +129,13 @@ export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.gun
 export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; }
 
 /** What everyone may know about a player, sent when it changes. */
-export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }
+export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; /** who they hold on to */ carry: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }
 export const packPublic = (p: Player): Public => ({
-  name: p.name, alive: p.alive, light: p.light, away: p.away, helped: p.helped > 0, kills: p.kills, gun: p.guns[p.cur] ? packGun(p.guns[p.cur]!) : null, pack: p.pack?.id, vest: p.vest?.id,
+  name: p.name, alive: p.alive, light: p.light, away: p.away, helped: p.helped > 0, kills: p.kills, carry: p.carry, gun: p.guns[p.cur] ? packGun(p.guns[p.cur]!) : null, pack: p.pack?.id, vest: p.vest?.id,
   re: p.reload ? { steps: p.reload.steps, i: p.reload.i } : undefined, act: p.action ? [p.action.kind, p.action.dur] : undefined, climb: p.climb?.dur,
 });
 export function unpackPublic(p: Player, o: Public) {
-  p.name = o.name; p.alive = o.alive; p.light = o.light; p.away = o.away; p.helped = o.helped ? 1 : 0; p.kills = o.kills;
+  p.name = o.name; p.alive = o.alive; p.light = o.light; p.away = o.away; p.helped = o.helped ? 1 : 0; p.kills = o.kills; p.carry = o.carry;
   p.guns = [null, null, null]; p.cur = 0; if (o.gun) p.guns[0] = unpackGun(o.gun);
   const worn = (id?: ItemId): Item | null => id ? { uid: 0, id, n: 1, dura: 1 } : null; p.pack = worn(o.pack); p.vest = worn(o.vest);
   p.reload = o.re ? { steps: o.re.steps, i: o.re.i, t: p.reload?.t ?? 0 } : null;

@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import { GROUPS, TICK, ZOMBIES } from '../sim/config.ts';
 import { launch, stepProjectiles } from '../sim/ballistics.ts';
 import { uidsFrom } from '../sim/items.ts';
+import { tow } from '../sim/carry.ts';
 import { throwNade, updatePlayer, type Player, type PlayerInput } from '../sim/player.ts';
 import { spawnRagdoll, updateCorpses } from '../sim/ragdoll.ts';
 import { wrap } from '../sim/rng.ts';
@@ -14,7 +15,7 @@ import { Sim } from '../sim/sim.ts';
 import { build, zombiePose, type Zombie } from '../sim/zombies.ts';
 import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, Reader, readZombie, unpackBusy, unpackGear, unpackInput, unpackItem, unpackPublic, type Full, type Gear, type Tail, type ToServer, type WireInput, type ZState } from './protocol.ts';
 
-interface Snap { tick: number; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]> }
+interface Snap { tick: number; /** where the server had us */ at: number[]; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
 const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
@@ -63,7 +64,7 @@ export class Replica {
   receive(buf: Uint8Array) {
     const r = new Reader(buf); if (r.u8() !== 1) return;
     const { sim, me: p } = this, tick = r.u32(), ack = r.u32(), mine = ME_NUM.map(() => r.f64()), bits = r.u8();
-    const snap: Snap = { tick, z: new Map(), mates: new Map(), props: new Map() };
+    const snap: Snap = { tick, at: [mine[0], mine[1]], z: new Map(), mates: new Map(), props: new Map() };
     for (let n = r.u8(); n > 0; n--) snap.mates.set(r.u8(), Array.from({ length: MATE_ALL }, () => r.f32()));
     for (let n = r.u16(); n > 0; n--) { const z = readZombie(r); snap.z.set(z.id, z); }
     for (let n = r.u16(); n > 0; n--) snap.props.set(r.u32(), Array.from({ length: 7 }, () => r.f32()));
@@ -73,7 +74,7 @@ export class Replica {
     this.apply(tail);
 
     // Take the server's word for our own player, then replay the input it has not seen yet.
-    const was = { x: p.x, z: p.z, yaw: p.yaw }, first = !this.live; this.live = true;
+    const was = { x: p.x, z: p.z, yaw: p.yaw, px: p.px, pz: p.pz }, first = !this.live; this.live = true;
     ME_NUM.forEach((k, i) => { p[k] = mine[i]; }); p.alive = !!(bits & 1); p.winded = !!(bits & 2); p.light = !!(bits & 4);
     if (tail.gear) this.gear = tail.gear; if (this.gear) unpackGear(p, this.gear);
     unpackBusy(sim, p, busy ? JSON.parse(busy) : undefined);
@@ -83,7 +84,8 @@ export class Replica {
     sim.replaying = true; sim.place(p);
     for (const i of this.pending) { updatePlayer(sim, p, i, TICK); sim.place(p); }
     sim.replaying = false;
-    if (!this.pending.length) { p.px = p.x; p.pz = p.z; p.pyaw = p.yaw; }
+    if (p.carry < 0 && !first) { p.x = was.x; p.z = was.z; p.px = was.px; p.pz = was.pz; sim.place(p); } // being helped along: see step
+    else if (!this.pending.length) { p.px = p.x; p.pz = p.z; p.pyaw = p.yaw; }
     const ex = was.x - p.x, ez = was.z - p.z, far = Math.hypot(ex, ez);
     if (first || far > 3) { this.err.x = this.err.z = this.err.yaw = 0; if (far > 3) { this.look(); sim.stream.update(true); } }
     else if (far > 1e-4) { this.err.x += ex; this.err.z += ez; if (far > 0.02) this.corrections++; }
@@ -180,6 +182,14 @@ export class Replica {
     while (this.late.length && this.late[0][0] <= this.clock) { const [t, e] = this.late.shift()!; this.event(e, t < this.clock - 60); }
     this.glide();
     updatePlayer(sim, me, i, dt);
+    // Helped along, we go where the helper goes, so we are shown like they are: a moment in the past, side by side with them.
+    if (me.carry < 0) {
+      const x = me.x, z = me.z; me.x = this.at[0]; me.z = this.at[1]; sim.place(me);
+      if (!this.led || Math.hypot(me.x - x, me.z - z) > 1) { if (Math.hypot(me.x - x, me.z - z) < 4) { this.err.x += x - me.x; this.err.z += z - me.z; } me.px = me.x; me.pz = me.z; }
+    }
+    this.led = me.carry < 0;
+    // Helping someone, we bring them along here ourselves: the server's word on where they are comes too late to look right.
+    const q = me.carry > 0 ? sim.players.get(me.carry) : null; if (q) { sim.place(q); tow(sim, me, q, dt); }
     const k = Math.exp(-dt * 11); this.err.x *= k; this.err.z *= k; this.err.yaw *= k;
     if (this.look()) sim.stream.update(true);
     stepProjectiles(sim, dt); sim.st.update(dt); sim.stream.update();
@@ -191,9 +201,14 @@ export class Replica {
     sim.world.step(); updateCorpses(sim);
   }
 
+  /** Where the server had us at the moment on screen, and whether someone is helping us along. */
+  private at = [0, 0]; private led = false;
+  /** How far a friend we help, or just let go of, is shown from where the server's snapshots have them. */
+  private apart = new Map<number, { x: number; z: number }>();
   private glide() {
     const { sim } = this, s = this.snaps; while (s.length > 2 && s[1].tick <= this.clock) { for (const [id, v] of s[0].props) this.propAt.set(id, v); s.shift(); }
     const a = s[0], b = s[1] ?? a, k = b === a ? 0 : Math.max(0, Math.min(1, (this.clock - a.tick) / (b.tick - a.tick))), mix = (x: number, y: number) => x + (y - x) * k;
+    this.at = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]) > 4 ? b.at : [mix(a.at[0], b.at[0]), mix(a.at[1], b.at[1])];
     for (const [id, t] of this.dead) if (t < this.clock) this.dead.delete(id);
 
     for (const [id, from] of a.z) {
@@ -213,6 +228,10 @@ export class Replica {
       if (q === this.me) continue; const from = a.mates.get(q.id), to = b.mates.get(q.id) ?? from; if (!from || !to) continue;
       const jump = Math.hypot(to[0] - from[0], to[1] - from[1]) > 4, v = from.map((x, i) => jump ? to[i] : ANGLE.has(i) ? wrap(x + wrap(to[i] - x) * k) : x + (to[i] - x) * k);
       q.px = q.x; q.pz = q.z; q.pyaw = q.yaw; MATE_NUM.forEach((f, i) => { q[f] = v[i]; });
+      let o = this.apart.get(q.id);
+      if (this.me.carry === q.id) { o = { x: q.px - q.x, z: q.pz - q.z }; if (Math.hypot(o.x, o.z) < 4) this.apart.set(q.id, o); else o = undefined; } // stays where we have them
+      else if (o) { const f = Math.exp(-TICK * 6); o.x *= f; o.z *= f; if (Math.hypot(o.x, o.z) < 0.01) this.apart.delete(q.id); }
+      if (o) { q.x += o.x; q.z += o.z; }
       if (Math.hypot(q.x - q.px, q.z - q.pz) > 3) { q.px = q.x; q.pz = q.z; }
       const n = MATE_NUM.length; if (q.reload) q.reload.t = v[n]; if (q.action) q.action.t = v[n + 1]; if (q.climb) q.climb.t = v[n + 2];
     }

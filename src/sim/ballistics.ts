@@ -76,7 +76,7 @@ export function stepProjectiles(sim: Sim, dt: number) {
       const zh = pickZombie(sim, p.pos, d, wt, skip, p.lag), mate = pickPlayer(sim, p.pos, d, zh ? zh.t : wt, p.owner);
       if (mate) { // a teammate stops the bullet
         p.pos.addScaledVector(d, mate.t); alive = false;
-        if (sim.auth) { sim.inShots = false; sim.hurtPlayer(mate.q, p.damage * FRIENDLY, 0.1, d.x * 0.5, d.z * 0.5); sim.inShots = true; } else sim.emit({ t: 'blood', x: p.pos.x, y: p.pos.y, z: p.pos.z, dx: d.x, dy: d.y, dz: d.z, amount: 0.4 });
+        if (sim.auth) { sim.inShots = false; sim.hurtPlayer(mate.q, p.damage * FRIENDLY, 0.1, d.x * 0.5, d.z * 0.5, mate.q.down || mate.q.prone > 0.5 ? 'bite' : p.pos.y > 1.5 ? 'wHead' : p.pos.y < 0.8 ? 'low' : 'wBody'); sim.inShots = true; } else sim.emit({ t: 'blood', x: p.pos.x, y: p.pos.y, z: p.pos.z, dx: d.x, dy: d.y, dz: d.z, amount: 0.4 });
         break;
       }
       if (zh) {

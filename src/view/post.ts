@@ -155,12 +155,22 @@ export class Pipeline {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grain = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 }, uDizzy: { value: 0 }, uClose: { value: 0 }, uTime: { value: 0 } },
       vertexShader: quad,
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow, uDizzy, uClose, uTime; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uT) * 43758.5453); }
         void main(){ vec2 e = vUv - .5; float r = dot(e, e);
           vec3 c = texture2D(tDiffuse, vUv).rgb;
+          if (uDizzy > .01) { // out of focus and seeing double, worst at the edges, in slow waves
+            vec2 o = vec2(cos(uTime * .9), sin(uTime * .7) * .6) * uDizzy * (.006 + r * .02); float w = uDizzy * (.0045 + r * .02);
+            c *= .6; float n = .6;
+            for (int i = 0; i < 18; i++) { // a soft disc, taken half from each of the two images
+              float k = float(i), a = k * 2.39996, q = sqrt((k + .5) / 18.); vec2 s = vec2(cos(a), sin(a) * 1.7) * q * w + (mod(k, 2.) < .5 ? o : -o);
+              c += texture2D(tDiffuse, vUv + s).rgb; n += 1.;
+            }
+            c /= n;
+          }
+          if (uClose > .01) c *= mix(1., 1. - smoothstep(mix(.62, .1, uClose), mix(.95, .46, uClose), length(e * vec2(1.05, 1.25))), min(1., uClose * 1.6) * .97); // the dark closing in
           float g = dot(c, vec3(.33)); c = mix(c, vec3(g), uLow * .65);
           c *= 1. - r * .75; c += (h(vUv * 900.) - .5) * .028;
           c = mix(c, vec3(.34, .02, .01), clamp((uPain * .7 + uLow * .3) * smoothstep(.1, .5, r), 0., .6));

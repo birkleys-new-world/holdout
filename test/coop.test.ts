@@ -161,6 +161,26 @@ test('friendly fire hurts a little', () => {
   assert.ok(pb.hp < 92 && b.events.every(e => e.t !== 'hurt' || e.dmg < 11), `friend at ${pb.hp}`); assert.ok(Math.abs(b.rep.me.hp - pb.hp) < 2 && pb.alive && !pb.down); assert.ok(b.events.some(e => e.t === 'hurt'));
 });
 
+test('injuries reach everyone, limping is predicted, and a friend can treat you over the network', () => {
+  const { net, bots: [a, b] } = game(2, 8, 6); field(net, 1.2); const pa = net.real(a), pb = net.real(b); pb.wLegL = 80; pa.inv.push(makeItem('splint')); net.run(0.6);
+  assert.equal(b.rep.me.wLegL, 80); assert.equal(a.rep.sim.players.get(b.id)!.wLegL, 80); b.rep.corrections = 0; b.input = { mx: 1, sprint: true }; net.run(0.8); b.input = { mx: -1, sprint: true }; net.run(0.8); b.input = {}; net.run(0.6); assert.equal(b.rep.corrections, 0);
+  net.sim.teleport(pb, pa.x, pa.z + 1.2); net.run(0.5); a.input = { use: true, ax: pb.x, az: pb.z }; net.run(0.8); assert.equal(a.rep.me.action?.kind, 'treat'); net.run(2); a.input = {}; net.run(0.4);
+  assert.equal(pb.wLegL, 0); assert.equal(b.rep.me.wLegL, 0); assert.ok(!a.rep.me.inv.some(i => i.id === 'splint'));
+});
+
+test('helping a friend walk over a bad line: starts at once, stays side by side for both, and outlasts silence', () => {
+  const { net, bots: [a, b] } = game(2, 9, 14); field(net, 1.2); const pa = net.real(a), pb = net.real(b); pb.wLegL = 85; net.run(0.8);
+  const mate = () => a.rep.sim.players.get(b.id)!, shown = () => b.rep.me.z + b.rep.err.z;
+  a.input = { use: true, ax: pb.x, az: pb.z }; net.run(0.05); assert.equal(a.rep.me.carry, b.id, 'at once'); net.run(0.8); a.input = { mz: 1 }; net.run(1.2);
+  assert.equal(pa.carry, b.id); assert.equal(b.rep.me.carry, -a.id); assert.equal(b.rep.sim.players.get(a.id)!.carry, b.id);
+  let gap = 0, theirs = 0, back = 0, last = shown(); const z0 = pb.z;
+  net.run(4, () => { gap = Math.max(gap, dist(mate(), a.rep.me)); theirs = Math.max(theirs, dist(b.rep.me, b.rep.sim.players.get(a.id)!)); const z = shown(); back = Math.max(back, last - z); last = z; });
+  assert.ok(pb.z - z0 > 9, `${pb.z - z0}`); assert.ok(gap < 0.8, `helper sees ${gap}`); assert.ok(theirs < 1, `hurt one sees ${theirs}`); assert.ok(back < 0.005, `slid back ${back}`);
+  b.asleep = true; net.run(3); assert.equal(pa.carry, b.id); assert.ok(dist(pa, pb) < 0.8, 'follows without a word from their browser'); b.asleep = false; net.run(1.5); assert.ok(dist(b.rep.me, pb) < 1.5);
+  a.input = { mz: 1, vault: true }; net.run(0.1); a.input = {}; assert.equal(a.rep.me.carry, 0); net.run(1.5); assert.ok(!pa.carry && !pb.carry && !b.rep.me.carry); assert.ok(dist(mate(), pb) < 0.1 && dist(b.rep.me, pb) < 0.05);
+  // The hurt one can start it too.
+  b.input = { use: true, ax: pa.x, az: pa.z }; net.run(0.1); b.input = {}; net.run(1); assert.equal(pa.carry, b.id); assert.equal(pb.carry, -a.id);
+});
 test('down, crawl, revive; then lost, radio rescue and back by parachute', () => {
   const { net, bots: [a, b, c], sim } = game(3); field(net, 1.2); const pa = net.real(a), pb = net.real(b);
   sim.hurtPlayer(pb, 500, 0, 0, 0); net.run(0.5); assert.ok(pb.alive && pb.down > 40 && b.rep.me.down > 40); assert.ok(a.rep.sim.players.get(b.id)!.down > 0);

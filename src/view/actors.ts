@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { ATTACH, PLAYER, ZOMBIES, type ZType } from '../sim/config.ts';
+import { legsBroken } from '../sim/carry.ts';
+import { INJURY } from '../sim/injuries.ts';
 import { hasAtt } from '../sim/items.ts';
 import { clamp, Rng, wrap } from '../sim/rng.ts';
 import { ALL_PARTS, HELMET, jointWorld, P, PARTS, VEST, Pose, setJoint, setRoot } from '../sim/rig.ts';
@@ -166,7 +168,7 @@ export class PlayerView {
   beam = { from: new THREE.Vector3(), dir: new THREE.Vector4() };
   gunPos = new THREE.Vector3(); muzzle = new THREE.Vector3(); gunQ = new THREE.Quaternion(); light: THREE.SpotLight; flash: THREE.Mesh; flashT = 0; deadT = 0;
   private chute: THREE.Group;
-  private feet = [newFoot(), newFoot()]; private lastFoot = 1; private planted = false; private dip = 0;
+  private feet = [newFoot(), newFoot()]; private lastFoot = 1; private planted = false; private dip = 0; /** How bad each leg is: the body sinks onto a sore one. */ private limp = [0, 0]; /** Weight on a bad leg right now, + the right one: the body lurches over it. */ private lurch = 0; /** 0..1: sat on the ground, being dragged. */ private sit = 0;
   /** How far the walk has dropped the hips, and the sideways weight shift: the camera rides on these. */
   bob = 0; shiftX = 0; shiftZ = 0;
   /** id: whose colours to wear. friend: their flashlight casts no shadows, which are expensive. */
@@ -204,7 +206,7 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
-  update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }) {
+  update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
     const x0 = p.px + (p.x - p.px) * alpha + off.x, z0 = p.pz + (p.z - p.pz) * alpha + off.z, yaw = p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
     this.group.position.y = p.air * 1.5; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
     const { pose } = this, sn = Math.sin(p.phase), cs = Math.cos(p.phase), g = clamp(p.speed / 3, 0, 1.5), cr = p.crouch, run = 1 - p.ready, pr = flat ? 0 : p.prone;
@@ -213,9 +215,12 @@ export class PlayerView {
     const mv = Math.hypot(p.vx, p.vz) > 0.3 ? wrap(Math.atan2(p.vx, p.vz) - yaw) : 0, back = Math.abs(mv) > 1.9, hipYaw = back ? wrap(mv + Math.PI) * 0.6 : mv * 0.55;
     if (flat) this.deadT = Math.min(1, this.deadT + dt * 2.2); else this.deadT = Math.max(0, this.deadT - dt * 2.5);
     const dd = this.deadT * this.deadT;
-    const legYaw = yaw + hipYaw * (1 - cr * 0.5) * (1 - pr);
+    const legYaw = p.carry < 0 && this.sit > 0.05 && mate ? Math.atan2(x0 - mate.x, z0 - mate.z) : yaw + hipYaw * (1 - cr * 0.5) * (1 - pr);
     // On your feet, each foot stays planted until its turn to step; the hips ride on whatever the legs can reach.
-    const upright = !flat && p.air <= 0 && !p.climb && pr < 0.02, base = Math.min(0.92, 0.95 - cr * 0.34);
+    const towed = !!mate && p.carry < 0 && legsBroken(p) > 1, tows = !!mate && p.carry > 0 && legsBroken(mate) > 1; // on the ground behind someone, or pulling someone
+    const mx = mate ? mate.px + (mate.x - mate.px) * alpha : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
+    this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); const sit = this.sit;
+    const upright = !flat && p.air <= 0 && !p.climb && pr < 0.02 && sit < 0.05, base = Math.min(0.92, 0.95 - cr * 0.34 - (tows ? 0.2 : 0));
     let x = x0, z = z0, hipY: number;
     if (upright) {
       this.stepFeet(x0, z0, legYaw, p.vx, p.vz, cr, dt);
@@ -227,21 +232,27 @@ export class PlayerView {
         if (f.t < 0 && this.feet[1 - i].t >= 0) { sx = (f.x - x0) * 0.25; sz = (f.z - z0) * 0.25; } // weight over the planted foot
       });
       this.shiftX += (sx - this.shiftX) * Math.min(1, dt * 10); this.shiftZ += (sz - this.shiftZ) * Math.min(1, dt * 10);
-      this.dip *= Math.exp(-dt * 9);
-      hipY = Math.max(lim, base - 0.065) - this.dip; this.bob = base - hipY; // past that dip the foot just rolls off the toe
+      const sore = p.numb > 0 ? INJURY.dull : 1; this.limp[0] = p.wLegL >= INJURY.hurt ? p.wLegL / 100 * sore : 0; this.limp[1] = p.wLegR >= INJURY.hurt ? p.wLegR / 100 * sore : 0;
+      if (p.carry < 0) { this.limp[0] *= 0.45; this.limp[1] *= 0.45; } // someone takes the weight
+      const on = (this.feet[0].t >= 0 ? this.limp[1] : 0) - (this.feet[1].t >= 0 ? this.limp[0] : 0); this.lurch += (on - this.lurch) * Math.min(1, dt * 11);
+      this.dip *= Math.exp(-dt * 9); x += rx * this.lurch * 0.12; z += rz * this.lurch * 0.12;
+      hipY = Math.max(lim, base - 0.065) - this.dip - Math.abs(this.lurch) * 0.15; this.bob = base - hipY; // past that dip the foot just rolls off the toe
       x += this.shiftX; z += this.shiftZ;
     } else {
-      this.planted = false; this.bob = this.shiftX = this.shiftZ = 0;
+      this.planted = false; this.bob = this.shiftX = this.shiftZ = this.lurch = 0;
       hipY = (0.95 - cr * 0.34 - Math.abs(sn) * 0.03 * g + up * 0.8) * (1 - dd) + 0.14 * dd;
-      hipY += (0.17 - hipY) * pr;
+      hipY += (0.17 - hipY) * pr; hipY += (0.19 - hipY) * sit;
     }
     // Leaning tips the upper body so the head moves out by p.lean; a stumble pitches it forward.
     const leanA = Math.asin(clamp(p.lean / 0.62, -0.9, 0.9)) * (1 - pr), st = clamp(p.stumble / 0.35, 0, 1), fall = p.fallen > 0 ? 1 : 0;
-    setRoot(pose, x, hipY, z, legYaw, (0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35);
-    setJoint(pose, P.chest, (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4, (-hipYaw * (1 - cr * 0.5) + 0.22 * (1 - run) * (1 - dd)) * (1 - pr), leanA, 1);
-    setJoint(pose, P.head, (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr), p.ads * -0.12 - leanA * 0.5, 1);
+    const lame = this.lurch, sore2 = upright ? Math.max(this.limp[0], this.limp[1]) : 0, hang = mate && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
+    setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25 + sore2 * 0.08 + Math.abs(lame) * 0.1) * (1 - sit) - 0.6 * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + lame * 0.16 + hang * 0.5);
+    setJoint(pose, P.chest, (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + Math.abs(lame) * 0.1 + (tows ? 0.3 : 0), ((-hipYaw * (1 - cr * 0.5) + 0.22 * (1 - run) * (1 - dd)) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + lame * 0.34 + hang, 1);
+    setJoint(pose, P.head, (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr), p.ads * -0.12 - leanA * 0.5 - lame * 0.18, 1);
     if (upright) {
       for (let i = 0; i < 2; i++) { const f = this.feet[i]; legIK(pose, i ? P.thighR : P.thighL, i ? P.shinR : P.shinL, T.set(f.x, 0.02 + f.lift, f.z), f.yaw); }
+    } else if (sit > 0.05 && !flat) { // sat up, legs trailing out in front along the ground
+      const w = Math.sin(time * 5) * 0.03 * g; setJoint(pose, P.thighL, -0.95 + w, 0, 0.12, 1); setJoint(pose, P.shinL, 0.12, 0, 0, 1); setJoint(pose, P.thighR, -1.05 - w, 0, -0.16, 1); setJoint(pose, P.shinR, 0.28, 0, 0, 1);
     } else if (pr > 0.02 && !p.climb && p.air <= 0) { // getting down, lying flat, crawling
       const kick = g * pr;
       setJoint(pose, P.thighL, -1.25 * (1 - pr) + 0.04 - sn * 0.12 * kick, 0, 0.1 * pr, 1); setJoint(pose, P.shinL, 1.6 * (1 - pr) + 0.15 + Math.max(0, -cs) * 0.6 * kick, 0, 0, 1);
@@ -293,6 +304,12 @@ export class PlayerView {
     if (!idle) {
       reach(pose, P.uarmR, P.farmR, local(V.set(0, -0.06, -0.01)), PL.set(-cY * 0.8 - sY * 0.2, -0.75, sY * 0.8 - cY * 0.2).clone());
       reach(pose, P.uarmL, P.farmL, HL.clone(), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
+      if (mate && !towed) { // an arm over their shoulders, round their waist, or a fist in their collar; the other hand keeps the gun
+        const dx = mx - x, dz = mz - z, d = Math.hypot(dx, dz) || 1, left = dx * cY - dz * sY > 0, my = p.carry < 0 ? 1.36 - mate.crouch * 0.4 : tows ? 0.62 : 1.02 - mate.crouch * 0.35, past = p.carry < 0 ? 0.06 : tows ? -0.3 : 0.02;
+        T.set(mx + dx / d * past, my, mz + dz / d * past); if (!tows) { T.x -= sY * 0.1; T.z -= cY * 0.1; } const at = T.clone(), k = left ? 1 : -1;
+        if (!left) reach(pose, P.uarmL, P.farmL, grip.copy(gm.root.position).add(V.set(0, -0.06, 0)), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
+        reach(pose, left ? P.uarmL : P.uarmR, left ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * k, tows ? -0.3 : 0.2, -sY * 0.7 * k).clone());
+      }
     } else if (p.down > 0) { // dragging forward, one arm then the other
       setJoint(pose, P.uarmL, -2.5 + sn * 0.45, 0, 0.35, 1); setJoint(pose, P.farmL, -0.5 - sn * 0.35, 0, 0, 1); setJoint(pose, P.uarmR, -2.5 - sn * 0.45, 0, -0.35, 1); setJoint(pose, P.farmR, -0.5 + sn * 0.35, 0, 0, 1);
     } else if (p.air > 0) { setJoint(pose, P.uarmL, -2.9, 0, 0.35, 1); setJoint(pose, P.farmL, -0.2, 0, 0, 1); setJoint(pose, P.uarmR, -2.9, 0, -0.35, 1); setJoint(pose, P.farmR, -0.2, 0, 0, 1);
@@ -315,7 +332,9 @@ export class PlayerView {
     const rx = -Math.cos(yaw), rz = Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw), sp = Math.hypot(vx, vz);
     // Where each foot rests: under its hip; crouched, one forward and one back, kneeling.
     const hx = (i: number) => x + rx * (i ? 0.11 : -0.11) + fx * cr * (i ? -0.24 : 0.12), hz = (i: number) => z + rz * (i ? 0.11 : -0.11) + fz * cr * (i ? -0.24 : 0.12);
-    const stride = clamp(0.3 + 0.17 * sp, 0.3, 1.2), dur = sp > 0.25 ? clamp(stride / sp, 0.2, 0.55) : 0.26, lead = sp > 0.25 ? dur * 0.5 : 0;
+    const stride = clamp(0.3 + 0.17 * sp, 0.3, 1.2), dur = sp > 0.25 ? clamp(stride / sp, 0.2, 0.55) : 0.26, sore = this.limp;
+    // A limp: the bad foot drags round slowly and turned out, and the good one is snatched forward to get the weight off it.
+    const lead = (i: number) => sp > 0.25 ? dur * 0.5 * (1 - 0.7 * sore[1 - i]) : 0;
     if (!this.planted || Math.hypot(this.feet[0].x - x, this.feet[0].z - z) > 2.5) {
       this.feet.forEach((f, i) => { f.x = hx(i); f.z = hz(i); f.yaw = yaw; f.t = -1; f.lift = 0; }); this.planted = true;
     }
@@ -323,16 +342,16 @@ export class PlayerView {
     this.feet.forEach((f, i) => {
       if (f.t < 0) return;
       f.t += dt / f.dur;
-      const k = Math.min(1, f.t), e = k * k * (3 - 2 * k), tx = hx(i) + vx * lead, tz = hz(i) + vz * lead;
-      f.x = f.ax + (tx - f.ax) * e; f.z = f.az + (tz - f.az) * e; f.yaw = f.ayaw + wrap(yaw - f.ayaw) * e;
-      f.lift = Math.sin(k * Math.PI) * (0.05 + 0.035 * Math.min(sp, 5));
-      if (f.t >= 1) { f.t = -1; f.lift = 0; this.dip += 0.004 + sp * 0.006; } else swinging = true;
+      const k = Math.min(1, f.t), e = k * k * (3 - 2 * k), tx = hx(i) + vx * lead(i), tz = hz(i) + vz * lead(i), out = yaw + (i ? -0.45 : 0.45) * sore[i];
+      f.x = f.ax + (tx - f.ax) * e; f.z = f.az + (tz - f.az) * e; f.yaw = f.ayaw + wrap(out - f.ayaw) * e;
+      f.lift = Math.sin(k * Math.PI) * (0.05 + 0.035 * Math.min(sp, 5)) * (1 - 0.8 * sore[i]);
+      if (f.t >= 1) { f.t = -1; f.lift = 0; this.dip += 0.004 + sp * 0.006 + this.limp[i] * 0.03; } else swinging = true;
     });
     if (swinging) return;
     let next = -1;
     if (sp > 0.25) next = 1 - this.lastFoot;
-    else { let worst = 0.13; this.feet.forEach((f, i) => { const e = Math.hypot(f.x - hx(i), f.z - hz(i)) + Math.abs(wrap(f.yaw - yaw)) * 0.25; if (e > worst) { worst = e; next = i; } }); }
+    else { let worst = 0.13; this.feet.forEach((f, i) => { const e = Math.hypot(f.x - hx(i), f.z - hz(i)) + Math.abs(wrap(f.yaw - yaw - (i ? -0.45 : 0.45) * sore[i])) * 0.25; if (e > worst) { worst = e; next = i; } }); }
     if (next < 0) return;
-    const f = this.feet[next]; f.t = 0; f.dur = dur; f.ax = f.x; f.az = f.z; f.ayaw = f.yaw; this.lastFoot = next;
+    const f = this.feet[next]; f.t = 0; f.dur = dur * (1 - 0.45 * sore[1 - next]) * (1 + 0.4 * sore[next]); f.ax = f.x; f.az = f.z; f.ayaw = f.yaw; this.lastFoot = next;
   }
 }

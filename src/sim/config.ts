@@ -106,7 +106,7 @@ export const WEAPONS: WeaponDef[] = [
 /** What each attachment does. Suppressor: noise is the share of the sound that is left when new, worn when nearly burned out;
  *  shots: how many it lasts on each gun; long: metres added to the barrel. Red dot, foregrip and weapon light: multipliers. */
 export const ATTACH = {
-  suppressor: { noise: 0.28, worn: 0.5, recoil: 0.88, turn: 0.93, long: 0.16, shots: { pistol: 170, smg: 220, carbine: 150, ak: 120, rifle: 40 } as Partial<Record<GunId, number>> },
+  suppressor: { noise: 0.28, worn: 0.5, recoil: 0.88, turn: 0.93, long: 0.16, shots: { pistol: 255, smg: 330, carbine: 225, ak: 180, rifle: 60 } as Partial<Record<GunId, number>> },
   reddot: { spread: 0.65, aim: 1.4, turn: 0.5 }, // spread and turn: only while aiming; aim: how fast it comes up
   foregrip: { recoil: 0.66, sway: 0.75 },
   gunlight: { range: 46, angle: 0.62, seen: 21 }, // seen: metres from which zombies spot it (17 for the plain torch)

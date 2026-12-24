@@ -2,6 +2,8 @@ import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
+import { canCarry, legsBroken, partner } from '../sim/carry.ts';
+import { CARE, careFor, complaint, INJURY, PART, WOUNDS, worstBreak, type Care } from '../sim/injuries.ts';
 import { bestMelee, CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
@@ -12,7 +14,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
+const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -58,14 +60,17 @@ export class Hud {
     const mine = p.alive ? '' : 'hidden'; this.style('body', 'visibility', mine); this.style('weapon', 'visibility', mine);
     if (p.down > 0) { this.style('hp', 'width', `${Math.min(100, p.down / 45 * 100).toFixed(0)}%`); this.style('hp', 'background', '#d4513d'); }
     this.set('team', [...sim.players.values()].filter(q => q !== p).map(q => {
-      const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : [`${Math.round(Math.hypot(q.x - eye.x, q.z - eye.z))} m`];
+      const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : [`${q.bleed ? 'bleeding · ' : worstBreak(q) ? `broken ${PART[worstBreak(q)!].short} · ` : ''}${Math.round(Math.hypot(q.x - eye.x, q.z - eye.z))} m`];
       return `<div class="c${q.id}"><b>${esc(q.name)}</b><span class="${note[1] ? 'bad' : ''}">${note[0]}</span><i><u style="width:${q.down > 0 ? Math.min(100, q.down / 45 * 100) : Math.max(0, q.hp)}%"></u></i></div>`;
     }).join(''));
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
     this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold still, they’ve got you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
-    const state = [p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
-    this.set('cond', !p.alive || p.down ? '' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : state);
+    const pal = partner(sim, p), state = [pal ? p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
+    const wrong = complaint(p);
+    this.set('cond', !p.alive || p.down ? '' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state);
+    this.style('man', 'opacity', p.alive && !p.down && (wrong || p.numb > 0) ? '1' : '0');
+    for (const w of WOUNDS) this.style('m' + w.slice(1), 'fill', p[w] >= INJURY.broken ? '#c8402f' : p[w] >= INJURY.hurt ? '#d09a3a' : '#a9b59a66');
     const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night', kind = sim.told && sim.special ? NIGHT_INFO[sim.special].name : '';
     const note = night ? (left ? `Wave ${Math.max(1, sim.pulse)} of ${sim.pulses} <i>${left} left</i>` : 'Clear until dawn') : `Night in ${Math.floor(sim.phaseT / 60)}:${String(Math.floor(sim.phaseT % 60)).padStart(2, '0')}`;
     this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>${kind ? `<em>${kind}${night ? '' : ' tonight'}</em>` : ''}`);
@@ -75,7 +80,7 @@ export class Hud {
     const guess = hands ? 'Unarmed' : gun.mag === null ? 'No magazine' : total === 0 ? 'Empty' : f > 0.85 ? 'Full' : f > 0.55 ? 'Over half' : f > 0.25 ? 'Under half' : 'Nearly empty';
     const q = gun.mag === null ? 0 : p.known > 0 ? f : f > 0.85 ? 1 : f > 0.55 ? 0.7 : f > 0.25 ? 0.4 : total ? 0.14 : 0;
     this.set('ammo', `<strong>${p.known > 0 && gun.mag !== null ? `${gun.mag}<small>${gun.chamber ? '+1' : '+0'}</small>` : guess}</strong>`);
-    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>${gun.att.includes('suppressor') ? `<u style="color:${gun.can < 20 ? 'var(--red)' : 'var(--dim)'}">${gun.can < 20 ? 'Suppressor failing' : 'Suppressed'}</u>` : ''}`}`);
+    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>${gun.att.includes('suppressor') ? `<u style="color:${gun.can < 20 ? 'var(--red)' : 'var(--dim)'}">${gun.can < 20 ? 'Suppressor failing' : 'Suppressor'} ${Math.ceil(gun.can)}%</u>` : ''}`}`);
     const mags = p.inv.filter(i => feeds(d, i.id)).sort((a, b) => (b.rounds ?? 0) - (a.rounds ?? 0)).map(i => (i.rounds ?? 0) / (magCap(i.id) || 1));
     this.set('mags', hands ? '' : d.feed === 'tube' ? `${countOf(p.inv, d.ammo)} ${d.ammo === 'shells' ? 'shells' : 'rounds'}` : mags.length ? mags.slice(0, 12).map(m => `<i><b style="height:${Math.round(m * 100)}%"></b></i>`).join('') + (mags.length > 12 ? ` +${mags.length - 12}` : '') : 'No spare magazines');
     this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '').replace(' Machine Gun', '') : 'empty'}</span>`).join(''));
@@ -103,10 +108,12 @@ export class Hud {
     else if (it?.kind === 'item') tip = `${E}Take ${it.g.item.gun ? itemName(it.g.item) : itemName(it.g.item).toLowerCase()}`;
     else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : plates && sim.st.plainBoard(it.w) ? `${E}Hold to bolt a plate on, tap to pry` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
+    else if (it?.kind === 'treat') { const c = careFor(p.inv, it.q); const n = esc(it.q.name), lift = canCarry(p, it.q) ? legsBroken(it.q) > 1 ? `Drag ${n}` : `Help ${n} walk` : canCarry(it.q, p) ? legsBroken(p) > 1 ? `Have ${n} drag you` : `Put an arm round ${n}` : ''; tip = lift ? `${E}${lift}${c ? `, hold to treat (${ITEMS[c].name.toLowerCase()})` : ''}` : c ? `${E}Hold to treat ${n} (${ITEMS[c].name.toLowerCase()})` : ''; }
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
+    if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${esc(partner(sim, p)?.name ?? '')}`;
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
-    this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
+    this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? p.action.kind === 'treat' ? CARE[p.action.note as Care]?.doing ?? '' : DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
 
     g.clearRect(0, 0, w, h);
