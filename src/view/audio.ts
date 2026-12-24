@@ -60,7 +60,7 @@ export class Audio {
     return { node, t: c.currentTime, far: d };
   }
   private nz(o: Out | null, dur: number, type: BiquadFilterType, f0: number, f1: number, vol: number, q = 0.7, delay = 0, attack = 0.001) {
-    if (!o) return; const c = this.ctx!, t = o.t + delay, s = c.createBufferSource(); s.buffer = this.noise;
+    if (!o) return; const c = this.ctx!, t = o.t + delay, s = c.createBufferSource(); s.buffer = this.noise; s.loop = dur > 2.5; // longer than the recording
     const f = c.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
     const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
     s.connect(f); f.connect(g); g.connect(o.node); s.start(t, rnd(0, 1.4), dur + 0.05);
@@ -130,6 +130,16 @@ export class Audio {
     const wall = bd > 1.5 && this.occluded(best.x, best.z), cough = best.fuel <= 20 && Math.random() < 0.3 ? 0.25 : 1;
     m.out.gain.setTargetAtTime(0.2 / (1 + (bd / 7) ** 1.6) * (wall ? 0.6 : 1) * cough, now, 0.1); m.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (best.x - this.px) / 12)), now, 0.1); m.lp.frequency.setTargetAtTime((wall ? 420 : 2400) / (1 + bd * 0.04), now, 0.1);
   }
+  private rain: { out: GainNode; lp: BiquadFilterNode } | null = null;
+  /** Steady rain, duller under a roof. Call every frame. */
+  weather(storm: number, inside: boolean) {
+    const c = this.ctx; if (!c || c.state !== 'running' || (!storm && !this.rain)) return;
+    if (!this.rain) {
+      const s = c.createBufferSource(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8;
+      hp.type = 'highpass'; hp.frequency.value = 350; lp.type = 'lowpass'; lp.frequency.value = 5200; out.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(out); out.connect(this.master); s.start(); this.rain = { out, lp };
+    }
+    this.rain.out.gain.setTargetAtTime(storm * (inside ? 0.05 : 0.042), c.currentTime, 0.3); this.rain.lp.frequency.setTargetAtTime(inside ? 850 : 5200, c.currentTime, 0.2);
+  }
   casing(x: number, z: number, shell: boolean) { const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } }
 
   onEvent(e: SimEvent) {
@@ -170,6 +180,11 @@ export class Audio {
       case 'died': { const o = this.at(this.px, this.pz, 0.6, 1); this.tone(o, 2.2, 'sine', 147, 138, 0.5, 0, 0.05); this.tone(o, 2.2, 'sine', 174, 165, 0.35, 0, 0.05); break; }
       case 'groan': this.groan(e.x, e.z, e.mood, e.kind); break;
       case 'hurt': { const o = this.at(this.px, this.pz, 0.6, 0.1); if (this.play(o, 'hurt', 0.55)) { this.nz(o, 0.12, 'lowpass', 900, 180, 0.7); break; } this.nz(o, 0.12, 'lowpass', 900, 180, 1); this.tone(o, 0.22, 'sawtooth', 190, 105, 0.2, 0.03, 0.02); break; }
+      case 'bolt': { // thunder follows the flash
+        const o = this.at(this.px, this.pz, 0.42, 0.9), d = Math.hypot(e.x - this.px, e.z - this.pz), lag = d / 90, near = Math.max(0, 1 - d / 90);
+        this.nz(o, 0.35, 'lowpass', 2600, 300, 0.7 * near, 0.6, lag, 0.01); this.nz(o, 3.4, 'lowpass', 420, 45, 1, 0.6, lag + 0.05, 0.25);
+        for (let i = 0; i < 3; i++) this.nz(o, 1.4, 'lowpass', rnd(160, 320), 50, rnd(0.4, 0.8), 0.7, lag + 0.4 + i * rnd(0.4, 0.7), 0.2); break;
+      }
       case 'phase': { const o = this.at(this.px, this.pz, 0.5, 1); if (e.phase === 'night') { this.tone(o, 2.6, 'sine', 70, 24, 1.6); this.nz(o, 1.8, 'lowpass', 420, 45, 0.9); for (let i = 0; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.2, 0.4), rnd(0.42, 0.62), 0.5 + i * 0.4, 0.1); for (const f of [55, 58.5, 82]) this.tone(o, 3.4, 'sawtooth', f, f * 0.97, 0.16, 0, 1.2); } else { this.tone(o, 1.8, 'sine', 220, 220, 0.2, 0, 0.4); this.tone(o, 2.2, 'sine', 330, 330, 0.14, 0.35, 0.4); } break; }
       case 'plane': { const o = this.at(this.px, this.pz, 0.6, 0.6); for (const f of [62, 63.7, 124]) this.tone(o, 9, 'sawtooth', f * 1.12, f * 0.86, 0.11, 0, 4); this.nz(o, 9, 'lowpass', 420, 160, 0.5, 0.6, 0, 4); break; }
       case 'sound': {
@@ -186,6 +201,8 @@ export class Audio {
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
           case 'dry': if (this.play(o, 'dry', 0.5, 1.3)) break; this.click(o, 2500, 0.8); break;
           case 'click': this.click(o, 2900, 0.45); break;
+          case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
+          case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;
           case 'genstart': this.nz(o, 0.28, 'bandpass', 700, 2200, 0.7, 1.4, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'sawtooth', 60 + i * 8, 40, 0.4, 0.22 + i * 0.12); break;
           case 'genstop': for (let i = 0; i < 4; i++) this.tone(o, 0.1, 'sawtooth', 50 - i * 6, 28, 0.4 - i * 0.08, i * (0.1 + i * 0.03)); this.click(o, 700, 0.6); break;
           case 'pour': for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(260, 520), rnd(380, 700), 0.12, 0.1 + i * 0.15 + rnd(0, 0.05), 0.02); this.nz(o, 1.5, 'bandpass', 700, 1100, 0.16, 1.2, 0, 0.2); break;

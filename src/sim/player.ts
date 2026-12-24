@@ -57,6 +57,8 @@ export interface Player {
   reload: { steps: ReloadStep[]; i: number; t: number } | null;
   recoilYaw: number; recoilPitch: number; bloom: number; spread: number; kick: number;
   checkT: number; known: number; shoveT: number; throwT: number;
+  /** Carries any weight without feeling it: a dev switch. */
+  mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
   action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
@@ -82,13 +84,15 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     field: new Field(), useT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
     recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
-    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0,
+    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, mule: false,
   };
 }
 
+/** What a pack holds with the dev switch for unlimited weight on. */
+export const NO_LIMIT = 1e6;
 const NONE: Gun = { def: HANDS, mag: null, chamber: false, mode: 0 };
 export const gunOf = (p: Player): Gun => p.guns[p.cur] ?? NONE;
-export const capacityOf = (p: Player) => p.pack ? PACKS[p.pack.id]! : POCKETS;
+export const capacityOf = (p: Player) => p.mule ? NO_LIMIT : p.pack ? PACKS[p.pack.id]! : POCKETS;
 export const spare = (p: Player) => countOf(p.inv, gunOf(p).def.ammo);
 const GUN_KG: Record<string, number> = { pistol: 1, smg: 2.8, carbine: 3.4, shotgun: 3.6, rifle: 4.2 };
 /** Everything you carry: the pack's contents, guns, and what you wear. */
@@ -140,7 +144,7 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
     }
     case 'takeOff': {
       const it = p[c.what]; if (!it) break;
-      if (c.what === 'pack' && weightOf(p.inv) > POCKETS) return say(sim, p, 'Empty your pack first: pockets hold 8 kg');
+      if (c.what === 'pack' && !p.mule && weightOf(p.inv) > POCKETS) return say(sim, p, 'Empty your pack first: pockets hold 8 kg');
       p[c.what] = null; if (box || !carry(p, it)) put(it); break;
     }
     case 'craft': { const no = craft(sim, p, c.id, it => carry(p, it)); if (no) say(sim, p, no); else { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); } break; }
@@ -158,7 +162,7 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
         const old = p.guns[s]; p.guns[s] = it.gun; if (old) { const o = gunItem(old); if (!carry(p, o)) put(o); }
         p.reload = null; p.pump = 0; snd(sim, p, 'swap');
       } else if (PACKS[it.id]) {
-        const old = p.pack; if (old && weightOf(p.inv) - itemKg(it) > PACKS[it.id]!) return say(sim, p, 'That pack is too small for what you carry');
+        const old = p.pack; if (old && !p.mule && weightOf(p.inv) - itemKg(it) > PACKS[it.id]!) return say(sim, p, 'That pack is too small for what you carry');
         pull(p.inv, it.uid); p.pack = it; if (old) put(old); snd(sim, p, 'loot');
       } else if (VESTS[it.id]) { pull(p.inv, it.uid); const old = p.vest; p.vest = it; if (old) put(old); snd(sim, p, 'loot'); }
       break;
@@ -343,10 +347,12 @@ function strikeTarget(sim: Sim, p: Player, reach: number) {
 }
 function decide(sim: Sim, f: () => void) { if (!sim.auth) return; const q = sim.quiet; sim.quiet = 0; f(); sim.quiet = q; }
 
+/** Work the dev build speed applies to. */
+const BUILDING = new Set(['board', 'brace', 'repair', 'pry', 'salvage', 'plate', 'mend', 'fix', 'pickup', 'place', 'crank', 'refuel', 'siphon']);
 export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, dt: number) {
   p.px = p.x; p.pz = p.z; p.pyaw = p.yaw;
   if (!inp) return;
-  p.n = inp.n ?? p.n + 1; p.lag = inp.lag ?? 0;
+  p.mule = sim.dev.weight; p.n = inp.n ?? p.n + 1; p.lag = inp.lag ?? 0;
   if (inp.cmds) for (const c of inp.cmds) if (p.alive || c.c === 'ping' || c.c === 'dev') runCmd(sim, p, c);
   if (!p.alive) return;
   sim.quiet = sim.headless ? p.id : 0;
@@ -392,7 +398,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.kick = Math.max(0, p.kick - dt * 9);
 
   // Weight: everything you carry, guns and armour included.
-  p.kg = carried(p);
+  p.kg = p.mule ? 0 : carried(p);
   const heavy = clamp((p.kg - 6) / 34, 0, 1);
   const fallen = p.fallen > 0; if (fallen) p.fallen = Math.max(0, p.fallen - dt);
   p.stumble = Math.max(0, p.stumble - dt);
@@ -457,10 +463,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.action) max *= p.action.kind === 'bandage' || p.action.kind === 'medkit' ? 0.4 : 0;
     if (p.reload) max *= 0.82;
     max *= Math.max(0.45, sim.builds.slow(p.x, p.z)); // picking your way through your own wire
+    max *= sim.dev.speed;
     const tx = inp.mx * max, tz = inp.mz * max;
     // Momentum: slow to get going, slower to stop, slower still out of a sprint or under a heavy load.
     const sp = Math.hypot(p.vx, p.vz), fast = sp > PLAYER.walk + 0.2, gain = moving && Math.hypot(tx, tz) > sp - 0.05 && tx * p.vx + tz * p.vz >= -0.01;
-    const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel)) * (1 - 0.15 * heavy) * dt;
+    const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel)) * (1 - 0.15 * heavy) * sim.dev.speed * dt;
     const ex = tx - p.vx, ez = tz - p.vz, e = Math.hypot(ex, ez);
     if (e > a) { p.vx += ex / e * a; p.vz += ez / e * a; } else { p.vx = tx; p.vz = tz; }
     travel(sim, p, dt);
@@ -681,7 +688,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'siphon', q = a.who;
     if (q && sim.auth) q.helped = 0.25;
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
-    else if ((a.t += dt) >= a.dur) {
+    else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
       const nailed = () => { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); };

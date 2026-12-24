@@ -223,3 +223,13 @@ test('endless map: the server builds new tiles in step with every client, and a 
     assert.deepEqual(s.containers[early.id].items.map(i => i.id), ['bandage']); assert.equal(s.st.blocks.length, sim.st.blocks.length); assert.equal(s.map.pois.length, sim.map.pois.length);
   }
 });
+
+test('everyone knows tonight, hears the thunder, and dev speed does not upset prediction', () => {
+  const { net, bots: [a, b], sim } = game(2); field(net); sim.dev.god = true;
+  a.input = { cmds: [{ c: 'dev', op: 'special', a: 'storm' }] }; net.run(1 / 60); a.input = { cmds: [{ c: 'dev', op: 'speed', a: 2 }] }; net.run(1 / 60); a.input = {}; net.run(1);
+  const c = net.join('Cy'); net.run(1.5); // joins late
+  for (const q of [a, b, c]) { assert.equal(q.rep.sim.special, 'storm'); assert.ok(q.rep.sim.told); assert.equal(q.rep.sim.dev.speed, 2); }
+  assert.ok(b.events.some(e => e.t === 'banner' && e.big.startsWith('Radio:')));
+  const p = net.real(b), z = p.z; b.input = { mz: 1 }; net.run(1.5); b.input = {}; net.run(1.5); assert.ok(p.z - z > 6); assert.ok(Math.hypot(b.rep.me.x - p.x, b.rep.me.z - p.z) < 0.1);
+  sim.dev.clock = 1; sim.startNight(); sim.toSpawn = Array(300).fill('walker'); (sim as any).spawnT = 1e9; net.run(8); assert.ok(b.events.some(e => e.t === 'bolt')); assert.equal(b.rep.sim.force('storm'), 1);
+});

@@ -3,10 +3,13 @@ import { weapon, type GunId, type ZType } from './config.ts';
 import { gunItem, makeGun, makeItem, stash, type ItemId } from './items.ts';
 import { pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
+import { POWER } from './builds.ts';
+import { SPECIALS, specialOf } from './nights.ts';
+import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop';
+export type DevOp = 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -14,7 +17,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'dusk': if (sim.phase === 'night') sim.startDay(); sim.phaseT = Math.min(sim.phaseT, 3); break;
     case 'dawn': if (sim.phase === 'day') sim.startNight(); for (const z of [...sim.zombies]) if (z.horde) sim.removeZombie(z); sim.startDay(); break;
     case 'addTime': sim.phaseT = Math.max(0.5, sim.phaseT - n); break;
-    case 'setDay': sim.day = Math.max(1, Math.round(n)); sim.phaseT = Math.min(sim.phaseT, sim.phaseLen); break;
+    case 'setDay': sim.day = Math.max(1, Math.round(n)); sim.phaseT = Math.min(sim.phaseT, sim.phaseLen); if (sim.phase === 'day') { sim.special = specialOf(sim.seed, sim.day); sim.told = false; } break;
     case 'horde': for (const z of [...sim.zombies]) if (z.horde) sim.removeZombie(z); sim.startNight(); break;
     case 'spawn': for (let i = 0; i < (b ?? 1); i++) { const s = sim.findSpot(p.x, p.z, 10, 20); if (s) spawnZombie(sim, a as ZType, s.x, s.z, true); } break;
     case 'killAll': for (const z of [...sim.zombies]) damageZombie(sim, z, 0, 9999, new Vector3(0, 0.3, 0), 60, false); sim.toSpawn = []; break;
@@ -30,8 +33,22 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       p.pack = makeItem('pack3'); p.vest = makeItem('vest2');
       p.guns = [makeGun('carbine'), makeGun('shotgun'), makeGun('pistol')]; p.cur = 0; p.reload = null;
       p.inv = []; for (const [id, k] of [['rifleMag', 5], ['pistolMag', 8]] as [ItemId, number][]) for (let i = 0; i < k; i++) p.inv.push(makeItem(id));
-      p.inv.push(makeItem('shells', 25), makeItem('bandage', 5), makeItem('medkit'), makeItem('frag', 3), makeItem('plank', 10), makeItem('plank', 10));
+      p.inv.push(makeItem('shells', 25), makeItem('bandage', 5), makeItem('medkit'), makeItem('frag', 3), makeItem('plank', 10), makeItem('plank', 10), makeItem('machete'), makeItem('bottle', 4));
       for (const [id, k] of [['nails', 60], ['scrap', 15], ['cloth', 12], ['fuel', 3], ['flood', 4], ['generator', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
+    case 'supplies': // everything to build a base with, wherever it fits
+      for (const [id, k, n] of [['plank', 10, 4], ['nails', 60, 2], ['scrap', 15, 2], ['cloth', 12, 1], ['plate', 4, 2], ['benchkit', 1, 1], ['sandbag', 4, 2], ['wire', 4, 1], ['spikes', 4, 1], ['cans', 4, 1], ['generator', 1, 1], ['flood', 4, 1], ['fuel', 3, 1]] as [ItemId, number, number][])
+        for (let i = 0; i < n; i++) p.inv.push(makeItem(id, k)); break;
+    case 'speed': sim.dev.speed = Math.max(0.5, Math.min(4, n || 1)); break;
+    case 'build': sim.dev.build = Math.max(1, Math.min(1000, n || 1)); break;
+    case 'weight': sim.dev.weight = !sim.dev.weight; break;
+    case 'ghost': sim.dev.ghost = !sim.dev.ghost; for (const z of sim.zombies) if (!z.horde) { z.aware = false; z.sus = 0; } break;
+    case 'special': { // pick tonight's special night; after dark it starts the night over as that
+      const k = SPECIALS.find(s => s === a) ?? null;
+      if (sim.phase === 'night') { sim.special = k; devCommand(sim, p, 'horde'); } else sim.forecast(k); break;
+    }
+    case 'calm': for (let i = 0; i < (b ?? 1); i++) { const s = sim.findSpot(p.x, p.z, 8, 16); if (s) spawnZombie(sim, a as ZType, s.x, s.z, false); } break;
+    case 'fuel': for (const g of sim.builds.list.values()) if (g.kind === 'generator') { g.fuel = POWER.tank; sim.builds.moved.set(g.id, g); } break;
+    case 'page': { const t = openNotes(sim).sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0]; if (t) { const s = sim.openNear(t.x, t.z); sim.teleport(p, s.x, s.z); } break; }
     case 'god': sim.dev.god = !sim.dev.god; break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;

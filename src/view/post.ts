@@ -8,6 +8,7 @@ import { PLAYER, ROW_H, STRIDE } from '../sim/config.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FLOOD } from '../sim/builds.ts';
 import { BEAM } from './actors.ts';
+import { FOG } from '../sim/nights.ts';
 import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
 
 const EXT = 30; // half-width of the visibility map, metres
@@ -101,11 +102,11 @@ export class Pipeline {
     this.sight = new ShaderPass({
       uniforms: {
         tDiffuse: { value: null }, tScene: { value: null }, tDepth: { value: null }, tMask: { value: null }, uInv: { value: new THREE.Matrix4() },
-        uP: { value: new THREE.Vector2() }, uFrom: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, uBeam: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpot: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, uFlood: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, ...Object.fromEntries(this.lampMasks.map((m, i) => [`tLamp${i}`, { value: m.rt.texture }])), uPx: { value: new THREE.Vector2() }, uReveal: { value: 0 }, uDay: { value: 1 }, uWide: { value: 1 }, uLit: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
+        uP: { value: new THREE.Vector2() }, uFrom: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, uBeam: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uSpot: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) }, uFlood: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, ...Object.fromEntries(this.lampMasks.map((m, i) => [`tLamp${i}`, { value: m.rt.texture }])), uPx: { value: new THREE.Vector2() }, uFog: { value: 0 }, uTime: { value: 0 }, uReveal: { value: 0 }, uDay: { value: 1 }, uWide: { value: 1 }, uLit: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
       },
       vertexShader: quad,
       fragmentShader: `
-        uniform sampler2D tScene, tDepth, tMask, tLamp0, tLamp1, tLamp2, tLamp3; uniform mat4 uInv; uniform vec2 uP, uPx; uniform vec3 uFrom[4]; uniform vec4 uBeam[4]; uniform vec3 uSpot[4]; uniform vec4 uFlood[4]; uniform float uReveal, uDay, uWide; uniform vec3 uLit[8]; varying vec2 vUv;
+        uniform sampler2D tScene, tDepth, tMask, tLamp0, tLamp1, tLamp2, tLamp3; uniform mat4 uInv; uniform vec2 uP, uPx; uniform vec3 uFrom[4]; uniform vec4 uBeam[4]; uniform vec3 uSpot[4]; uniform vec4 uFlood[4]; uniform float uReveal, uDay, uWide, uFog, uTime; uniform vec3 uLit[8]; varying vec2 vUv;
         float m(vec2 p){ return texture2D(tMask, clamp(p, .0, 1.)).r; }
         // How well a floodlight shows this spot: inside its cone, and no wall between the lamp and here.
         float lamp(sampler2D t, vec3 from, vec4 dir, vec3 w){
@@ -114,6 +115,8 @@ export class Pipeline {
           vec2 q = clamp(b.xz / ${(EXT * 2).toFixed(1)} + .5, 0., 1.), s = vec2(.0035, 0.);
           return k * (texture2D(t, q).r * 2. + texture2D(t, q + s.xy).r + texture2D(t, q - s.xy).r + texture2D(t, q + s.yx).r + texture2D(t, q - s.yx).r) / 6.;
         }
+        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h2(i), h2(i + vec2(1., 0.)), f.x), mix(h2(i + vec2(0., 1.)), h2(i + vec2(1.)), f.x), f.y); }
         void main(){
           vec3 c = texture2D(tScene, vUv).rgb;
           float d = texture2D(tDepth, vUv).r;
@@ -125,15 +128,24 @@ export class Pipeline {
           float cone = .75 * (1. - smoothstep(.9, 2.1, dist));
           for (int i = 0; i < 4; i++) if (uBeam[i].w > .5) { vec3 b = w.xyz - uFrom[i]; float l = length(b);
             cone = max(cone, smoothstep(${Math.cos(BEAM.angle).toFixed(4)}, ${Math.cos(BEAM.angle * 0.84).toFixed(4)}, dot(b / l, uBeam[i].xyz)) * (1. - smoothstep(${(BEAM.range * 0.7).toFixed(1)}, ${(BEAM.range * 0.95).toFixed(1)}, l))); }
+          float beam = cone; cone *= 1. - uFog * smoothstep(${FOG.near.toFixed(1)}, ${FOG.far.toFixed(1)}, dist);
           cone = max(cone, uWide); // daylight and lamplight: only walls limit what you see
           for (int i = 0; i < 8; i++) if (uLit[i].z > 0.) cone = max(cone, 1. - smoothstep(uLit[i].z * .7, uLit[i].z, distance(w.xz, uLit[i].xy)));
-          v = max(v * cone, uReveal);
+          cone *= 1. - uFog * smoothstep(${FOG.near.toFixed(1)}, ${(FOG.far * 1.3).toFixed(1)}, dist); // fog hides even what is lit
+          float seen = v * beam; v = max(v * cone, uReveal);
           // Floodlights show what they light wherever you are looking, even through your own walls.
-          ${[0, 1, 2, 3].map(i => `if (uFlood[${i}].w > .5) v = max(v, lamp(tLamp${i}, uSpot[${i}], uFlood[${i}], w.xyz));`).join('\n          ')}
+          ${[0, 1, 2, 3].map(i => `if (uFlood[${i}].w > .5) v = max(v, lamp(tLamp${i}, uSpot[${i}], uFlood[${i}], w.xyz) * (1. - uFog * smoothstep(${FOG.near.toFixed(1)}, ${(FOG.far * 1.3).toFixed(1)}, distance(w.xyz, uSpot[${i}]))));`).join('\n          ')}
           v = max(v, smoothstep(2.42, 2.62, w.y) * .8); // rooftops and branches are scenery, not secrets
           float g = dot(c, vec3(.3, .55, .15));
           vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.19, .23, .31), vec3(.62, .64, .68), uDay);
-          gl_FragColor = vec4(mix(hidden, c * 1.3, v), 1.);
+          vec3 col = mix(hidden, c * 1.3, v);
+          if (uFog > .001) { // drifting banks that thicken with distance and glow where a beam runs through them
+            float n = n2(w.xz * .16 + uTime * vec2(.11, .05)) * .6 + n2(w.xz * .43 - uTime * vec2(.07, .13)) * .4;
+            float thick = uFog * (.12 + .78 * smoothstep(1.5, ${(FOG.far * 1.15).toFixed(1)}, dist)) * (.55 + .6 * n);
+            vec3 air = mix(vec3(.026, .032, .04), vec3(.42, .45, .47), uDay) * (.7 + .6 * n) + vec3(.13, .122, .1) * seen * seen * exp(-dist * .13) * (.35 + 1.1 * n) * (1. - uDay);
+            col = mix(col, air, clamp(thick, 0., .94));
+          }
+          gl_FragColor = vec4(col, 1.);
         }`,
     });
     this.composer.addPass(this.sight);
@@ -162,7 +174,7 @@ export class Pipeline {
     const pr = this.renderer.getPixelRatio();
     this.target.setSize(w * pr, h * pr); this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
   }
-  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, p: { x: number; z: number; eye: number }, reveal: number, day: number, wide: number, lit: THREE.Vector3[], beams: { from: THREE.Vector3; dir: THREE.Vector4 }[], floods: { from: THREE.Vector3; dir: THREE.Vector4 }[]) {
+  render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, p: { x: number; z: number; eye: number }, reveal: number, day: number, wide: number, lit: THREE.Vector3[], beams: { from: THREE.Vector3; dir: THREE.Vector4 }[], floods: { from: THREE.Vector3; dir: THREE.Vector4 }[], fog = 0, time = 0) {
     const r = this.renderer;
     this.mask.render(r, p.x, p.z, p.eye);
     this.turn = (this.turn + 1) % 4;
@@ -171,7 +183,7 @@ export class Pipeline {
     const u = this.sight.uniforms;
     u.tScene.value = this.target.texture; u.tDepth.value = this.target.depthTexture; u.tMask.value = this.mask.rt.texture;
     u.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse);
-    u.uP.value.set(p.x, p.z); for (let i = 0; i < 4; i++) { const b = beams[i]; if (b) { u.uFrom.value[i].copy(b.from); u.uBeam.value[i].copy(b.dir); } else u.uBeam.value[i].w = 0; u.uSpot.value[i].copy(floods[i].from); u.uFlood.value[i].copy(floods[i].dir); } u.uReveal.value = reveal; u.uDay.value = day; u.uWide.value = wide; u.uLit.value = lit;
+    u.uP.value.set(p.x, p.z); for (let i = 0; i < 4; i++) { const b = beams[i]; if (b) { u.uFrom.value[i].copy(b.from); u.uBeam.value[i].copy(b.dir); } else u.uBeam.value[i].w = 0; u.uSpot.value[i].copy(floods[i].from); u.uFlood.value[i].copy(floods[i].dir); } u.uReveal.value = reveal; u.uDay.value = day; u.uWide.value = wide; u.uFog.value = fog; u.uTime.value = time; u.uLit.value = lit;
     this.composer.render();
   }
 }

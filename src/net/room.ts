@@ -23,7 +23,7 @@ class Seat {
 
 const GO_TICKS = 180;
 /** These reach everyone, however far away. */
-const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'story', 'pick', 'ending']);
+const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'bolt', 'story', 'pick', 'ending']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
 
@@ -167,7 +167,7 @@ export class Room {
   private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base && !this.sim!.worldBox(id) ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
-    return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, clock: s.dev.clock, god: s.dev.god, ammo: s.dev.ammo, over: s.over,
+    return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, dev: { ...s.dev }, special: s.special, told: s.told, over: s.over,
       drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), call: s.call };
   }
   /** Collect what changed in the world and put it in everyone's outbox. */

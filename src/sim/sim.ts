@@ -4,6 +4,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { NIGHT_INFO, SIEGE, SPECIAL, specialOf, STORM, type SpecialNight } from './nights.ts';
 import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
@@ -72,7 +73,7 @@ export type SimEvent =
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
   | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
-  | { t: 'plane'; x: number; z: number; yaw: number };
+  | { t: 'plane'; x: number; z: number; yaw: number } | { t: 'bolt'; x: number; z: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
 /** A gunshot's own effects: every client works these out from the shot itself. */
@@ -125,7 +126,9 @@ export class Sim {
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
-  dev = { god: false, ammo: false, clock: 1 };
+  dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, ghost: false };
+  /** What tonight is (or what this night is, once it is dark), and whether the radio has said so yet. */
+  special: SpecialNight | null = null; told = false; private boltT = 0;
   kills = 0; over = false;
   /** auth: this copy decides what happens. headless: nobody is looking at it, so leave out the scenery. */
   auth: boolean; headless: boolean;
@@ -256,7 +259,7 @@ export class Sim {
   }
   /** Who a zombie goes for: the nearest, but it prefers people who are still standing. */
   prey(x: number, z: number) {
-    let best: Player | null = null, bs = 1e9, d = 1e9;
+    let best: Player | null = null, bs = 1e9, d = 1e9; if (this.dev.ghost) return { p: best as Player | null, d };
     for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = Math.hypot(p.x - x, p.z - z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
     return { p: best as Player | null, d };
   }
@@ -291,6 +294,7 @@ export class Sim {
   // --- world interactions ---
   noise(x: number, z: number, radius: number) {
     if (!this.auth) return;
+    radius *= 1 - (1 - STORM.noise) * this.force('storm'); // rain drowns it out
     let heard = false;
     for (const zb of this.zombies) if (Math.hypot(zb.x - x, zb.z - z) < radius) {
       heard = true;
@@ -478,6 +482,17 @@ export class Sim {
     if (this.phase === 'night') return this.toSpawn.length ? 0 : 0.35 * clamp(1 - this.phaseT / 14, 0, 1);
     return Math.min(clamp(0.35 + (this.phaseLen - this.phaseT) / 15, 0, 1), clamp(this.phaseT / CYCLE.warn, 0, 1));
   }
+  /** How strongly a special night is felt, 0 to 1. Weather rolls in at dusk and clears before dawn; the power fails at dark. */
+  force(k: SpecialNight) {
+    if (this.special !== k) return 0;
+    if (this.phase === 'night') return clamp(this.phaseT / 7, 0, 1);
+    return this.told && k !== 'blackout' ? clamp(1 - this.phaseT / CYCLE.warn, 0, 1) : 0;
+  }
+  /** Choose what tonight will be, and tell everyone over the radio. */
+  forecast(k: SpecialNight | null) {
+    this.special = k; this.told = true;
+    if (k) { this.banner(`Radio: ${NIGHT_INFO[k].name.toLowerCase()} tonight`, NIGHT_INFO[k].radio); this.emit({ t: 'sound', id: 'radio', x: 0, z: 0, p: 0 }); }
+  }
   private centre() {
     let x = 0, z = 0, n = 0;
     for (const p of this.players.values()) if (p.alive) { x += p.x; z += p.z; n++; }
@@ -488,18 +503,22 @@ export class Sim {
   startNight() {
     const n = this.day, r = this.rng;
     this.phase = 'night'; this.phaseT = CYCLE.night(n);
-    const count = Math.round(CYCLE.horde(n) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
+    const kind = this.special, siege = kind === 'siege'; this.told = true; this.boltT = 5;
+    const count = Math.round(CYCLE.horde(n) * (siege ? SIEGE.horde : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
     this.toSpawn = Array.from({ length: count }, (): ZType => r.next() < run ? 'runner' : 'walker');
     for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
+    if (siege) for (let i = 0, b = SIEGE.brutes(n); i < b; i++) this.toSpawn.splice(Math.round((i + 0.5) / b * this.toSpawn.length), 0, 'brute'); // some in every wave, the first included
     this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
     this.waveDir = r.range(0, 6.283);
     for (const p of this.players.values()) p.light = true;
     this.emit({ t: 'phase', phase: 'night', day: n });
-    this.banner(`Night ${n}`, `${count} of them have your scent. Hold your walls`);
+    if (kind) { this.banner(`Night ${n}: ${NIGHT_INFO[kind].name.toLowerCase()}`, NIGHT_INFO[kind].start); if (kind === 'blackout' || siege) this.emit({ t: 'sound', id: kind, x: 0, z: 0, p: 0 }); }
+    else this.banner(`Night ${n}`, `${count} of them have your scent. Hold your walls`);
   }
   startDay() {
     const r = this.rng;
     this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false; this.toSpawn = [];
+    this.special = specialOf(this.seed, this.day); this.told = false;
     for (const z of this.zombies) z.horde = false; // survivors of the night become wanderers
     this.dropAt = this.phaseT * r.range(0.55, 0.8);
     // The dead drift back in, a little nastier every day. Loot does not.
@@ -521,6 +540,7 @@ export class Sim {
     if (this.phase === 'day') {
       const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
       if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
+      if (!this.told && this.special && this.phaseT < this.phaseLen * SPECIAL.warn) this.forecast(this.special);
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
       if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. They come after dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();
@@ -532,11 +552,15 @@ export class Sim {
       if (this.pulse > 1) { this.waveDir += this.rng.sign() * this.rng.range(0.5, 2.2); this.emit({ t: 'sound', id: 'howl', x: 0, z: 0, p: 0 }); }
     }
     this.spawnT -= dt;
+    if (this.special === 'storm' && this.phaseT > 8 && (this.boltT -= dt) <= 0) {
+      const c = this.centre(), a = this.rng.range(0, 6.283), d = this.rng.range(30, 120); this.boltT = this.rng.range(...STORM.bolt);
+      if (c) this.emit({ t: 'bolt', x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d });
+    }
     const ps = [...this.players.values()].filter(p => p.alive);
-    const hold = this.pulse >= this.pulses ? 0 : Math.round(CYCLE.horde(this.day) * (1 - this.pulse / this.pulses)); // kept back for later pulses
+    const hold = this.pulse >= this.pulses ? 0 : Math.round(CYCLE.horde(this.day) * (this.special === 'siege' ? SIEGE.horde : 1) * (1 - this.pulse / this.pulses)); // kept back for later pulses
     if (ps.length && this.toSpawn.length > hold && this.spawnT <= 0 && this.zombies.length < 150) {
       this.spawnT = Math.max(0.1, 0.4 - this.day * 0.025);
-      const p = this.rng.pick(ps), s = this.findSpot(p.x, p.z, 30, 42, this.rng.next() < 0.75 ? this.waveDir : undefined, p.field);
+      const p = this.rng.pick(ps), s = this.findSpot(p.x, p.z, 30, 42, this.special !== 'blackout' && this.rng.next() < 0.75 ? this.waveDir : undefined, p.field);
       if (s) spawnZombie(this, this.toSpawn.pop()!, s.x, s.z, true);
     }
     // Once the last one drops, the rest of the night passes quickly.

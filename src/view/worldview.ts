@@ -55,6 +55,8 @@ export class WorldView {
   private spots: THREE.SpotLight[] = []; private points: THREE.PointLight[] = []; private chute: THREE.Group; private extra: Container[] = [];
   /** Campfires close enough to burn, for the particle system. */
   fires: Lamp[] = [];
+  /** Town lamps: 1 lit, 0 dead in a blackout. Fires and your own floodlights don't care. */
+  power = 1;
   /** Pools of lamplight after dark (x, z, radius). You can see into these without facing them. */
   lit: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3());
 
@@ -311,13 +313,13 @@ export class WorldView {
   private lamps(time: number, fx: number, fz: number, dark: number) {
     const near = this.sim.map.lamps.map(l => ({ l, d: Math.hypot(l.x - fx, l.z - fz) })).filter(a => a.d < 34).sort((a, b) => a.d - b.d);
     const st = near.filter(a => a.l.kind === 'street'), pt = near.filter(a => a.l.kind !== 'street');
-    this.bulb.color.setRGB(0.1 + 2.6 * dark, 0.09 + 1.8 * dark, 0.07 + 0.9 * dark);
+    const on = this.power, glow = dark * on; this.bulb.color.setRGB(0.1 + 2.6 * glow, 0.09 + 1.8 * glow, 0.07 + 0.9 * glow);
     const soft = (d: number) => Math.min(1, (34 - d) / 8);
-    this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
-    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * (0.1 + 0.9 * dark)) * soft(a.d) : 0; if (a) { p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
+    this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * on * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
+    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * on * (0.1 + 0.9 * dark)) * soft(a.d) : 0; if (a) { p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
     this.lit.forEach((v, i) => {
-      const a = (i < 4 ? st : pt)[i % 4], on = dark * (a ? soft(a.d) : 0) > 0.25;
-      if (!a || !on) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(a.l.x, a.l.z, 6.5);
+      const a = (i < 4 ? st : pt)[i % 4], bright = dark * (a ? soft(a.d) * (a.l.kind === 'fire' ? 1 : on) : 0) > 0.25;
+      if (!a || !bright) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(a.l.x, a.l.z, 6.5);
     });
     this.fires = pt.filter(a => a.l.kind === 'fire').map(a => a.l);
   }

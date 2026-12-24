@@ -6,7 +6,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 9;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 10;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -160,7 +160,7 @@ export interface WireBox { id: number; /** 2: broken up */ s: 0 | 1 | 2; i?: Wir
 export type WireGround = [id: number, item: WireItem, x: number, z: number, yaw: number];
 export type WireProp = [id: number, kind: string, x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];
 /** The clock, the horde and other things there is one of. */
-export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; clock: number; god: boolean; ammo: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; call: Sim['call'] }
+export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; dev: Sim['dev']; special: Sim['special']; told: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; call: Sim['call'] }
 export interface Tail {
   ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;

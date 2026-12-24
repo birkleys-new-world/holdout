@@ -1,3 +1,4 @@
+import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
@@ -25,7 +26,9 @@ export class Hud {
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
   resize(w: number, h: number) { const r = Math.min(devicePixelRatio, 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
   message(s: string) { this.set('msg', s); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
-  banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = 4; }
+  /** How far sounds carry to you: less in the rain. */
+  deaf = 1;
+  banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = Math.max(4, b.length * 0.08); }
 
   onEvent(e: SimEvent, p: Player, visible: (x: number, z: number) => boolean) {
     if (e.t === 'msg' && e.p === p.id) this.message(e.text);
@@ -37,7 +40,7 @@ export class Hud {
       const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 60 || !p.alive) return;
       this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message(d < 4 ? 'Your cans are rattling right here' : `Your cans are rattling to the ${COMPASS[(Math.round(Math.atan2(e.x - p.x, e.z - p.z) / (Math.PI / 4)) + 8) % 8]}`);
     } else if ((e.t === 'groan' || e.t === 'bash' || e.t === 'glass') && this.pings.length < 24) {
-      const d = Math.hypot(e.x - p.x, e.z - p.z), range = e.t === 'groan' ? 15 : 26; // you hear what you can't see
+      const d = Math.hypot(e.x - p.x, e.z - p.z), range = (e.t === 'groan' ? 15 : 26) * this.deaf; // you hear what you can't see
       if (d < range && !visible(e.x, e.z)) this.pings.push({ x: e.x, z: e.z, t: 1, loud: e.t === 'groan' ? 1 : 1.7 });
     }
   }
@@ -60,9 +63,9 @@ export class Hud {
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
     const state = [p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
     this.set('cond', !p.alive || p.down ? '' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : state);
-    const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night';
+    const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night', kind = sim.told && sim.special ? NIGHT_INFO[sim.special].name : '';
     const note = night ? (left ? `Wave ${Math.max(1, sim.pulse)} of ${sim.pulses} <i>${left} left</i>` : 'Clear until dawn') : `Night in ${Math.floor(sim.phaseT / 60)}:${String(Math.floor(sim.phaseT % 60)).padStart(2, '0')}`;
-    this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>`);
+    this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>${kind ? `<em>${kind}${night ? '' : ' tonight'}</em>` : ''}`);
 
     // You only know the exact count after checking or reloading. Otherwise you go by weight.
     const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (d.capacity || 1);

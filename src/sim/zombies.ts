@@ -1,3 +1,4 @@
+import { FOG, STORM } from './nights.ts';
 import { headOf } from './player.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
@@ -201,7 +202,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     z.sees = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
-      const bright = p.light || sim.builds.lit(p.x, p.z), range = Math.max(bright ? 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1);
+      const bright = p.light || sim.builds.lit(p.x, p.z), range = Math.max(bright ? 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false;
       if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head

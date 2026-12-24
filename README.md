@@ -59,8 +59,8 @@ Weighty movement: momentum on starting, stopping and turning, gear weight that s
 ### Phase 3: a base worth keeping (in progress)
 1. Base building (done): break up furniture for planks, nails, scrap and cloth; a workbench indoors makes a house your base; metal plates, wall mending, sandbags, barbed wire, spike strips and cans on a string within 18 m of it. Costs and strengths are in `src/sim/builds.ts`, plate strength is in `src/sim/structures.ts`.
 2. Power and light (done): fuel siphoned from cars and gas pumps, a noisy generator, up to four floodlights on cables. Run times, cable length and noise are in `POWER`, the light cone in `FLOOD`, both in `src/sim/builds.ts`.
-3. Saving at dawn, co-op included (next)
-4. Light food and water, special nights (fog, storm, blackout, brute siege)
+3. Special nights (done): fog, storm, blackout and brute siege, every other night from night 3, with a radio warning during the day. Which night comes when, and all their numbers, are in `src/sim/nights.ts`; the looks are in `src/view/weather.ts` and `src/view/post.ts`.
+4. On hold: saving (hardcore, one life per save) and light food and water
 
 Endless for now. A radio tower could become a way to win later.
 

@@ -117,7 +117,7 @@ export class Replica {
     for (const [id, hp] of o.bh ?? []) { const b = st.blocks[id]; if (b?.alive) { b.hp = hp; sim.emit({ t: 'blockHurt', b }); } }
     if (o.h) {
       const h = o.h; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.toSpawn.length = h.wait; sim.left = h.left; sim.pulse = h.pulse; sim.pulses = h.pulses; sim.kills = h.kills;
-      sim.dev.clock = h.clock; sim.dev.god = h.god; sim.dev.ammo = h.ammo; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n;
+      sim.dev = { ...h.dev }; sim.special = h.special; sim.told = h.told; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n;
     }
     for (const k in o.pub ?? {}) {
       const id = +k, pub = o.pub![id]; let q = sim.players.get(id);

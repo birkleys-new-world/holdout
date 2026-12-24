@@ -15,6 +15,8 @@ import { Sim } from './sim/sim.ts';
 import { HordeView, BEAM, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
+import { Weather } from './view/weather.ts';
+import { FOG, STORM } from './sim/nights.ts';
 import { Hud } from './view/hud.ts';
 import { Panels, placeables } from './view/panels.ts';
 import { FLOOD, REACH, turnsOf, whyNot } from './sim/builds.ts';
@@ -72,7 +74,7 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle';
 
 class Game {
-  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; weather: Weather; hud = new Hud(); panels: Panels;
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -112,7 +114,7 @@ class Game {
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
     this.world = new WorldView(sim, scene); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
-    this.fx = new Fx(scene);
+    this.fx = new Fx(scene); this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
     this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
@@ -131,15 +133,16 @@ class Game {
   }
   resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
 
-  /** 1 in daylight, when you can see all round; 0 at night, when you only see what is lit. */
-  get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return k * k * (3 - 2 * k); }
+  /** 1 in daylight, when you can see all round; 0 at night, when you only see what is lit. Lightning shows everything for a moment. */
+  get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return Math.max(k * k * (3 - 2 * k), clamp(this.weather.flash * 1.6, 0, 1)); }
   /** Everyone's flashlight that is switched on: a friend's beam shows you things too. */
   beams: PlayerView['beam'][] = [];
   /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
   private inFlood(x: number, z: number) {
+    const range = this.weather.fog > 0.5 ? FOG.far : FLOOD.range * 0.8;
     for (const { from: f, dir } of this.world.builds.beams) if (dir.w > 0) {
       const dx = x - f.x, dy = 1 - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
-      if ((Math.hypot(dx, dz) < 1.2 || (l < FLOOD.range * 0.8 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
+      if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
     }
     return false;
   }
@@ -155,6 +158,7 @@ class Game {
   visible = (x: number, z: number) => {
     const p = this.eye; if (!p.alive || this.inFlood(x, z)) return true;
     const h = headOf(p), dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz);
+    if (this.weather.fog > 0.5 && d > FOG.far) return false;
     if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
   };
@@ -211,7 +215,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
+          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(Math.hypot(e.x - eye.x, e.z - eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -223,6 +227,7 @@ class Game {
     // A jump this far is a teleport: move the camera and load everything at once.
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, 0, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
+    this.weather.update(run ? dt : 0, this.focus.x, this.focus.z, this.fx, far, sim.indoors(x, z)); this.world.power = this.weather.power; this.hud.deaf = 1 - (1 - STORM.noise) * this.weather.storm; audio.weather(run ? this.weather.storm : 0, sim.indoors(x, z));
     this.world.update(sim.time, dt, x, z, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
     this.me.update(p, a, dt, sim.time, off);
@@ -250,7 +255,7 @@ class Game {
     this.light(); if (this.scoped) { const f = this.scene.fog as THREE.Fog; f.near *= 3; f.far *= 2.2; } // the glass sees further than the naked eye
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
-    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams);
+    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);
@@ -259,11 +264,11 @@ class Game {
   }
   /** Sun by day, moon by night, sliding across the sky with the clock. */
   light() {
-    const k = this.day, h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun;
+    const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun;
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
-    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = 1.5 + 2 * k;
-    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = 1.35 + 1.05 * k;
-    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); f.near = 24 + 8 * k; f.far = 60 + 40 * k;
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + W.flash * 3.2;
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + W.flash * 2.6;
+    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); f.near = 24 + 8 * k; f.far = 60 + 40 * k; if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
     const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = SH * 2 / 2048, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
     s.position.set(x + dx, 26 - Math.abs(dx) * 0.35, z - dz); s.target.position.set(x, 0, z);
   }
