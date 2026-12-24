@@ -28,7 +28,8 @@ export class Soldier {
   constructor(mat: THREE.Material, gunMat: THREE.Material, phase = 0) {
     this.phase = phase;
     for (let i = 0; i < PARTS; i++) { const m = mesh(new THREE.BufferGeometry(), mat); this.parts.push(m); this.group.add(m); }
-    this.guns = gunModels(gunMat); for (const k in this.guns) { this.guns[k].root.visible = false; this.group.add(this.guns[k].root); }
+    this.guns = gunModels(gunMat); for (const a of [this.guns.carbine.att.reddot, this.guns.carbine.att.gunlight]) a!.visible = true;
+    for (const k in this.guns) { this.guns[k].root.visible = false; this.group.add(this.guns[k].root); }
   }
   wear(look: Look) {
     dress(this.parts, look);

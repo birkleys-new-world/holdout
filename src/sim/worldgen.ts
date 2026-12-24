@@ -1,7 +1,7 @@
 // Random world generator, set on the Taymyr Peninsula (docs/LORE.md). The same seed always builds the same map, so co-op only has to share a number.
 // The map is endless: generate() builds one 512 m tile. Tile (0, 0) is the original map; tile (i, j) is the same recipe moved i, j tiles over, with its own seed.
 import { BOUND, GRID, HALF, ROWS, SH, STRIDE, type Mat, type ZType } from './config.ts';
-import { CONTAINERS, makeItem, rollLoot, type ContainerKind } from './items.ts';
+import { CONTAINERS, makeItem, rareFinds, rollLoot, type ContainerKind } from './items.ts';
 import { clamp, Rng, steadyMath as Math } from './rng.ts';
 import type { PropKind, Sim } from './sim.ts';
 import { PROPS } from './sim.ts';
@@ -128,7 +128,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     }
   };
   const poi = (kind: PoiKind, label: string, x: number, z: number, rad: number, special = false) => { const p: Poi = { id: W.pois.length, kind, name: label, x, z, r: rad, known: false, special }; W.pois.push(p); return p; };
-  const box = (kind: ContainerKind, x: number, z: number, yaw: number) => sim.addContainer(kind, x, z, yaw, rollLoot(r, kind));
+  const box = (kind: ContainerKind, x: number, z: number, yaw: number) => sim.addContainer(kind, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, kind, rollLoot(r, kind)));
   const prop = (kind: PropKind, x: number, z: number, yaw: number) => sim.stream.addProp(kind, x, z, yaw);
   const car = (x: number, z: number, yaw: number, color = r.pick(CARS)) => {
     if (hits(x, z, 1.6, 1.6) || sim.cars.some(c => Math.hypot(c.x - x, c.z - z) < 4.8)) return;

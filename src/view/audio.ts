@@ -146,12 +146,18 @@ export class Audio {
     if (!this.ctx) return;
     switch (e.t) {
       case 'shot': {
-        const o = this.at(e.x, e.z, 1.1, 0.75), s = e.weapon, loud = s === 'shotgun' ? 2.2 : s === 'rifle' ? 2 : s === 'pistol' ? 1.5 : s === 'smg' ? 1.5 : 2;
+        if (e.quiet) { // a cough and the clack of the action
+          const o = this.at(e.x, e.z, 0.5, 0.2), low = e.weapon === 'rifle' ? 0.7 : e.weapon === 'pistol' || e.weapon === 'smg' ? 1.15 : 0.9;
+          this.nz(o, 0.1 / low, 'lowpass', 1900 * low, 260, 1.1); this.nz(o, 0.045, 'bandpass', 3600 * low, 1400, 0.4, 0.8); this.tone(o, 0.07, 'sine', 130 * low, 55, 0.5); this.click(o, 2300, 0.35); break;
+        }
+        // The guns without recordings of their own borrow the nearest one, pitched to size.
+        const [s, rate] = ({ ak: ['carbine', 0.86], lmg: ['carbine', 0.94], dbl: ['shotgun', 0.9], revolver: ['pistol', 0.74] } as Record<string, [string, number]>)[e.weapon] ?? [e.weapon, 1];
+        const o = this.at(e.x, e.z, 1.1, 0.75), loud = s === 'shotgun' ? 2.2 : s === 'rifle' ? 2 : s === 'pistol' ? 1.5 : s === 'smg' ? 1.5 : 2;
         if (!o) break;
         // Close by you hear the recording made beside the gun; further off, the one made down the range.
-        const far = Math.min(1, Math.max(0, (o.far - 10) / 25)), near = this.play(o, s, loud * (1 - far * 0.85), 1, 0, 0.025);
+        const far = Math.min(1, Math.max(0, (o.far - 10) / 25)), near = this.play(o, s, loud * (1 - far * 0.85), rate, 0, 0.025);
         if (near) {
-          const tail = this.play(o, s + '_far', loud * (0.35 + far * 0.65), 1, 0.004, 0.025); this.tone(o, 0.12, 'sine', 95, 36, 0.5 * loud * (1 - far));
+          const tail = this.play(o, s + '_far', loud * (0.35 + far * 0.65), rate, 0.004, 0.025); this.tone(o, 0.12, 'sine', 95, 36, 0.5 * loud * (1 - far));
           // Automatic fire: duck the ring of older shots so it stays crisp.
           for (const g of [near, tail]) if (g) this.shots.push(g);
           while (this.shots.length > 10) { const g = this.shots.shift()!; g.gain.setTargetAtTime(0, o.t, 0.08); }

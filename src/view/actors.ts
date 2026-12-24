@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { PLAYER, ZOMBIES, type ZType } from '../sim/config.ts';
+import { ATTACH, PLAYER, ZOMBIES, type ZType } from '../sim/config.ts';
+import { hasAtt } from '../sim/items.ts';
 import { clamp, Rng, wrap } from '../sim/rng.ts';
 import { ALL_PARTS, HELMET, jointWorld, P, PARTS, VEST, Pose, setJoint, setRoot } from '../sim/rig.ts';
 import { TEAM } from './team.ts';
@@ -10,7 +11,7 @@ import { gunOf, gunY, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
 import { poseAt } from '../sim/zombies.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { gunModels, type GunModel, chuteGeo } from './models.ts';
+import { dress as dressGun, gunModels, type GunModel, chuteGeo } from './models.ts';
 import { dress } from './gear.ts';
 
 const CLOTH = 0, SKIN = 1, DARK = 2;
@@ -156,6 +157,8 @@ function reach(pose: Pose, up: number, fore: number, target: THREE.Vector3, pole
 
 /** The flashlight: half-angle in radians, and reach in metres. */
 export const BEAM = { angle: 0.5, range: 34 };
+/** Half angle of a beam from its reach: a weapon light is both longer and wider. */
+export const beamAngle = (range: number) => range > 40 ? ATTACH.gunlight.angle : BEAM.angle;
 export class PlayerView {
   worn: Record<string, THREE.Mesh> = {};
   pose = new Pose(); parts: THREE.Mesh[] = []; group = new THREE.Group(); guns: Record<string, GunModel>;
@@ -250,7 +253,7 @@ export class PlayerView {
     }
 
     // Gun placement
-    const gun = gunOf(p), gm = this.guns[gun.def.id];
+    const gun = gunOf(p), gm = this.guns[gun.def.id]; dressGun(gm, gun);
     for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle);
     const gy = gunY(p), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0;
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9);
@@ -264,7 +267,7 @@ export class PlayerView {
     this.gunPos.set(x + sY * hold + cY * side, gy + p.ads * 0.04 - this.low * 0.16 - sw * 0.2 + up * 0.7 + Math.sin(time * 1.8) * 0.004, z + cY * hold - sY * side);
     gm.root.position.copy(this.gunPos); gm.root.quaternion.copy(this.gunQ);
     const local = (v: THREE.Vector3) => T.copy(v).applyQuaternion(this.gunQ).add(this.gunPos);
-    this.muzzle.set(0, 0.03, gm.len).applyQuaternion(this.gunQ).add(this.gunPos);
+    this.muzzle.set(0, 0.03, gm.len + (hasAtt(gun, 'suppressor') ? ATTACH.suppressor.long : 0)).applyQuaternion(this.gunQ).add(this.gunPos);
 
     // Hands. The left hand acts out the current reload step.
     { const sx = x - x0, sz = z - z0; this.gunPos.x += sx; this.gunPos.z += sz; gm.root.position.copy(this.gunPos); this.muzzle.x += sx; this.muzzle.z += sz; } // the gun goes with the hips' weight shift
@@ -297,10 +300,11 @@ export class PlayerView {
     for (const k in this.worn) { const m = this.worn[k]; m.visible = p.pack?.id === k || p.vest?.id === k; m.position.copy(pose.p[P.chest]); m.quaternion.copy(pose.q[P.chest]); }
     for (let i = 0; i < PARTS; i++) { this.parts[i].position.copy(pose.p[i]); this.parts[i].quaternion.copy(pose.q[i]); }
 
-    this.light.intensity = !idle && !p.away && p.light ? 250 : 0; // never toggle visibility: that recompiles every shader mid-fight
+    this.light.intensity = !idle && !p.away && p.light ? (hasAtt(gun, 'gunlight') ? 430 : 250) : 0; // never toggle visibility: that recompiles every shader mid-fight
+    const shine = hasAtt(gun, 'gunlight') ? ATTACH.gunlight.range : BEAM.range; this.light.distance = shine; this.light.angle = beamAngle(shine);
     this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
     V.set(0, -0.13, 1).applyQuaternion(this.gunQ); this.light.target.position.copy(this.muzzle).addScaledVector(V, 10);
-    V.normalize(); this.beam.from.copy(this.light.position); this.beam.dir.set(V.x, V.y, V.z, this.light.intensity > 0 ? 1 : 0);
+    V.normalize(); this.beam.from.copy(this.light.position); this.beam.dir.set(V.x, V.y, V.z, this.light.intensity > 0 ? shine : 0);
     this.flashT -= dt; this.flash.visible = this.flashT > 0;
     if (this.flash.visible) { this.flash.position.copy(this.muzzle); this.flash.quaternion.copy(this.gunQ); }
   }

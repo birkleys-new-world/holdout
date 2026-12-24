@@ -8,6 +8,7 @@ import { PLAYER, ROW_H, STRIDE } from '../sim/config.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FLOOD } from '../sim/builds.ts';
 import { BEAM } from './actors.ts';
+import { ATTACH } from '../sim/config.ts';
 import { FOG } from '../sim/nights.ts';
 import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
 
@@ -127,7 +128,8 @@ export class Pipeline {
           // At night you see what the flashlights reach, and just enough around your feet to know where you are.
           float cone = .75 * (1. - smoothstep(.9, 2.1, dist));
           for (int i = 0; i < 4; i++) if (uBeam[i].w > .5) { vec3 b = w.xyz - uFrom[i]; float l = length(b);
-            cone = max(cone, smoothstep(${Math.cos(BEAM.angle).toFixed(4)}, ${Math.cos(BEAM.angle * 0.84).toFixed(4)}, dot(b / l, uBeam[i].xyz)) * (1. - smoothstep(${(BEAM.range * 0.7).toFixed(1)}, ${(BEAM.range * 0.95).toFixed(1)}, l))); }
+            float R = uBeam[i].w; vec2 e = R > 40. ? vec2(${Math.cos(ATTACH.gunlight.angle).toFixed(4)}, ${Math.cos(ATTACH.gunlight.angle * 0.84).toFixed(4)}) : vec2(${Math.cos(BEAM.angle).toFixed(4)}, ${Math.cos(BEAM.angle * 0.84).toFixed(4)});
+            cone = max(cone, smoothstep(e.x, e.y, dot(b / l, uBeam[i].xyz)) * (1. - smoothstep(R * .7, R * .95, l))); }
           float beam = cone; cone *= 1. - uFog * smoothstep(${FOG.near.toFixed(1)}, ${FOG.far.toFixed(1)}, dist);
           cone = max(cone, uWide); // daylight and lamplight: only walls limit what you see
           for (int i = 0; i < 8; i++) if (uLit[i].z > 0.) cone = max(cone, 1. - smoothstep(uLit[i].z * .7, uLit[i].z, distance(w.xz, uLit[i].xy)));

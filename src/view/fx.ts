@@ -100,7 +100,8 @@ export class Fx {
     switch (e.t) {
       case 'shot': {
         this.lastMuzzle.set(e.x, e.y, e.z);
-        const big = e.weapon === 'shotgun' || e.weapon === 'rifle';
+        const big = e.weapon === 'shotgun' || e.weapon === 'rifle' || e.weapon === 'dbl' || e.weapon === 'revolver';
+        if (e.quiet) { for (let i = 0; i < 3; i++) { const v = rnd(0.4, 1.6); soft.add(e.x, e.y, e.z, e.dx * v, rnd(0.1, 0.4), e.dz * v, 0.07, rnd(0.4, 0.9), 0x55524c, 0.12, -0.03, 2.4, 0.4); } break; } // no flash to give you away
         this.flash(0, e.x + e.dx * 0.3, e.y + 0.25, e.z + e.dz * 0.3, 0xffb45e, big ? 90 : e.weapon === 'pistol' ? 38 : 60, 0.06);
         for (let i = 0; i < (big ? 9 : 4); i++) { const v = rnd(0.6, 3.2); soft.add(e.x, e.y, e.z, e.dx * v + rnd(-0.3, 0.3), rnd(0.1, 0.5), e.dz * v + rnd(-0.3, 0.3), 0.12, rnd(0.5, 1.3), 0x55524c, 0.16, -0.03, 2.4, 0.45); }
         for (let i = 0; i < (big ? 10 : 4); i++) { const v = rnd(5, 15); hot.add(e.x, e.y, e.z, e.dx * v + rnd(-2, 2), rnd(-0.6, 1.8), e.dz * v + rnd(-2, 2), 0.035, rnd(0.05, 0.16), 0xffb050, 1, 0.4, 2, 0, 4); }

@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { BOUND, GROUPS, HANDS, PLAYER } from './config.ts';
-import { bestMelee, CONTAINERS, consume, countOf, gunItem, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
+import { ATTACH, BOUND, GROUPS, HANDS, PLAYER, type AttId } from './config.ts';
+import { bestMelee, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
@@ -15,7 +15,7 @@ import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
-export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'pick'; id: string; k: number }
+export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -90,13 +90,12 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
 
 /** What a pack holds with the dev switch for unlimited weight on. */
 export const NO_LIMIT = 1e6;
-const NONE: Gun = { def: HANDS, mag: null, chamber: false, mode: 0 };
+const NONE: Gun = { def: HANDS, mag: null, chamber: false, mode: 0, att: [], can: 0, big: false };
 export const gunOf = (p: Player): Gun => p.guns[p.cur] ?? NONE;
 export const capacityOf = (p: Player) => p.mule ? NO_LIMIT : p.pack ? PACKS[p.pack.id]! : POCKETS;
-export const spare = (p: Player) => countOf(p.inv, gunOf(p).def.ammo);
-const GUN_KG: Record<string, number> = { pistol: 1, smg: 2.8, carbine: 3.4, shotgun: 3.6, rifle: 4.2 };
+export const spare = (p: Player) => { const d = gunOf(p).def; return countOf(p.inv, d.ammo) + (d.bigMag ? countOf(p.inv, d.bigMag) : 0); };
 /** Everything you carry: the pack's contents, guns, and what you wear. */
-export const carried = (p: Player) => weightOf(p.inv) + p.guns.reduce((s, g) => s + (g ? GUN_KG[g.def.id] ?? 3 : 0), 0) + (p.pack ? itemKg(p.pack) : 0) + (p.vest ? itemKg(p.vest) : 0);
+export const carried = (p: Player) => weightOf(p.inv) + p.guns.reduce((s, g) => s + (g ? (GUN_KG[g.def.id] ?? 3) + g.att.reduce((k, a) => k + ITEMS[a].kg, 0) : 0), 0) + (p.pack ? itemKg(p.pack) : 0) + (p.vest ? itemKg(p.vest) : 0);
 const stance = (p: Player, up: number, crouched: number, flat: number) => { const s = up + (crouched - up) * p.crouch; return s + (flat - s) * p.prone; };
 export const eyeY = (p: Player) => stance(p, PLAYER.eye, PLAYER.eyeCrouch, PLAYER.eyeProne);
 export const gunY = (p: Player) => stance(p, PLAYER.gunY, PLAYER.gunYCrouch, PLAYER.gunYProne);
@@ -105,7 +104,7 @@ export const headOf = (p: Player) => ({ x: p.x - Math.cos(p.yaw) * p.lean, z: p.
 
 /** Put as much of an item in the pack as fits. Returns true when all of it went in. */
 export function carry(p: Player, it: Item): boolean {
-  const room = capacityOf(p) - weightOf(p.inv), n = Math.min(it.n, Math.floor((room + 1e-6) / ITEMS[it.id].kg));
+  const room = capacityOf(p) - weightOf(p.inv), n = Math.min(it.n, Math.floor((room + 1e-6) / (itemKg(it) / it.n)));
   if (n <= 0) return false;
   if (n >= it.n) { stash(p.inv, it); return true; }
   it.n -= n; stash(p.inv, makeItem(it.id, n));
@@ -142,6 +141,10 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
       if (c.c === 'stowGun' && box) stash(box.items, gunItem(g)); else if (c.c === 'stowGun') { if (!carry(p, gunItem(g))) return say(sim, p, 'Too heavy to carry'); } else sim.dropItem(gunItem(g), p.x, p.z);
       p.guns[c.slot] = null; p.reload = null; p.pump = 0; snd(sim, p, 'swap'); break;
     }
+    case 'strip': {
+      const g = p.guns[c.slot], it = g && unfit(g, c.a); if (!it) break;
+      if (!carry(p, it)) put(it); snd(sim, p, 'click'); break;
+    }
     case 'takeOff': {
       const it = p[c.what]; if (!it) break;
       if (c.what === 'pack' && !p.mule && weightOf(p.inv) > POCKETS) return say(sim, p, 'Empty your pack first: pockets hold 8 kg');
@@ -156,6 +159,12 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
     case 'use': {
       const it = p.inv.find(q => q.uid === c.uid); if (!it) break;
       if (it.id === 'bandage' || it.id === 'medkit') { heal(sim, p, it.id); break; }
+      if (isAtt(it.id)) { // on the gun in hand if it goes there, else on the first one that takes it
+        const here = p.guns[p.cur], takes = (g: Gun | null): g is Gun => !!g && g.def.rails.includes(it.id as AttId) && !hasAtt(g, it.id as AttId);
+        const g = takes(here) ? here : p.guns.find(takes) ?? here; if (!g) return say(sim, p, 'No gun to fit that to');
+        const off = fit(g, it); if (typeof off === 'string') return say(sim, p, off);
+        pull(p.inv, it.uid); if (off && !carry(p, off)) put(off); snd(sim, p, 'rack'); say(sim, p, `${ITEMS[it.id].name} fitted to the ${g.def.name}`); break;
+      }
       if (it.gun) {
         pull(p.inv, it.uid);
         let s = freeSlot(p, it.gun); if (s < 0) s = it.gun.def.side ? 2 : p.cur < 2 ? p.cur : 0;
@@ -209,27 +218,28 @@ function pressReload(sim: Sim, p: Player) {
   }
   if (!g.chamber && g.mag && p.pump <= 0) { p.reload = { steps: [{ name: 'rack', dur: g.def.t.rack }], i: 0, t: 0 }; return; }
   if (!ammo) return say(sim, p, `No spare ${name}s`);
-  if (g.mag === g.def.capacity && g.chamber) return say(sim, p, 'Magazine is full');
+  if (g.mag === gunCap(g) && g.chamber) return say(sim, p, 'Magazine is full');
   p.reload = { steps: magSteps(p, false), i: 0, t: 0 };
 }
 function finishStep(sim: Sim, p: Player, step: ReloadStep) {
   const g = gunOf(p), r = p.reload!;
   switch (step.name) {
     case 'out': snd(sim, p, 'magout'); break;
-    case 'stow': if (g.mag) p.inv.push(makeItem(g.def.ammo, 1, g.mag)); g.mag = null; break;
+    case 'stow': if (g.mag) p.inv.push(makeItem(g.big ? g.def.bigMag! : g.def.ammo, 1, g.mag)); g.mag = null; g.big = false; break;
     case 'drop':
       snd(sim, p, 'magout');
-      if (g.mag) sim.dropItem(makeItem(g.def.ammo, 1, g.mag), p.x + Math.sin(p.yaw) * 0.3, p.z + Math.cos(p.yaw) * 0.3, 1.2);
-      g.mag = null; break;
+      if (g.mag) sim.dropItem(makeItem(g.big ? g.def.bigMag! : g.def.ammo, 1, g.mag), p.x + Math.sin(p.yaw) * 0.3, p.z + Math.cos(p.yaw) * 0.3, 1.2);
+      g.mag = null; g.big = false; break;
     case 'in':
       { // the fullest magazine goes in first
-        const m = p.inv.filter(i => i.id === g.def.ammo).sort((a, b) => b.rounds! - a.rounds!)[0];
-        if (m) { g.mag = m.rounds!; if (sim.dev.ammo) m.rounds = g.def.capacity; else p.inv.splice(p.inv.indexOf(m), 1); }
+        const m = p.inv.filter(i => feeds(g.def, i.id)).sort((a, b) => b.rounds! - a.rounds!)[0];
+        if (m) { g.mag = m.rounds!; g.big = m.id === g.def.bigMag; if (sim.dev.ammo) m.rounds = magCap(m.id); else p.inv.splice(p.inv.indexOf(m), 1); }
       }
       p.known = 2.5; snd(sim, p, 'magin'); break;
     case 'rack': if (!g.chamber && g.mag) { g.mag--; g.chamber = true; } snd(sim, p, 'rack'); break;
     case 'open': case 'shell':
-      if (step.name === 'shell') { g.mag!++; if (!sim.dev.ammo) consume(p.inv, g.def.ammo); snd(sim, p, 'shell'); p.known = 2.5; }
+      if (step.name === 'open' && g.def.cyl) for (let i = g.def.capacity + 1 - g.mag! - +g.chamber; i > 0; i--) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.4, y: gunY(p), z: p.z + Math.cos(p.yaw) * 0.4, yaw: p.yaw, shell: g.def.ammo === 'shells' }); // the empties fall out
+      if (step.name === 'shell') { if (g.def.cyl && !g.chamber) g.chamber = true; else g.mag!++; if (!sim.dev.ammo) consume(p.inv, g.def.ammo); snd(sim, p, 'shell'); p.known = 2.5; }
       if (g.mag! < g.def.capacity && spare(p) > 0) r.steps.push({ name: 'shell', dur: g.def.t.shell });
       else if (!g.chamber) r.steps.push({ name: 'rack', dur: g.def.t.rack });
       break;
@@ -240,24 +250,28 @@ function shoot(sim: Sim, p: Player) {
   // Randomness follows from the input number, so a client's prediction and the server agree on every shot.
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
   // Start the trace at the shoulder, not the muzzle, or a zombie pressed against you could not be hit.
-  const back = d.barrel - 0.15, from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
+  const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = d.barrel + h.long - 0.15, from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
   const shot: Shot = { p: p.id, weapon: d.id, from: [from.x, from.y, from.z], yaw: p.gunYaw, pitch: p.gunPitch, spread: d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread, seed: r.int(2 ** 31) };
   if (!sim.replaying) launch(sim, shot, p.lag);
-  sim.emit({ t: 'shot', p: p.id, weapon: d.id, x: m.x, y: m.y, z: m.z, dx: Math.sin(p.gunYaw), dy: Math.sin(p.gunPitch), dz: Math.cos(p.gunYaw), shot });
-  const brace = (1 - 0.3 * p.crouch) * (1 - 0.25 * p.ads) * (1 - 0.4 * p.prone);
+  sim.emit({ t: 'shot', p: p.id, weapon: d.id, x: m.x, y: m.y, z: m.z, dx: Math.sin(p.gunYaw), dy: Math.sin(p.gunPitch), dz: Math.cos(p.gunYaw), shot, ...(quiet ? { quiet } : {}) });
+  const brace = (1 - 0.3 * p.crouch) * (1 - 0.25 * p.ads) * (1 - 0.4 * p.prone) * (d.bipod ? 1 - 0.5 * Math.max(p.crouch, p.prone) : 1) * h.recoil;
   p.recoilPitch += d.recoilPitch * brace * r.range(0.8, 1.2);
   p.recoilYaw += d.recoilYaw * brace * r.range(-1, 1);
   p.bloom = Math.min(0.09, p.bloom + d.recoilPitch * 0.55 * brace);
   p.kick = 1; p.known = 0;
   p.cool = 60 / d.rpm;
   g.chamber = false;
-  if (sim.dev.ammo && g.mag !== null && g.mag < 2) g.mag = d.capacity;
+  if (sim.dev.ammo && g.mag !== null && g.mag < 2) g.mag = gunCap(g);
   if (d.t.pump) p.pump = d.t.pump;
   else {
     if (g.mag) { g.mag--; g.chamber = true; }
-    sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: false });
+    if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: false });
   }
-  sim.noise(p.x, p.z, d.noise);
+  sim.noise(p.x, p.z, d.noise * h.noise);
+  if (quiet && !sim.dev.ammo) { // it burns out in the end
+    g.can = Math.round((g.can - 100 / (ATTACH.suppressor.shots[d.id] ?? 100)) * 100) / 100;
+    if (g.can <= 0) { g.can = 0; g.att = g.att.filter(a => a !== 'suppressor'); say(sim, p, 'Your suppressor has burned out'); snd(sim, p, 'dry'); }
+  }
 }
 
 export function findInteract(sim: Sim, p: Player): Interact | null {
@@ -408,7 +422,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const dx = inp.ax - p.x, dz = inp.az - p.z;
   p.aimDist = Math.hypot(dx, dz);
   p.aimYaw = p.aimDist > 0.15 ? Math.atan2(dx, dz) : p.yaw;
-  let rate = g.def.turnRate * (1 - 0.3 * p.ads) * (1 - 0.35 * p.pain) * (1 - 0.3 * heavy);
+  const ha = handling(g), brl = g.def.barrel + ha.long;
+  let rate = g.def.turnRate * ha.turn * (1 - 0.3 * p.ads * ha.aimTurn) * (1 - 0.35 * p.pain) * (1 - 0.3 * heavy);
   if (p.prone > 0.3) rate = Math.min(rate, 1.8);
   if (p.stumble > 0 || fallen) rate *= 0.3;
   const spin = rate * 6.5 * (1 - 0.3 * heavy);
@@ -426,7 +441,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const shifting = p.prone > 0.02 && p.prone < 0.98, upright = p.prone < 0.02, busy = shifting || fallen || p.stumble > 0;
   const sprinting = inp.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy;
   p.crouch = approach(p.crouch, inp.crouch && !sprinting && !wantProne ? 1 : 0, dt * 5);
-  p.ads = approach(p.ads, inp.ads && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5);
+  p.ads = approach(p.ads, inp.ads && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim);
   p.ready = approach(p.ready, sprinting || p.climb || busy ? 0 : 1, dt * (sprinting || busy ? 8 : 4));
   p.stamina = clamp(p.stamina + dt * (sprinting ? -11 * (1 + heavy * 0.8) : (moving ? 7 : 13) * (1 - 0.35 * heavy)), 0, PLAYER.stamina);
 
@@ -487,7 +502,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const gy = gunY(p);
   const sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   const ox = p.x - cs * (0.1 + p.lean), oz = p.z + sn * (0.1 + p.lean); // the gun rides on the right side, and leans out with you
-  p.muzzle.set(ox + sn * g.def.barrel, gy, oz + cs * g.def.barrel);
+  p.muzzle.set(ox + sn * brl, gy, oz + cs * brl);
   const mdx = inp.ax - p.muzzle.x, mdz = inp.az - p.muzzle.z, md = Math.hypot(mdx, mdz);
   const far = p.aimDist > g.def.barrel + 0.5;
   // Wait for the body to come round before converging on the cursor.
@@ -496,7 +511,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const calm = p.speed < 0.3 && Math.abs(p.yawVel) < 0.4 && !busy;
   p.steady = approach(p.steady, calm ? 1 : 0, dt * (calm ? 0.9 : 3));
   const tired = 1 - p.stamina / PLAYER.stamina;
-  const sway = (1 - 0.6 * p.ads) * (1 - 0.4 * p.crouch) * (1 - 0.65 * p.prone) * (1 - 0.5 * p.steady) * 0.0065
+  const sway = (1 - 0.6 * p.ads) * (1 - 0.4 * p.crouch) * (1 - 0.65 * p.prone) * (1 - 0.5 * p.steady) * 0.0065 * ha.sway
     * (1 + p.pain * 3 + (p.winded ? 2 : 0) + tired * 1.2 + p.speed * 0.3 + heavy * 0.6 + Math.abs(p.lean) * 0.8 + (p.stumble > 0 ? 4 : 0));
   const swX = Math.sin(time * 1.3) * 0.6 + Math.sin(time * 2.9 + 1.7) * 0.3 + Math.sin(time * 0.53 + 4) * 0.4;
   const swY = Math.sin(time * 1.9 + 0.6) * 0.5 + Math.sin(time * 3.7 + 2.2) * 0.25 + (p.winded ? Math.sin(time * 4.2) * 0.7 : 0);
@@ -505,9 +520,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.recoilPitch *= Math.exp(-7 * dt); p.recoilYaw *= Math.exp(-8 * dt); p.bloom *= Math.exp(-4.5 * dt);
   p.gunYaw = p.yaw - drag + converge + p.recoilYaw + swX * sway;
   p.gunPitch = (far ? clamp(Math.atan2(inp.ay - gy, md), -0.9, 0.5) : 0) + p.recoilPitch + swY * sway * 0.6 - Math.abs(drag) * 0.15;
-  p.spread = g.def.spread * (2.6 - 1.6 * p.ads) * (1 - 0.25 * p.crouch) * (1 - 0.35 * p.prone) + p.speed * 0.011 * (1 - 0.4 * p.ads) + p.bloom + p.pain * 0.03 + (1 - p.steady) * 0.003;
+  p.spread = g.def.spread * (2.6 - (2.6 - ha.spread) * p.ads) * (1 - 0.25 * p.crouch) * (1 - 0.35 * p.prone) + p.speed * 0.011 * (1 - 0.4 * p.ads) + p.bloom + p.pain * 0.03 + (1 - p.steady) * 0.003;
   // A long barrel needs room: up against a wall the muzzle is forced up.
-  const wall = sim.castRay(ox, gy, oz, sn, 0, cs, g.def.barrel, GROUPS.qBullet);
+  const wall = sim.castRay(ox, gy, oz, sn, 0, cs, brl, GROUPS.qBullet);
   p.blocked = approach(p.blocked, wall ? 1 : 0, dt * 7);
 
   // Switching
@@ -535,7 +550,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   }
   if (p.pump > 0) {
     const was = p.pump; p.pump -= dt;
-    if (was > 0.34 && p.pump <= 0.34) { snd(sim, p, 'pump'); sim.emit({ t: 'casing', x: p.x + sn * 0.4, y: gy, z: p.z + cs * 0.4, yaw: p.yaw, shell: gun.def.id === 'shotgun' }); }
+    if (was > 0.34 && p.pump <= 0.34) { snd(sim, p, 'pump'); sim.emit({ t: 'casing', x: p.x + sn * 0.4, y: gy, z: p.z + cs * 0.4, yaw: p.yaw, shell: gun.def.ammo === 'shells' }); }
     if (p.pump <= 0 && gun.mag && !gun.chamber) { gun.mag--; gun.chamber = true; }
   }
 

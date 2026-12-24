@@ -25,11 +25,22 @@ export const MATERIALS: Record<Mat, { hp: number; pen: number; density: number; 
 };
 
 export type FireMode = 'SEMI' | 'AUTO' | 'PUMP' | 'BOLT';
-export type GunId = 'pistol' | 'shotgun' | 'carbine' | 'smg' | 'rifle' | 'hands';
+export type GunId = 'pistol' | 'shotgun' | 'carbine' | 'smg' | 'rifle' | 'revolver' | 'dbl' | 'ak' | 'lmg' | 'hands';
+export type AmmoId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'akMag' | 'lmgBox' | 'shells' | 'r308' | 'r357';
+export type BigMag = 'pistolMagX' | 'smgMagX' | 'rifleMagX' | 'akMagX';
+/** Things that fit on a gun. Each gun lists the ones it takes in `rails`. */
+export type AttId = 'suppressor' | 'reddot' | 'foregrip' | 'gunlight';
 export interface WeaponDef {
   id: GunId;
   /** Inventory item this gun feeds from. */
-  ammo: 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308';
+  ammo: AmmoId;
+  /** The bigger magazine it also takes, and how much that holds. */
+  bigMag?: BigMag; big?: number;
+  rails: AttId[];
+  /** Rounds go straight into the chambers and stay there when fired: a revolver, a break-open shotgun. */
+  cyl?: boolean;
+  /** Has a bipod: far steadier crouched or lying down. */
+  bipod?: boolean;
   side: boolean;        // sidearm slot
   name: string;
   feed: 'mag' | 'tube';
@@ -54,30 +65,56 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: WeaponDef[] = [
-  { id: 'carbine', ammo: 'rifleMag', side: false, name: 'M4 Carbine', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 780, capacity: 30,
+  { id: 'carbine', ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'M4 Carbine', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 780, capacity: 30,
     muzzleVel: 880, damage: 46, pellets: 1, pen: 55, structural: 24, impulse: 44, spread: 0.0055,
     recoilPitch: 0.011, recoilYaw: 0.013, turnRate: 10, weight: 0.94, noise: 48, shake: 0.1, barrel: 0.92,
     t: { out: 0.5, stow: 0.55, in: 0.65, rack: 0.4, shell: 0, pump: 0, swap: 0.6 } },
-  { id: 'shotgun', ammo: 'shells', side: false, name: 'R870 Shotgun', feed: 'tube', modes: ['PUMP'], rpm: 400, capacity: 6,
+  { id: 'shotgun', ammo: 'shells', rails: ['reddot', 'gunlight'], side: false, name: 'R870 Shotgun', feed: 'tube', modes: ['PUMP'], rpm: 400, capacity: 6,
     muzzleVel: 400, damage: 24, pellets: 9, pen: 17, structural: 15, impulse: 30, spread: 0.042,
     recoilPitch: 0.05, recoilYaw: 0.035, turnRate: 8.5, weight: 0.92, noise: 46, shake: 0.26, barrel: 1.0,
     t: { out: 0.3, stow: 0, in: 0, rack: 0.5, shell: 0.52, pump: 0.52, swap: 0.65 } },
-  { id: 'pistol', ammo: 'pistolMag', side: true, name: 'M9 Pistol', feed: 'mag', modes: ['SEMI'], rpm: 420, capacity: 15,
+  { id: 'pistol', ammo: 'pistolMag', bigMag: 'pistolMagX', big: 30, rails: ['suppressor', 'reddot', 'gunlight'], side: true, name: 'M9 Pistol', feed: 'mag', modes: ['SEMI'], rpm: 420, capacity: 15,
     muzzleVel: 380, damage: 33, pellets: 1, pen: 20, structural: 12, impulse: 32, spread: 0.011,
     recoilPitch: 0.024, recoilYaw: 0.018, turnRate: 15, weight: 1, noise: 34, shake: 0.045, barrel: 0.72,
     t: { out: 0.32, stow: 0.45, in: 0.5, rack: 0.32, shell: 0, pump: 0, swap: 0.35 } },
-  { id: 'smg', ammo: 'smgMag', side: false, name: 'MP5', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 800, capacity: 30,
+  { id: 'smg', ammo: 'smgMag', bigMag: 'smgMagX', big: 50, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'MP5', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 800, capacity: 30,
     muzzleVel: 400, damage: 31, pellets: 1, pen: 20, structural: 11, impulse: 26, spread: 0.009,
     recoilPitch: 0.0065, recoilYaw: 0.009, turnRate: 12.5, weight: 0.98, noise: 34, shake: 0.05, barrel: 0.78,
     t: { out: 0.42, stow: 0.5, in: 0.58, rack: 0.4, shell: 0, pump: 0, swap: 0.5 } },
-  { id: 'rifle', ammo: 'r308', side: false, name: 'Hunting Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 5,
+  { id: 'rifle', ammo: 'r308', rails: ['suppressor'], side: false, name: 'Hunting Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 5,
     muzzleVel: 820, damage: 150, pellets: 1, pen: 115, structural: 60, impulse: 130, spread: 0.0022,
     recoilPitch: 0.055, recoilYaw: 0.025, turnRate: 7.5, weight: 0.92, noise: 52, shake: 0.34, barrel: 1.08,
     t: { out: 0.35, stow: 0, in: 0, rack: 0.55, shell: 0.5, pump: 0.95, swap: 0.7 } },
+  { id: 'revolver', ammo: 'r357', rails: ['reddot'], cyl: true, side: true, name: '.357 Revolver', feed: 'tube', modes: ['SEMI'], rpm: 170, capacity: 5,
+    muzzleVel: 430, damage: 80, pellets: 1, pen: 44, structural: 26, impulse: 70, spread: 0.01,
+    recoilPitch: 0.052, recoilYaw: 0.03, turnRate: 14, weight: 1, noise: 42, shake: 0.13, barrel: 0.74,
+    t: { out: 0.5, stow: 0, in: 0, rack: 0.4, shell: 0.36, pump: 0, swap: 0.4 } },
+  { id: 'dbl', ammo: 'shells', rails: [], cyl: true, side: false, name: 'Double Barrel', feed: 'tube', modes: ['SEMI'], rpm: 320, capacity: 1,
+    muzzleVel: 400, damage: 28, pellets: 10, pen: 17, structural: 18, impulse: 34, spread: 0.058,
+    recoilPitch: 0.062, recoilYaw: 0.04, turnRate: 10.5, weight: 0.97, noise: 48, shake: 0.3, barrel: 0.9,
+    t: { out: 0.5, stow: 0, in: 0, rack: 0.4, shell: 0.42, pump: 0, swap: 0.55 } },
+  { id: 'ak', ammo: 'akMag', bigMag: 'akMagX', big: 45, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'AKM', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 600, capacity: 30,
+    muzzleVel: 715, damage: 58, pellets: 1, pen: 72, structural: 34, impulse: 58, spread: 0.0085,
+    recoilPitch: 0.019, recoilYaw: 0.021, turnRate: 9, weight: 0.93, noise: 52, shake: 0.14, barrel: 0.94,
+    t: { out: 0.55, stow: 0.55, in: 0.75, rack: 0.45, shell: 0, pump: 0, swap: 0.65 } },
+  { id: 'lmg', ammo: 'lmgBox', rails: ['reddot', 'gunlight'], bipod: true, side: false, name: 'M249 Machine Gun', feed: 'mag', modes: ['AUTO'], rpm: 760, capacity: 100,
+    muzzleVel: 900, damage: 48, pellets: 1, pen: 58, structural: 26, impulse: 48, spread: 0.011,
+    recoilPitch: 0.017, recoilYaw: 0.022, turnRate: 6, weight: 0.8, noise: 54, shake: 0.11, barrel: 1.08,
+    t: { out: 1.1, stow: 0.9, in: 1.9, rack: 0.8, shell: 0, pump: 0, swap: 1.1 } },
 ];
 
+/** What each attachment does. Suppressor: noise is the share of the sound that is left when new, worn when nearly burned out;
+ *  shots: how many it lasts on each gun; long: metres added to the barrel. Red dot, foregrip and weapon light: multipliers. */
+export const ATTACH = {
+  suppressor: { noise: 0.28, worn: 0.5, recoil: 0.88, turn: 0.93, long: 0.16, shots: { pistol: 170, smg: 220, carbine: 150, ak: 120, rifle: 40 } as Partial<Record<GunId, number>> },
+  reddot: { spread: 0.65, aim: 1.4, turn: 0.5 }, // spread and turn: only while aiming; aim: how fast it comes up
+  foregrip: { recoil: 0.66, sway: 0.75 },
+  gunlight: { range: 46, angle: 0.62, seen: 21 }, // seen: metres from which zombies spot it (17 for the plain torch)
+  bigMag: { turn: 0.92 },
+};
+
 /** Nothing in hand. Trigger shoves instead. */
-export const HANDS: WeaponDef = { id: 'hands', ammo: 'pistolMag', side: true, name: 'Empty hands', feed: 'mag', modes: ['SEMI'], rpm: 60, capacity: 0,
+export const HANDS: WeaponDef = { id: 'hands', ammo: 'pistolMag', rails: [], side: true, name: 'Empty hands', feed: 'mag', modes: ['SEMI'], rpm: 60, capacity: 0,
   muzzleVel: 0, damage: 0, pellets: 0, pen: 0, structural: 0, impulse: 0, spread: 0, recoilPitch: 0, recoilYaw: 0, turnRate: 16, weight: 1, noise: 0, shake: 0, barrel: 0.45,
   t: { out: 0, stow: 0, in: 0, rack: 0, shell: 0, pump: 0, swap: 0.3 } };
 

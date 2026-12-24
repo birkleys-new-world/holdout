@@ -1,7 +1,7 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
-import { weapon, type GunId, type ZType } from './config.ts';
-import { gunItem, makeGun, makeItem, stash, type ItemId } from './items.ts';
-import { pickUp, type Player } from './player.ts';
+import { weapon, type AttId, type GunId, type ZType } from './config.ts';
+import { fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
+import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
 import { SPECIALS, specialOf } from './nights.ts';
@@ -9,7 +9,7 @@ import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -26,7 +26,18 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       const g = makeGun(a as GunId), s = g.def.side ? 2 : !p.guns[0] ? 0 : !p.guns[1] ? 1 : p.cur < 2 ? p.cur : 0, old = p.guns[s];
       if (old && old.def.id !== g.def.id) sim.dropItem(gunItem(old), p.x, p.z);
       p.guns[s] = g; p.cur = s; p.reload = null; p.pump = 0;
-      const am = weapon(a as GunId).ammo; for (let i = 0; i < 3; i++) stash(p.inv, makeItem(am, am === 'shells' || am === 'r308' ? 8 : 1));
+      const am = weapon(a as GunId).ammo; for (let i = 0; i < 3; i++) stash(p.inv, makeItem(am, ITEMS[am].mag ? 1 : 12));
+      break;
+    }
+    case 'fit': { // on the gun in hand: one attachment (again to take it off), 'mag' for the bigger magazine, 'all' or 'none'
+      const g = gunOf(p), d = g.def, big = () => { if (d.bigMag) { g.mag = d.big!; g.big = true; g.chamber = true; stash(p.inv, makeItem(d.bigMag)); stash(p.inv, makeItem(d.bigMag)); } };
+      const small = () => { if (g.big) { g.big = false; g.mag = Math.min(g.mag ?? 0, d.capacity); } };
+      p.reload = null;
+      if (a === 'none') { for (const x of [...g.att]) unfit(g, x); small(); }
+      else if (a === 'all') { for (const x of d.rails) { unfit(g, x); fit(g, makeItem(x)); } big(); }
+      else if (a === 'mag') { if (g.big) small(); else if (d.bigMag) big(); else sim.emit({ t: 'msg', p: p.id, text: `No bigger magazine for the ${d.name}` }); }
+      else if (a === 'worn') { if (g.att.includes('suppressor')) g.can = 5; }
+      else if (isAtt(String(a)) && !unfit(g, a as AttId)) { const no = fit(g, makeItem(a as AttId)); if (typeof no === 'string') sim.emit({ t: 'msg', p: p.id, text: no }); }
       break;
     }
     case 'kit':

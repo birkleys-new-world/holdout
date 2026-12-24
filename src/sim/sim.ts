@@ -11,7 +11,7 @@ import { cellAt, Structures, type Block, type Board, type Door, type Structure, 
 import { Field, Nav, UNREACHABLE } from './nav.ts';
 import { generate, type WorldMap } from './worldgen.ts';
 import { Stream, type StoredProp } from './stream.ts';
-import { CONTAINERS, gunItem, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
+import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
@@ -47,7 +47,7 @@ export type Tag =
   | { kind: 'door'; mat: Mat; d: Door } | { kind: 'prop'; mat: Mat; p: Prop } | { kind: 'car'; mat: Mat; car: number } | { kind: 'static'; mat: Mat } | { kind: 'built'; mat: Mat; u: Built };
 
 export type SimEvent =
-  | { t: 'shot'; p: number; weapon: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; shot: Shot }
+  | { t: 'shot'; p: number; weapon: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; shot: Shot; quiet?: boolean }
   | { t: 'trace'; a: Vector3; b: Vector3 }
   | { t: 'impact'; x: number; y: number; z: number; nx: number; ny: number; nz: number; mat: Mat; block: number }
   | { t: 'ricochet'; x: number; y: number; z: number }
@@ -595,7 +595,7 @@ export class Sim {
     const d = this.drop!;
     if (!this.sinkDrop(dt)) return;
     this.drop = null;
-    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, rollLoot(this.rng, 'airdrop'));
+    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, rareFinds((this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0, 'airdrop', rollLoot(this.rng, 'airdrop')));
     this.emit({ t: 'container', c });
     this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
     this.noise(d.x, d.z, 60);

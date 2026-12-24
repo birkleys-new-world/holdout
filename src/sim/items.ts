@@ -1,18 +1,33 @@
 // Items, carrying and loot. Everything here is plain data so it can be synced in co-op.
-import { weapon, type GunId, type WeaponDef } from './config.ts';
-import type { Rng } from './rng.ts';
+import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type WeaponDef } from './config.ts';
+import { Rng } from './rng.ts';
 
-export type ItemId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'shells' | 'r308' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
+export type ItemId = AmmoId | BigMag | AttId | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
   | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
-export interface Gun { def: WeaponDef; mag: number | null; chamber: boolean; mode: number }
+export interface Gun {
+  def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
+  /** What is fitted; life left in the suppressor, 100 when new; whether the magazine in it is the bigger kind. */
+  att: AttId[]; can: number; big: boolean;
+}
 export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun }
-export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun' | 'mat' | 'build'; mag?: GunId }
+export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun' | 'mat' | 'build' | 'att'; mag?: GunId; big?: boolean }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   pistolMag: { name: 'Pistol magazine', kg: 0.35, stack: 1, kind: 'ammo', mag: 'pistol' },
   smgMag: { name: 'SMG magazine', kg: 0.55, stack: 1, kind: 'ammo', mag: 'smg' },
   rifleMag: { name: 'Rifle magazine', kg: 0.5, stack: 1, kind: 'ammo', mag: 'carbine' },
+  akMag: { name: 'AK magazine', kg: 0.8, stack: 1, kind: 'ammo', mag: 'ak' },
+  lmgBox: { name: 'M249 ammo box', kg: 2.8, stack: 1, kind: 'ammo', mag: 'lmg' },
+  pistolMagX: { name: 'Extended pistol magazine', kg: 0.6, stack: 1, kind: 'ammo', mag: 'pistol', big: true },
+  smgMagX: { name: 'SMG drum', kg: 1, stack: 1, kind: 'ammo', mag: 'smg', big: true },
+  rifleMagX: { name: 'Rifle drum', kg: 1.1, stack: 1, kind: 'ammo', mag: 'carbine', big: true },
+  akMagX: { name: 'Extended AK magazine', kg: 1.2, stack: 1, kind: 'ammo', mag: 'ak', big: true },
+  r357: { name: '.357 rounds', kg: 0.02, stack: 24, kind: 'ammo' },
+  suppressor: { name: 'Suppressor', kg: 0.5, stack: 1, kind: 'att' },
+  reddot: { name: 'Red dot sight', kg: 0.2, stack: 1, kind: 'att' },
+  foregrip: { name: 'Foregrip', kg: 0.2, stack: 1, kind: 'att' },
+  gunlight: { name: 'Weapon light', kg: 0.2, stack: 1, kind: 'att' },
   shells: { name: 'Shotgun shells', kg: 0.05, stack: 25, kind: 'ammo' },
   r308: { name: '.308 rounds', kg: 0.04, stack: 20, kind: 'ammo' },
   bandage: { name: 'Bandage', kg: 0.1, stack: 5, kind: 'med' },
@@ -63,20 +78,51 @@ export const VESTS: Partial<Record<ItemId, { block: number; dura: number }>> = {
 
 export const makeGun = (id: GunId, loaded = true): Gun => {
   const d = weapon(id);
-  return { def: d, mag: loaded ? d.capacity : d.feed === 'mag' ? null : 0, chamber: loaded, mode: 0 };
+  return { def: d, mag: loaded ? d.capacity : d.feed === 'mag' ? null : 0, chamber: loaded, mode: 0, att: [], can: 0, big: false };
 };
+export const isAtt = (id: string): id is AttId => id === 'suppressor' || id === 'reddot' || id === 'foregrip' || id === 'gunlight';
+export const hasAtt = (g: Gun, a: AttId) => g.att.includes(a);
+/** Rounds a magazine item holds when full, or the magazine or tube in a gun. */
+export const magCap = (id: ItemId) => { const m = ITEMS[id].mag; return m ? ITEMS[id].big ? weapon(m).big! : weapon(m).capacity : 0; };
+export const gunCap = (g: Gun) => g.big ? g.def.big! : g.def.capacity;
+/** Does this item load that gun? */
+export const feeds = (d: WeaponDef, id: ItemId) => id === d.ammo || id === d.bigMag;
+/** Put an attachment on. Returns the item that comes off (an older suppressor), null if nothing does, or a reason it won't go on. */
+export function fit(g: Gun, it: Item): Item | null | string {
+  const a = it.id as AttId; if (!g.def.rails.includes(a)) return `${ITEMS[a].name} doesn’t fit the ${g.def.name}`;
+  if (hasAtt(g, a) && (a !== 'suppressor' || it.dura! <= g.can)) return `The ${g.def.name} already has one`;
+  const off = hasAtt(g, a) ? unfit(g, a) : null;
+  g.att.push(a); if (a === 'suppressor') g.can = it.dura!;
+  return off;
+}
+export function unfit(g: Gun, a: AttId): Item | null {
+  if (!hasAtt(g, a)) return null;
+  const it = makeItem(a); if (a === 'suppressor') { it.dura = g.can; g.can = 0; }
+  g.att = g.att.filter(x => x !== a); return it;
+}
+/** How a gun handles with what is on it. */
+export function handling(g: Gun) {
+  const S = ATTACH.suppressor, can = hasAtt(g, 'suppressor'), dot = hasAtt(g, 'reddot'), grip = hasAtt(g, 'foregrip');
+  return {
+    noise: can ? S.worn + (S.noise - S.worn) * Math.min(1, g.can / 50) : 1, long: can ? S.long : 0,
+    recoil: (can ? S.recoil : 1) * (grip ? ATTACH.foregrip.recoil : 1), sway: grip ? ATTACH.foregrip.sway : 1,
+    turn: (can ? S.turn : 1) * (g.big ? ATTACH.bigMag.turn : 1), aimTurn: dot ? ATTACH.reddot.turn : 1, aim: dot ? ATTACH.reddot.aim : 1, spread: dot ? ATTACH.reddot.spread : 1,
+  };
+}
 let uid = 1;
 /** Clients number the items they predict far away from the server's. */
 export const uidsFrom = (n: number) => { uid = n; };
 export function makeItem(id: ItemId, n = 1, rounds?: number): Item {
   const it: Item = { uid: uid++, id, n }, mag = ITEMS[id].mag;
-  if (mag) it.rounds = rounds ?? weapon(mag).capacity;
+  if (mag) it.rounds = rounds ?? magCap(id); if (id === 'suppressor') it.dura = 100;
   if (VESTS[id]) it.dura = VESTS[id]!.dura;
   return it;
 }
 export const gunItem = (gun: Gun): Item => ({ uid: uid++, id: 'gun', n: 1, gun });
 export const itemName = (i: Item) => i.gun ? i.gun.def.name : ITEMS[i.id].name;
-export const itemKg = (i: Item) => ITEMS[i.id].kg * i.n;
+/** Each gun on its own, without what is fitted. */
+export const GUN_KG: Record<string, number> = { pistol: 1, revolver: 1.2, smg: 2.8, carbine: 3.4, shotgun: 3.6, dbl: 3, rifle: 4.2, ak: 3.8, lmg: 7.8 };
+export const itemKg = (i: Item) => ITEMS[i.id].kg * i.n + (i.gun?.def.id === 'lmg' ? GUN_KG.lmg - ITEMS.gun.kg : 0);
 export const weightOf = (inv: Item[]) => inv.reduce((s, i) => s + itemKg(i), 0);
 export const countOf = (inv: Item[], id: ItemId) => inv.reduce((s, i) => s + (i.id === id ? i.n : 0), 0);
 
@@ -154,4 +200,31 @@ export function rollLoot(r: Rng, kind: ContainerKind): Item[] {
   if (r.next() < t.empty) return out;
   for (let i = t.rolls[0] + r.int(t.rolls[1] - t.rolls[0] + 1); i > 0; i--) add(roll(r, t.t));
   return out;
+}
+
+/** The rarer finds: other guns in place of the common ones, things fitted to them, and loose attachments and magazines.
+ *  Uses its own dice, so the rest of the world stays the same for a given seed. */
+const OTHER: Partial<Record<GunId, [GunId, number][]>> = { pistol: [['revolver', 0.4]], shotgun: [['dbl', 0.45]], carbine: [['lmg', 0.12], ['ak', 0.42]], smg: [['ak', 0.18]] };
+const LOOSE: Partial<Record<ContainerKind, [chance: number, t: Roll[]]>> = {
+  gunlocker: [0.65, [['suppressor', 4], ['reddot', 5], ['foregrip', 5], ['gunlight', 5], ['pistolMagX', 3], ['smgMagX', 3], ['rifleMagX', 2], ['akMag', 4, 1, 2], ['akMagX', 2], ['r357', 4, 6, 14]]],
+  ammobox: [0.55, [['suppressor', 3], ['reddot', 4], ['foregrip', 4], ['gunlight', 3], ['rifleMagX', 3], ['smgMagX', 2], ['akMag', 6, 1, 2], ['akMagX', 2], ['lmgBox', 3]]],
+  locker: [0.2, [['gunlight', 5], ['reddot', 3], ['pistolMagX', 4], ['r357', 5, 6, 12], ['suppressor', 1]]],
+  duffel: [0.25, [['r357', 6, 4, 10], ['akMag', 5], ['gunlight', 3], ['foregrip', 2], ['reddot', 2], ['suppressor', 1.5]]],
+  dresser: [0.1, [['r357', 8, 4, 10], ['pistolMagX', 1]]], wardrobe: [0.12, [['r357', 5, 6, 12], ['reddot', 1], ['gunlight', 2]]],
+  toolbox: [0.08, [['gunlight', 3], ['foregrip', 1]]], crate: [0.05, [['akMag', 3], ['gunlight', 1]]],
+  airdrop: [1, [['suppressor', 5], ['reddot', 3], ['foregrip', 3], ['rifleMagX', 3], ['lmgBox', 3, 1, 2]]],
+};
+export function rareFinds(seed: number, kind: ContainerKind, items: Item[]) {
+  const r = new Rng(seed);
+  for (const it of [...items]) if (it.gun) {
+    let k = r.next(); const to = OTHER[it.gun.def.id]?.find(([, c]) => (k -= c) < 0)?.[0], was = it.gun.def.ammo;
+    if (to) { // swap the ammunition that came with it too
+      it.gun = makeGun(to); const am = it.gun.def.ammo, i = items.findIndex(q => q.id === was);
+      if (am !== was) { if (i >= 0) items.splice(i, 1); stash(items, ITEMS[am].mag ? makeItem(am) : makeItem(am, 8 + r.int(8))); }
+      it.gun.mag = r.int(it.gun.def.capacity) + 1;
+    }
+    for (const a of it.gun.def.rails) if (r.next() < (a === 'suppressor' ? 0.05 : 0.14)) { it.gun.att.push(a); if (a === 'suppressor') it.gun.can = 40 + r.int(61); }
+  }
+  const l = LOOSE[kind]; if (l && r.next() < l[0]) for (const it of roll(r, l[1])) { if (it.id === 'suppressor') it.dura = 50 + r.int(51); stash(items, it); }
+  return items;
 }

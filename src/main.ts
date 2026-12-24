@@ -12,7 +12,7 @@ import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
 import { clamp, wrap } from './sim/rng.ts';
 import { Sim } from './sim/sim.ts';
-import { HordeView, BEAM, PlayerView } from './view/actors.ts';
+import { beamAngle, HordeView, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { Weather } from './view/weather.ts';
@@ -71,7 +71,7 @@ const audio = new Audio();
 let game: Game | null = null, net: Connection | null = null;
 
 const A = new THREE.Color(), B = new THREE.Color();
-const big = (w: string) => w === 'shotgun' || w === 'rifle';
+const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
   sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; weather: Weather; hud = new Hud(); panels: Panels;
@@ -150,7 +150,7 @@ class Game {
   private inBeam(x: number, z: number) {
     for (const { from: f, dir } of this.beams) for (const y of [0.4, 1, 1.6]) {
       const dx = x - f.x, dy = y - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
-      if (l < BEAM.range * 0.85 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(BEAM.angle * 0.94 + Math.min(0.3, 0.2 / l))) return true;
+      if (l < dir.w * 0.85 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(beamAngle(dir.w) * 0.94 + Math.min(0.3, 0.2 / l))) return true;
     }
     return false;
   }
@@ -210,9 +210,9 @@ class Game {
         if (rep) rep.step(inp); else sim.step(new Map([[this.id, inp]]));
         tapped.clear(); slot = -1; const eye = this.eye;
         for (const e of sim.events) {
-          if (e.t === 'shot') (e.p === this.id ? this.me : this.friends.get(e.p))?.fire(big(e.weapon));
+          if (e.t === 'shot' && !e.quiet) (e.p === this.id ? this.me : this.friends.get(e.p))?.fire(big(e.weapon));
           if (e.t === 'shot' && e.p === this.id) {
-            const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
+            const k = weapon(e.weapon as GunId).shake * (e.quiet ? 0.75 : 1), q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
           this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(Math.hypot(e.x - eye.x, e.z - eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));

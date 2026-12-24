@@ -1,6 +1,7 @@
 // Every model in the game, built in code. Local origins match the simulation's colliders.
 import * as THREE from 'three';
-import type { ContainerKind, Item, ItemId } from '../sim/items.ts';
+import type { AttId } from '../sim/config.ts';
+import type { ContainerKind, Gun, Item, ItemId } from '../sim/items.ts';
 import { Rng } from '../sim/rng.ts';
 import type { PropKind } from '../sim/sim.ts';
 import type { Roof } from '../sim/structures.ts';
@@ -111,19 +112,41 @@ export function roofGeo(r: Roof) {
 }
 
 /** Guns. Hands and reload animation anchor to the points given here. */
-export interface GunModel { root: THREE.Group; mag?: THREE.Mesh; pump?: THREE.Mesh; grip: THREE.Vector3; magAt: THREE.Vector3; rack: THREE.Vector3; hold: number; len: number }
+export interface GunModel { root: THREE.Group; mag?: THREE.Mesh; pump?: THREE.Mesh; /** what can be fitted, hidden until it is */ att: Partial<Record<AttId, THREE.Mesh>>; grip: THREE.Vector3; magAt: THREE.Vector3; rack: THREE.Vector3; hold: number; len: number }
 const BLK = 0x1d1f21, GRY = 0x34383a, WD = 0x5b3d26;
+const ATT: Record<AttId, () => Kit> = {
+  suppressor: () => new Kit().cyl(0.023, 0.023, 0.2, 0, 0, 0.07, 0x141516, Math.PI / 2, 0, 0, 14).cyl(0.0245, 0.0245, 0.02, 0, 0, -0.02, 0x2c2f31, Math.PI / 2, 0, 0, 14).cyl(0.0245, 0.0245, 0.012, 0, 0, 0.155, 0x2c2f31, Math.PI / 2, 0, 0, 14),
+  reddot: () => new Kit().box(0.036, 0.014, 0.07, 0, 0.007, 0, 0x17191a).box(0.006, 0.04, 0.045, 0.019, 0.032, 0, 0x17191a).box(0.006, 0.04, 0.045, -0.019, 0.032, 0, 0x17191a).box(0.044, 0.006, 0.045, 0, 0.054, 0, 0x17191a).box(0.03, 0.034, 0.004, 0, 0.032, 0.014, 0x8a2418),
+  foregrip: () => new Kit().box(0.03, 0.095, 0.036, 0, -0.05, 0, 0x202325, 0.12).box(0.034, 0.012, 0.06, 0, 0, 0, 0x2c2f31),
+  gunlight: () => new Kit().cyl(0.015, 0.013, 0.08, 0, 0, 0, 0x26292b, Math.PI / 2, 0, 0, 10).cyl(0.02, 0.016, 0.03, 0, 0, 0.05, 0x1a1c1d, Math.PI / 2, 0, 0, 10).cyl(0.016, 0.016, 0.004, 0, 0, 0.066, 0xe8e6d2, Math.PI / 2, 0, 0, 10),
+};
+/** Where each attachment sits on each gun. */
+const RAIL: Record<string, Partial<Record<AttId, [x: number, y: number, z: number]>>> = {
+  carbine: { suppressor: [0, 0.03, 0.62], reddot: [0, 0.058, 0.07], foregrip: [0, -0.01, 0.35], gunlight: [0.042, 0.03, 0.36] },
+  shotgun: { reddot: [0, 0.05, 0.06], gunlight: [0.034, 0.012, 0.52] },
+  pistol: { suppressor: [0, 0.03, 0.18], reddot: [0, 0.048, 0.03], gunlight: [0, -0.012, 0.12] },
+  smg: { suppressor: [0, 0.035, 0.43], reddot: [0, 0.06, 0.07], foregrip: [0, -0.03, 0.27], gunlight: [0.042, 0.01, 0.27] },
+  rifle: { suppressor: [0, 0.035, 0.77] },
+  revolver: { reddot: [0, 0.056, 0.06] },
+  ak: { suppressor: [0, 0.035, 0.63], reddot: [0, 0.062, 0.05], foregrip: [0, -0.015, 0.36], gunlight: [0.042, 0.02, 0.36] },
+  lmg: { reddot: [0, 0.082, 0.05], gunlight: [0.045, 0.02, 0.42] },
+};
+/** Show what is on a gun. */
+export function dress(gm: GunModel, g: Gun) {
+  for (const a in gm.att) gm.att[a as AttId]!.visible = g.att.includes(a as AttId);
+  gm.mag?.scale.set(g.big ? 1.25 : 1, g.big ? 1.45 : 1, g.big ? 1.15 : 1);
+}
 export function gunModels(mat: THREE.Material): Record<string, GunModel> {
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-  const mk = (body: Kit, o: Omit<GunModel, 'root' | 'mag' | 'pump'>, mag?: Kit, pump?: Kit): GunModel => {
+  const mk = (body: Kit, o: Omit<GunModel, 'root' | 'mag' | 'pump' | 'att'>, mag?: Kit, pump?: Kit): GunModel => {
     const root = new THREE.Group(); root.add(mesh(body.build(), mat));
-    const r: GunModel = { root, ...o };
+    const r: GunModel = { root, att: {}, ...o };
     if (mag) { r.mag = mesh(mag.build(), mat); root.add(r.mag); }
     if (pump) { r.pump = mesh(pump.build(), mat); root.add(r.pump); }
     return r;
   };
-  return {
-    carbine: mk(new Kit().box(0.045, 0.075, 0.24, 0, 0.02, 0.06, BLK).box(0.05, 0.06, 0.24, 0, 0.025, 0.3, GRY).cyl(0.011, 0.011, 0.2, 0, 0.03, 0.5, BLK, Math.PI / 2).cyl(0.016, 0.016, 0.05, 0, 0.03, 0.59, BLK, Math.PI / 2).box(0.035, 0.1, 0.045, 0, -0.055, -0.02, BLK, 0.3).box(0.035, 0.05, 0.14, 0, 0.015, -0.13, BLK).box(0.04, 0.11, 0.08, 0, -0.005, -0.21, GRY).box(0.035, 0.05, 0.07, 0, 0.085, 0.07, BLK).box(0.026, 0.026, 0.006, 0, 0.088, 0.036, 0x552211).box(0.03, 0.03, 0.09, 0.04, 0.03, 0.36, GRY),
+  const all: Record<string, GunModel> = {
+    carbine: mk(new Kit().box(0.045, 0.075, 0.24, 0, 0.02, 0.06, BLK).box(0.05, 0.06, 0.24, 0, 0.025, 0.3, GRY).cyl(0.011, 0.011, 0.2, 0, 0.03, 0.5, BLK, Math.PI / 2).cyl(0.016, 0.016, 0.05, 0, 0.03, 0.59, BLK, Math.PI / 2).box(0.035, 0.1, 0.045, 0, -0.055, -0.02, BLK, 0.3).box(0.035, 0.05, 0.14, 0, 0.015, -0.13, BLK).box(0.04, 0.11, 0.08, 0, -0.005, -0.21, GRY).box(0.02, 0.02, 0.03, 0, 0.068, -0.03, BLK).box(0.012, 0.045, 0.014, 0, 0.065, 0.42, BLK),
       { grip: V(0, -0.015, 0.3), magAt: V(0, -0.09, 0.1), rack: V(0.03, 0.05, -0.05), hold: 0.31, len: 0.6 }, new Kit().box(0.026, 0.16, 0.06, 0, -0.08, 0.105, GRY, 0.18)),
     shotgun: mk(new Kit().box(0.045, 0.07, 0.22, 0, 0.015, 0.04, BLK).cyl(0.015, 0.015, 0.52, 0, 0.035, 0.4, BLK, Math.PI / 2).cyl(0.014, 0.014, 0.42, 0, 0, 0.35, GRY, Math.PI / 2).box(0.04, 0.06, 0.2, 0, -0.03, -0.13, WD, -0.22).box(0.042, 0.1, 0.1, 0, -0.06, -0.24, WD),
       { grip: V(0, -0.01, 0.34), magAt: V(0, -0.05, 0.08), rack: V(0, -0.01, 0.26), hold: 0.33, len: 0.67 }, undefined, new Kit().box(0.05, 0.05, 0.17, 0, -0.002, 0.34, WD)),
@@ -133,13 +156,27 @@ export function gunModels(mat: THREE.Material): Record<string, GunModel> {
       { grip: V(0, -0.02, 0.25), magAt: V(0, -0.1, 0.12), rack: V(0.03, 0.05, 0.2), hold: 0.34, len: 0.42 }, new Kit().box(0.024, 0.17, 0.045, 0, -0.09, 0.13, GRY, 0.28)),
     rifle: mk(new Kit().box(0.045, 0.05, 0.34, 0, -0.005, 0.12, WD).box(0.04, 0.06, 0.16, 0, -0.03, -0.12, WD, -0.22).box(0.042, 0.11, 0.14, 0, -0.06, -0.25, WD).cyl(0.014, 0.011, 0.62, 0, 0.035, 0.45, BLK, Math.PI / 2).box(0.035, 0.035, 0.2, 0, 0.03, 0.04, BLK).cyl(0.022, 0.022, 0.24, 0, 0.095, 0.06, BLK, Math.PI / 2).cyl(0.03, 0.022, 0.06, 0, 0.095, 0.2, BLK, Math.PI / 2).box(0.015, 0.04, 0.015, 0, 0.07, 0.0, BLK).box(0.015, 0.04, 0.015, 0, 0.07, 0.12, BLK),
       { grip: V(0, -0.02, 0.28), magAt: V(0, 0.05, 0.06), rack: V(-0.05, 0.03, 0.02), hold: 0.33, len: 0.76 }, undefined, new Kit().cyl(0.008, 0.008, 0.07, -0.045, 0.03, -0.03, 0xa4a8aa, 0, 0, Math.PI / 2).cyl(0.014, 0.014, 0.02, -0.08, 0.02, -0.03, 0xa4a8aa, 0, 0, Math.PI / 2)),
+    revolver: mk(new Kit().box(0.026, 0.05, 0.09, 0, 0.018, 0.045, 0x4a4e52).cyl(0.026, 0.026, 0.055, 0, 0.018, 0.055, 0x5c6165, Math.PI / 2, 0, 0, 8).cyl(0.011, 0.011, 0.15, 0, 0.034, 0.16, 0x4a4e52, Math.PI / 2).box(0.014, 0.014, 0.14, 0, 0.016, 0.155, 0x3c4043).box(0.008, 0.014, 0.012, 0, 0.052, 0.225, BLK).box(0.03, 0.105, 0.042, 0, -0.045, -0.018, WD, 0.32).box(0.01, 0.025, 0.014, 0, 0.052, -0.01, 0x3c4043, -0.5),
+      { grip: V(0.02, -0.05, 0.01), magAt: V(0.03, 0.01, 0.05), rack: V(0, 0.05, 0), hold: 0.5, len: 0.24 }),
+    dbl: mk(new Kit().box(0.055, 0.06, 0.14, 0, 0.012, 0.02, 0x6a6e70).cyl(0.014, 0.014, 0.44, 0.015, 0.03, 0.31, BLK, Math.PI / 2).cyl(0.014, 0.014, 0.44, -0.015, 0.03, 0.31, BLK, Math.PI / 2).box(0.006, 0.006, 0.44, 0, 0.046, 0.31, GRY).box(0.05, 0.034, 0.2, 0, 0.002, 0.2, WD).box(0.036, 0.055, 0.2, 0, -0.03, -0.13, WD, -0.24).box(0.04, 0.105, 0.11, 0, -0.065, -0.25, WD),
+      { grip: V(0, -0.01, 0.2), magAt: V(0, 0.03, 0.08), rack: V(0, 0.03, 0.04), hold: 0.33, len: 0.54 }),
+    ak: mk(new Kit().box(0.042, 0.075, 0.27, 0, 0.018, 0.04, GRY).box(0.036, 0.02, 0.22, 0, 0.056, 0.03, BLK).box(0.044, 0.045, 0.18, 0, 0.012, 0.27, WD).cyl(0.012, 0.012, 0.12, 0, 0.05, 0.28, WD, Math.PI / 2).cyl(0.011, 0.011, 0.26, 0, 0.03, 0.48, BLK, Math.PI / 2).box(0.012, 0.05, 0.014, 0, 0.06, 0.56, BLK).cyl(0.015, 0.013, 0.04, 0, 0.03, 0.62, BLK, Math.PI / 2).box(0.034, 0.1, 0.042, 0, -0.055, -0.04, WD, 0.3).box(0.036, 0.06, 0.2, 0, -0.02, -0.18, WD, -0.12).box(0.038, 0.1, 0.05, 0, -0.04, -0.28, WD),
+      { grip: V(0, -0.015, 0.28), magAt: V(0, -0.1, 0.13), rack: V(0.03, 0.05, 0.02), hold: 0.31, len: 0.64 }, new Kit().box(0.026, 0.09, 0.062, 0, -0.045, 0.115, 0x3b3028, 0.12).box(0.026, 0.1, 0.06, 0, -0.125, 0.145, 0x3b3028, -0.32)),
+    lmg: mk(new Kit().box(0.06, 0.095, 0.34, 0, 0.02, 0.05, BLK).box(0.05, 0.02, 0.2, 0, 0.075, 0.04, GRY).box(0.055, 0.055, 0.2, 0, 0.005, 0.32, 0x3f4532).cyl(0.014, 0.014, 0.34, 0, 0.035, 0.56, BLK, Math.PI / 2).cyl(0.019, 0.019, 0.05, 0, 0.035, 0.74, BLK, Math.PI / 2).box(0.012, 0.045, 0.014, 0, 0.07, 0.62, BLK).cyl(0.007, 0.007, 0.24, 0.02, -0.01, 0.52, GRY, Math.PI / 2, 0.06).cyl(0.007, 0.007, 0.24, -0.02, -0.01, 0.52, GRY, Math.PI / 2, -0.06).box(0.036, 0.1, 0.045, 0, -0.065, -0.06, BLK, 0.3).box(0.045, 0.07, 0.2, 0, 0, -0.2, 0x3f4532).box(0.05, 0.13, 0.05, 0, -0.02, -0.3, BLK).box(0.016, 0.014, 0.12, 0, 0.108, 0.17, BLK).box(0.014, 0.05, 0.014, 0, 0.082, 0.22, BLK),
+      { grip: V(0, -0.025, 0.3), magAt: V(0, -0.1, 0.08), rack: V(0.04, 0.03, 0.06), hold: 0.31, len: 0.77 }, new Kit().box(0.1, 0.12, 0.13, 0.015, -0.09, 0.09, 0x4b5237).box(0.07, 0.02, 0.05, 0.02, -0.02, 0.09, 0xc39a45)),
     hands: mk(new Kit().box(0.001, 0.001, 0.001, 0, 0, 0, BLK), { grip: V(0.18, -0.02, 0.02), magAt: V(0, 0, 0), rack: V(0, 0, 0), hold: 0.4, len: 0.1 }),
   };
+  for (const id in RAIL) for (const a in RAIL[id]) { const m = mesh(ATT[a as AttId]().build(), mat); m.position.set(...RAIL[id][a as AttId]!); m.visible = false; all[id].att[a as AttId] = m; all[id].root.add(m); }
+  return all;
 }
 
 const magGeo = (w: number, l: number) => () => new Kit().box(w, 0.04, l, 0, 0.02, 0, 0x3a3d40).box(w * 0.7, 0.03, 0.03, 0, 0.03, l / 2, 0xc39a45).build();
 const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
-  pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22),
+  pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22), akMag: magGeo(0.08, 0.25), pistolMagX: magGeo(0.05, 0.24), akMagX: magGeo(0.09, 0.34),
+  smgMagX: () => new Kit().cyl(0.09, 0.09, 0.05, 0, 0.03, 0, 0x3a3d40, 0, 0, 0, 16).box(0.05, 0.04, 0.1, 0, 0.03, 0.1, 0x2c2f31).build(), rifleMagX: () => new Kit().cyl(0.11, 0.11, 0.07, 0, 0.04, 0, 0x2f3234, 0, 0, 0, 16).box(0.07, 0.05, 0.12, 0, 0.04, 0.13, 0x3a3d40).build(),
+  lmgBox: () => new Kit().box(0.24, 0.16, 0.13, 0, 0.08, 0, 0x4b5237).box(0.12, 0.02, 0.04, 0, 0.165, 0, 0xc39a45).build(), r357: () => new Kit().box(0.13, 0.08, 0.09, 0, 0.04, 0, 0x7a5a2c).box(0.135, 0.025, 0.095, 0, 0.045, 0, 0xc9c1a2).build(),
+  suppressor: () => new Kit().cyl(0.024, 0.024, 0.22, 0, 0.025, 0, 0x141516, Math.PI / 2, 0, 0, 14).cyl(0.026, 0.026, 0.02, 0, 0.026, 0.1, 0x53585b, Math.PI / 2, 0, 0, 14).build(), reddot: () => ATT.reddot().build(),
+  foregrip: () => new Kit().box(0.03, 0.036, 0.11, 0, 0.018, 0, 0x202325).box(0.034, 0.06, 0.014, 0, 0.03, -0.05, 0x3a3d40).build(), gunlight: () => new Kit().cyl(0.018, 0.016, 0.1, 0, 0.02, 0, 0x26292b, Math.PI / 2, 0, 0, 10).cyl(0.022, 0.018, 0.03, 0, 0.022, 0.055, 0x1a1c1d, Math.PI / 2, 0, 0, 10).cyl(0.018, 0.018, 0.004, 0, 0.022, 0.071, 0xe8e6d2, Math.PI / 2, 0, 0, 10).build(),
   shells: () => new Kit().box(0.18, 0.1, 0.13, 0, 0.05, 0, 0x9a2b20).box(0.185, 0.03, 0.135, 0, 0.05, 0, 0xd8cfa8).build(), r308: () => new Kit().box(0.18, 0.09, 0.12, 0, 0.045, 0, 0x35523f).box(0.185, 0.03, 0.125, 0, 0.05, 0, 0xc39a45).build(),
   bandage: () => new Kit().cyl(0.06, 0.06, 0.1, 0, 0.06, 0, 0xe2ddcc, Math.PI / 2, 0.4).box(0.16, 0.01, 0.09, 0.06, 0.006, 0, 0xd2ccb8).build(), medkit: () => new Kit().round(0.34, 0.14, 0.26, 0.03, 0, 0.07, 0, 0xb02a22).box(0.18, 0.01, 0.05, 0, 0.142, 0, 0xeeeeea).box(0.05, 0.01, 0.18, 0, 0.142, 0, 0xeeeeea).build(),
   frag: () => new Kit().round(0.1, 0.12, 0.1, 0.04, 0, 0.06, 0, 0x3a4a2c).cyl(0.02, 0.02, 0.05, 0, 0.14, 0, 0x8d8d80).build(), plank: () => new Kit().box(1, 0.04, 0.14, 0, 0.02, 0, 0x8f6f48).box(1, 0.04, 0.14, 0.04, 0.06, 0.05, 0x9a7a52, 0, 0.12).build(),
@@ -176,7 +213,7 @@ export function generatorGeo() {
 const itemCache = new Map<string, THREE.BufferGeometry>();
 /** A model for something lying on the floor. */
 export function itemModel(it: Item, mat: THREE.Material): THREE.Object3D {
-  if (it.gun) { const g = gunModels(mat)[it.gun.def.id].root, o = new THREE.Group(); g.rotation.z = Math.PI / 2; g.position.y = 0.05; g.scale.setScalar(1.25); o.add(g); return o; }
+  if (it.gun) { const gm = gunModels(mat)[it.gun.def.id], g = gm.root; dress(gm, it.gun); const o = new THREE.Group(); g.rotation.z = Math.PI / 2; g.position.y = 0.05; g.scale.setScalar(1.25); o.add(g); return o; }
   let g = itemCache.get(it.id); if (!g) { g = ITEM[it.id as Exclude<ItemId, 'gun'>](); itemCache.set(it.id, g); }
   const m = mesh(g, mat); m.scale.setScalar(it.id === 'plank' ? 1 : 1.3); return m;
 }

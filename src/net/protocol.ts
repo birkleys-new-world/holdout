@@ -1,12 +1,12 @@
 // What travels between the server and the browsers. Lobby talk and input are JSON text; snapshots are binary with a JSON tail for rare changes.
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
-import { weapon, type GunId, type ZType } from '../sim/config.ts';
-import type { Gun, Item, ItemId } from '../sim/items.ts';
+import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
+import { isAtt, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 11;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 12;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -55,6 +55,7 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'place': return n(c.uid) && n(c.x) && n(c.z);
     case 'takeAll': case 'close': return true;
     case 'stowGun': case 'dropGun': return c.slot === 0 || c.slot === 1 || c.slot === 2;
+    case 'strip': return (c.slot === 0 || c.slot === 1 || c.slot === 2) && isAtt(c.a);
     case 'takeOff': return c.what === 'vest' || c.what === 'pack';
     case 'ping': return n(c.x) && n(c.z) && ['go', 'danger', 'loot'].includes(c.kind as PingKind);
     case 'dev': return dev && typeof c.op === 'string';
@@ -115,11 +116,12 @@ export function unpackBusy(sim: Sim, p: Player, o: Busy | undefined) {
   p.climb = o?.c ? { ...o.c } : null;
   p.reload = o?.r ? { steps: o.r.steps.map(s => ({ ...s })), i: o.r.i, t: o.r.t } : null;
 }
-export type WireGun = [GunId, number | null, 0 | 1, number];
-const packGun = (g: Gun): WireGun => [g.def.id, g.mag, g.chamber ? 1 : 0, g.mode];
-const unpackGun = (g: WireGun): Gun => ({ def: weapon(g[0]), mag: g[1], chamber: !!g[2], mode: g[3] });
+/** id, rounds in it, one in the chamber, fire mode, attachments, suppressor life, bigger magazine */
+export type WireGun = [GunId, number | null, 0 | 1, number, AttId[], number, 0 | 1];
+const packGun = (g: Gun): WireGun => [g.def.id, g.mag, g.chamber ? 1 : 0, g.mode, g.att, g.can, g.big ? 1 : 0];
+const unpackGun = (g: WireGun): Gun => ({ def: weapon(g[0]), mag: g[1], chamber: !!g[2], mode: g[3], att: [...g[4]], can: g[5], big: !!g[6] });
 export interface WireItem { u: number; id: ItemId; n: number; r?: number; d?: number; g?: WireGun }
-export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 10) / 10, g: i.gun && packGun(i.gun) });
+export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 100) / 100, g: i.gun && packGun(i.gun) });
 export const unpackItem = (w: WireItem): Item => { const i: Item = { uid: w.u, id: w.id, n: w.n }; if (w.r !== undefined) i.rounds = w.r; if (w.d !== undefined) i.dura = w.d; if (w.g) i.gun = unpackGun(w.g); return i; };
 export interface Gear { i: WireItem[]; g: (WireGun | null)[]; p?: WireItem; v?: WireItem }
 export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined });

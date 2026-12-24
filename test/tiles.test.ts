@@ -23,9 +23,9 @@ function layout(s: Sim) {
 }
 
 test('endless map: the starting map is exactly what it was, and has no family name twice', () => {
-  // Pinned when fuel cans joined the loot tables; without them these were the values from before the endless map (8918f1e). If these move, every existing seed's start area moved.
+  // Pinned when fuel cans joined the loot tables; without them these were the values from before the endless map (8918f1e). Re-pinned when rareFinds added items to containers: with it switched off the older values still held, so nothing moved. If these move, every existing seed's start area moved.
   // Anything that changes how many random numbers worldgen draws (loot tables included) moves them; re-pin only on purpose.
-  const want: Record<number, number> = { 1: 2263118163, 7: 717445992, 1234: 479530566 };
+  const want: Record<number, number> = { 1: 2324526323, 7: 2822927408, 1234: 2285876606 };
   for (const seed of [1, 7, 1234]) {
     const s = new Sim(seed);
     assert.equal(layout(s), want[seed], `seed ${seed} start area moved`);

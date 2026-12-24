@@ -2,7 +2,7 @@ import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
-import { bestMelee, CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
+import { bestMelee, CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
@@ -71,14 +71,14 @@ export class Hud {
     this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>${kind ? `<em>${kind}${night ? '' : ' tonight'}</em>` : ''}`);
 
     // You only know the exact count after checking or reloading. Otherwise you go by weight.
-    const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (d.capacity || 1);
+    const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (gunCap(gun) || 1);
     const guess = hands ? 'Unarmed' : gun.mag === null ? 'No magazine' : total === 0 ? 'Empty' : f > 0.85 ? 'Full' : f > 0.55 ? 'Over half' : f > 0.25 ? 'Under half' : 'Nearly empty';
     const q = gun.mag === null ? 0 : p.known > 0 ? f : f > 0.85 ? 1 : f > 0.55 ? 0.7 : f > 0.25 ? 0.4 : total ? 0.14 : 0;
     this.set('ammo', `<strong>${p.known > 0 && gun.mag !== null ? `${gun.mag}<small>${gun.chamber ? '+1' : '+0'}</small>` : guess}</strong>`);
-    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>`}`);
-    const mags = p.inv.filter(i => i.id === d.ammo).map(i => i.rounds ?? 0).sort((a, b) => b - a);
-    this.set('mags', hands ? '' : d.feed === 'tube' ? `${countOf(p.inv, d.ammo)} ${d.ammo === 'shells' ? 'shells' : 'rounds'}` : mags.length ? mags.slice(0, 12).map(m => `<i><b style="height:${Math.round(m / d.capacity * 100)}%"></b></i>`).join('') + (mags.length > 12 ? ` +${mags.length - 12}` : '') : 'No spare magazines');
-    this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '') : 'empty'}</span>`).join(''));
+    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>${gun.att.includes('suppressor') ? `<u style="color:${gun.can < 20 ? 'var(--red)' : 'var(--dim)'}">${gun.can < 20 ? 'Suppressor failing' : 'Suppressed'}</u>` : ''}`}`);
+    const mags = p.inv.filter(i => feeds(d, i.id)).sort((a, b) => (b.rounds ?? 0) - (a.rounds ?? 0)).map(i => (i.rounds ?? 0) / (magCap(i.id) || 1));
+    this.set('mags', hands ? '' : d.feed === 'tube' ? `${countOf(p.inv, d.ammo)} ${d.ammo === 'shells' ? 'shells' : 'rounds'}` : mags.length ? mags.slice(0, 12).map(m => `<i><b style="height:${Math.round(m * 100)}%"></b></i>`).join('') + (mags.length > 12 ? ` +${mags.length - 12}` : '') : 'No spare magazines');
+    this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '').replace(' Machine Gun', '') : 'empty'}</span>`).join(''));
     this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
     const gen = [...sim.builds.list.values()].find(b => b.on && Math.hypot(b.x - p.x, b.z - p.z) < POWER.apart);
