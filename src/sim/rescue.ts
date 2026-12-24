@@ -1,4 +1,5 @@
 // Bringing a lost friend back: find a radio, call for help, hold the place until the plane comes.
+import { endStory, readyEnding } from './story.ts';
 import { CYCLE, type ZType } from './config.ts';
 import { makeGun, makeItem } from './items.ts';
 import type { Player } from './player.ts';
@@ -6,7 +7,7 @@ import type { Sim } from './sim.ts';
 import { spawnZombie } from './zombies.ts';
 
 export interface Radio { id: number; x: number; z: number; yaw: number; poi: number }
-export interface Call { r: number; t: number; alone: number; spawned: number }
+export interface Call { r: number; t: number; alone: number; spawned: number; end?: string }
 export const RADIO_AT = new Set(['police', 'military', 'clinic', 'warehouse']);
 export const CALL = { time: 60, radius: 13, giveUp: 30, fall: 7 };
 
@@ -29,9 +30,11 @@ export function placeRadios(sim: Sim) {
 export const lost = (sim: Sim) => [...sim.players.values()].filter(p => !p.alive);
 
 export function startCall(sim: Sim, r: Radio) {
-  if (sim.call || !lost(sim).length) return;
-  sim.call = { r: r.id, t: 0, alone: 0, spawned: 0 };
-  sim.banner('Help is coming', `Stay close to the radio for ${CALL.time} seconds. They heard you too`);
+  const end = lost(sim).length ? null : readyEnding(sim);
+  if (sim.call || (!lost(sim).length && !end)) return;
+  sim.call = { r: r.id, t: 0, alone: 0, spawned: 0, end: end?.id };
+  if (end) sim.banner(end.call ?? 'They answered', `Hold the radio for ${CALL.time} seconds. They heard it out there too`);
+  else sim.banner('Help is coming', `Stay near the radio for ${CALL.time} seconds. You weren’t the only ones listening`);
   sim.emit({ t: 'sound', id: 'radio', x: r.x, z: r.z }); sim.noise(r.x, r.z, 80);
 }
 export function updateCall(sim: Sim, dt: number) {
@@ -46,6 +49,7 @@ export function updateCall(sim: Sim, dt: number) {
   }
   if (c.t < CALL.time) return;
   sim.call = null;
+  if (c.end) { endStory(sim, c.end); sim.emit({ t: 'plane', x: r.x, z: r.z, yaw: rng.range(0, 6.28) }); return; }
   const back = lost(sim); back.forEach((p, i) => dropIn(sim, p, r.x + Math.sin(i * 2.1) * 3, r.z + Math.cos(i * 2.1) * 3));
   sim.emit({ t: 'plane', x: r.x, z: r.z, yaw: rng.range(0, 6.28) });
   sim.banner(`${back.map(p => p.name).join(' and ')} ${back.length > 1 ? 'are' : 'is'} back`, 'Coming down by parachute');

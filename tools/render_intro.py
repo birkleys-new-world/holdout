@@ -18,7 +18,8 @@ for l in re.search(r"export const SHOTS: Shot\[\] = \[(.*?)\];", src, re.S).grou
         continue
     g = lambda k: (re.search(k + r": '((?:[^'\\]|\\.)*)'", l) or [None, None])[1]
     t = g("text")
-    shots.append(dict(at=float(m[1]), img=g("img"), text=t.encode().decode("unicode_escape") if t else None, cls=g("cls") or ""))
+    tiles = g("tiles")
+    shots.append(dict(at=float(m[1]), img=g("img"), text=t.encode().decode("unicode_escape") if t else None, cls=g("cls") or "", tiles=tiles))
 
 CAP, MONO = "public/intro/fonts/Oswald.ttf", "public/intro/fonts/ShareTechMono.ttf"
 def cap(size, weight):
@@ -63,15 +64,40 @@ def caption(path, s):
                 spaced(d, (x, y), ln, f, (207, 238, 255, 255) if brief else (243, 234, 214, 255), tr); y += 44
     im.save(path)
 
+def wall(path, tiles):
+    items = tiles.split(); n = len(items); cols = n if n < 4 else int(n ** 0.5 + 0.999); rows = -(-n // cols)
+    im = Image.new("RGB", (W, H), (11, 9, 8)); top, gap = 64, 6
+    cw, ch = (W - gap * (cols - 1)) / cols, (H - 2 * top - gap * (rows - 1)) / rows
+    f = ImageFont.truetype(MONO, 14)
+    for k, item in enumerate(items):
+        name, _, flag = item.partition(":"); w, h = round(cw), round(ch)
+        src = Image.open(f"public/intro/shots/{name}.webp").convert("RGB")
+        if flag == "m": src = src.transpose(Image.FLIP_LEFT_RIGHT)
+        z = 1.45 if flag == "z" else 1.0; sc = max(w / src.width, h / src.height) * z
+        big = src.resize((round(src.width * sc), round(src.height * sc)))
+        x, y = (big.width - w) // 2, (big.height - h) // 2; cell = big.crop((x, y, x + w, y + h))
+        if flag == "g":
+            band = (0, int(h * .34), w, int(h * .54)); cell.paste(cell.crop(band), (int(w * .07), band[1]))
+        d = ImageDraw.Draw(cell); d.rectangle([0, 0, w - 1, h - 1], outline=(96, 92, 84))
+        d.text((7, 5), f"CAM {k + 1:02d}", font=f, fill=(243, 234, 214), stroke_width=1, stroke_fill=(0, 0, 0))
+        im.paste(cell, (round((cw + gap) * (k % cols)), top + round((ch + gap) * (k // cols))))
+    d = ImageDraw.Draw(im, "RGBA")
+    for y in range(top, H - top, 4): d.rectangle([0, y, W, y + 1], fill=(0, 0, 0, 90))
+    im.save(path)
+
 tmp = tempfile.mkdtemp(prefix="intro-render-", dir=os.environ.get("TMPDIR"))
 parts = []
 for i, s in enumerate(shots):
-    D = round((shots[i + 1]["at"] if i + 1 < len(shots) else END) - s["at"], 3); n = int(D * FPS)
+    nxt = shots[i + 1]["at"] if i + 1 < len(shots) else END; n = round(nxt * FPS) - round(s["at"] * FPS); D = n / FPS  # whole frames from the start, so rounding never drifts off the music
     cp = f"{tmp}/cap{i:03d}.png"; caption(cp, s); out = f"{tmp}/seg{i:03d}.mp4"
-    if s["img"] and "black" not in s["cls"]:
-        z = f"1.02+0.12*on/{n}" if i % 2 == 0 else f"1.14-0.11*on/{n}"
+    if s["tiles"]:
+        wp = f"{tmp}/wall{i:03d}.png"; wall(wp, s["tiles"])
+        inp = ["-loop", "1", "-framerate", str(FPS), "-t", str(D), "-i", wp]; fc = "[0][1]overlay[v0]"
+    elif s["img"] and "black" not in s["cls"]:
+        z = f"1.02+0.06*on/{n}" if i % 2 == 0 else f"1.08-0.06*on/{n}"
+        if "hit" in s["cls"]: z = f"{1.21 if 'close' in s['cls'] else 1.04}+0.05*on/{n}"  # climax: hard cut, short push in
         inp = ["-loop", "1", "-framerate", str(FPS), "-t", str(D), "-i", f"public/intro/shots/{s['img']}.webp"]
-        fc = f"[0]scale=1920:1280,crop=1920:1080,zoompan=z='{z}':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s={W}x{H}:fps={FPS}[b];[b][1]overlay[v0]"
+        fc = f"[0]{'hflip,' if 'mirror' in s['cls'] else ''}scale=1920:1280,crop=1920:1080,zoompan=z='{z}':d=1:x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':s={W}x{H}:fps={FPS}[b];[b][1]overlay[v0]"
     else:
         inp = ["-f", "lavfi", "-t", str(D), "-i", f"color=black:s={W}x{H}:r={FPS}"]; fc = "[0][1]overlay[v0]"
     fc += ";[v0]fade=t=in:st=0:d=0.45:color=white[v]" if "flash" in s["cls"] else ";[v0]null[v]"

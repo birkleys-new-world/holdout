@@ -1,5 +1,6 @@
 // The browser's copy of a co-op game. Your own player is predicted: it reacts at once, and is corrected when the server disagrees.
 // Everything else is shown a moment in the past, gliding between the server's snapshots.
+import { applyStoryWire, endStory, markRead, pick } from '../sim/story.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { GROUPS, TICK, ZOMBIES } from '../sim/config.ts';
@@ -16,7 +17,7 @@ import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, Reader, readZombie,
 interface Snap { tick: number; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
-const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal']);
+const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
 const BUFFER = 4.5; // ticks the newest snapshot should be ahead of the screen at worst
 
 export class Replica {
@@ -41,16 +42,24 @@ export class Replica {
   /** Everything that happened before we joined. */
   full(f: Full) {
     const { sim } = this, st = sim.st;
+    for (const [i, j, c] of f.tiles ?? []) this.tile(i, j, c);
     this.mismatch = f.check !== fingerprint(sim);
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) s.roof.gone = true; } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
-    const bin = atob(f.seen); for (let i = 0; i < sim.seen.length; i++) sim.seen[i] ||= bin.charCodeAt(i);
+    for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true;
+    applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, h: f.h, pub: f.pub });
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
 
+  /** Build a map tile the server built. Boxes it made before that tile and hasn't told us about yet get stand-ins, so ids line up. */
+  tile(i: number, j: number, c: number) {
+    const { sim } = this; if (sim.pages.has(i, j)) return;
+    while (sim.containers.length < c) { const k = sim.addContainer('bag', 0, 0, 0, []); k.gone = k.searched = k.pad = true; sim.touched.delete(k.id); }
+    sim.addTile(i, j);
+  }
   receive(buf: Uint8Array) {
     const r = new Reader(buf); if (r.u8() !== 1) return;
     const { sim, me: p } = this, tick = r.u32(), ack = r.u32(), mine = ME_NUM.map(() => r.f64()), bits = r.u8();
@@ -90,12 +99,13 @@ export class Replica {
 
   private apply(o: Tail) {
     const { sim } = this, st = sim.st;
+    for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
     for (const u of o.u ?? []) sim.builds.sync(u);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];
-      if (!c && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], []); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
+      if ((!c || c.pad) && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], [], b.id); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
       if (c && b.s === 2) sim.removeContainer(c); else if (c) { c.searched = !!b.s; c.items = (b.i ?? []).map(unpackItem); if (!b.s) c.items.length = 0; }
     }
     for (const [id, i, x, z, yaw] of o.g ?? []) sim.ground.push({ id, item: unpackItem(i), x, z, yaw, auto: -1 });
@@ -133,11 +143,14 @@ export class Replica {
         return;
       }
       case 'shot': launch(sim, e.shot); break;
-      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v); break;
+      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v, e.b ?? 0); break;
       case 'explosion': sim.blast(e.x, e.y, e.z, e.r); break;
       case 'poi': sim.map.pois[e.id].known = true; return;
-      case 'reveal': sim.seen.fill(1); for (const q of sim.map.pois) q.known = true; return;
+      case 'reveal': sim.revealAll(); return;
       case 'over': sim.over = true; break;
+      case 'story': markRead(sim, e.id, e.p); break;
+      case 'pick': pick(sim, e.id, e.k, e.p); break;
+      case 'ending': endStory(sim, e.id); break;
     }
     sim.emit(e);
   }

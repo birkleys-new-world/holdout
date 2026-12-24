@@ -1,5 +1,6 @@
 // One co-op game on the server: who is in it, their input, and telling each of them what happened.
 // Knows nothing about sockets (see server/main.ts), so tests can run it with simulated bad connections.
+import { storyWire } from '../sim/story.ts';
 import { ZOMBIES } from '../sim/config.ts';
 import { emptyInput, type Player, type PlayerInput } from '../sim/player.ts';
 import { Sim, type SimEvent } from '../sim/sim.ts';
@@ -22,7 +23,7 @@ class Seat {
 
 const GO_TICKS = 180;
 /** These reach everyone, however far away. */
-const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane']);
+const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'story', 'pick', 'ending']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
 
@@ -91,7 +92,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); sim.touched.clear(); sim.builds.moved.clear();
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear();
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -131,7 +132,11 @@ export class Room {
     const ready = [...this.seats.values()].filter(s => s.ready);
     for (const e of sim.events) this.event(e, ready);
     sim.events.length = 0;
-    if (sim.tick % SNAP_EVERY === 0) { this.changes(ready); for (const s of ready) this.snapshot(s); }
+    if (sim.tick % SNAP_EVERY === 0) {
+      this.changes(ready); for (const s of ready) this.snapshot(s);
+      // New map tiles are built right after a snapshot, so on clients they land before everything the next one carries.
+      if (sim.tick % (SNAP_EVERY * 10) === 0) { const t = sim.grow(); if (t) this.fresh.push([t.i, t.j, t.c]); }
+    }
   }
   /** Normally one input per tick. Extra ones run when the network delivered a burst, so delay never piles up. */
   private take(s: Seat): PlayerInput[] {
@@ -159,7 +164,7 @@ export class Room {
   }
   private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0, d.wear, d.plates]; };
   private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt, b.wear, b.metal ? 1 : 0] as [number, number, number, number] : 0 as const)]; };
-  private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
+  private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base && !this.sim!.worldBox(id) ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
     return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, clock: s.dev.clock, god: s.dev.god, ammo: s.dev.ammo, over: s.over,
@@ -167,22 +172,24 @@ export class Room {
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
-    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
-    put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
+    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u' | 't', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
+    put('t', this.fresh.splice(0)); put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
     put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear();
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
     for (const p of sim!.players.values()) { const o = packPublic(p), k = brief(o); if (this.pub.get(p.id) !== k) { this.pub.set(p.id, k); for (const s of seats) (s.out.pub ??= {})[p.id] = o; } }
   }
+  private fresh: [number, number, number][] = [];
   private full(): Full {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
-      tick: sim.tick, check: this.check, broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
+      tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
-      b: sim.containers.filter(c => c.searched || c.id >= this.base).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
+      b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire),
-      seen: btoa(String.fromCharCode(...sim.seen)), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
+      fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
+      tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
   }
   private snapshot(s: Seat) {

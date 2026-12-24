@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { GRID, PLAYER, ROW_H } from '../sim/config.ts';
+import { PLAYER, ROW_H, STRIDE } from '../sim/config.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FLOOD } from '../sim/builds.ts';
 import { BEAM } from './actors.ts';
@@ -49,9 +49,9 @@ class SightMask {
   /** Collect the walls around the player. Redone every few metres. */
   private gather(x: number, z: number) {
     const st = this.sim.st, c = cellAt(x, z), R = (EXT + 7) * 2; this.at = { x, z }; this.n = 0; this.byCell.clear(); this.doors = [];
-    const cx = c % GRID, cz = Math.floor(c / GRID);
-    for (let b = Math.max(0, cz - R); b <= Math.min(GRID - 1, cz + R); b++) for (let a = Math.max(0, cx - R); a <= Math.min(GRID - 1, cx + R); a++) {
-      const cell = b * GRID + a, col = st.cells.get(cell), bl = col?.find(Boolean); if (!bl) continue;
+    const cx = c % STRIDE, cz = Math.floor(c / STRIDE);
+    for (let b = cz - R; b <= cz + R; b++) for (let a = cx - R; a <= cx + R; a++) {
+      const cell = b * STRIDE + a, col = st.cells.get(cell), bl = col?.find(Boolean); if (!bl) continue;
       const r = this.bits(cell), u = cellX(cell), v = cellZ(cell), list: number[] = [];
       if (bl.axis !== 'z') list.push(this.seg(u - 0.26, v, u + 0.26, v, r));
       if (bl.axis !== 'x') list.push(this.seg(u, v - 0.26, u, v + 0.26, r));

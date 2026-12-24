@@ -6,6 +6,7 @@ import { emptyInput, type Player, type PlayerInput } from '../src/sim/player.ts'
 import { BUILDS, POWER, whyNot, type Built } from '../src/sim/builds.ts';
 import { countOf, makeItem } from '../src/sim/items.ts';
 import { Sim } from '../src/sim/sim.ts';
+import { cellAt } from '../src/sim/structures.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import { Replica } from '../src/net/replica.ts';
 import { Room, type Link } from '../src/net/room.ts';
@@ -13,10 +14,10 @@ import { PROTOCOL, type ToClient } from '../src/net/protocol.ts';
 
 await RAPIER.init();
 
-function quiet(sim: Sim) { for (const c of sim.stream.chunks) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0; }
+function quiet(sim: Sim) { for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0; }
 function open(sim: Sim, p: Player) {
   for (let z = -200; z < 200; z += 5) for (let x = -200; x < 200; x += 5) {
-    let ok = !sim.indoors(x, z); for (let a = -11; a <= 11 && ok; a++) for (let b = -11; b <= 11 && ok; b++) ok = sim.nav.cost[(Math.floor((z + b) * 2) + 512) * 1024 + Math.floor((x + a) * 2) + 512] === 1;
+    let ok = !sim.indoors(x, z); for (let a = -11; a <= 11 && ok; a++) for (let b = -11; b <= 11 && ok; b++) ok = sim.nav.cost.at(cellAt(x + a, z + b)) === 1;
     if (ok) { sim.teleport(p, x, z); sim.addContainer('bench', x - 8, z - 8, 0, []).searched = true; return { x, z }; }
   }
   throw new Error('no open ground');
@@ -58,7 +59,7 @@ test('a running generator draws wanderers and gets smashed; a silent one is left
     const z = spawnZombie(sim, 'walker', s.x - 9, s.z + 3, false); z.yaw = 0; run(40); return { gone: BUILDS.generator.hp - g.hp, d: Math.hypot(z.x - g.x, z.z - g.z) };
   };
   const loud = night(true), still = night(false); assert.ok(loud.gone > 50, `damage ${loud.gone}, ${loud.d.toFixed(1)} m away`); assert.equal(still.gone, 0);
-  const spotted = (lit: boolean) => { const { sim, p, run, s } = yard(); sim.phase = 'night'; sim.toSpawn = []; sim.phaseT = 1e6; sim.toSpawn = ['walker']; (sim as any).spawnT = 1e9; if (lit) { fuelled(sim, s.x - 4, s.z - 3, 200); sim.builds.add('flood', s.x, s.z - 3, 0); } const z = spawnZombie(sim, 'walker', s.x + 1, s.z + 14.5, false); z.yaw = Math.PI; z.speed = 0; p.light = false; run(0.4); return z.sees; };
+  const spotted = (lit: boolean) => { const { sim, p, run, s } = yard(); sim.phase = 'night'; sim.toSpawn = []; sim.phaseT = 1e6; sim.toSpawn = ['walker']; (sim as any).spawnT = 1e9; if (lit) { fuelled(sim, s.x - 4, s.z - 3, 200); sim.builds.add('flood', s.x, s.z - 3, 0); } const z = spawnZombie(sim, 'walker', s.x + 1, s.z + 14.5, false); z.yaw = Math.PI; z.speed = 0; p.light = false; run(8); return z.aware; }; // it takes them a moment to make you out
   assert.ok(spotted(true)); assert.ok(!spotted(false));
 });
 
@@ -77,4 +78,11 @@ test('co-op: power reaches everyone, and those who join late', () => {
   const same = (b: Built, sm: Sim) => { const o = sm.builds.list.get(b.id)!; assert.ok(o.on === b.on && Math.abs(o.fuel - b.fuel) <= 10.1 && o.turn === b.turn, `${o.on} ${o.fuel} vs ${b.fuel}`); };
   for (const r of reps) { same(g, r.sim); same(l, r.sim); assert.equal(r.sim.builds.source(r.sim.builds.list.get(l.id)!)?.id, g.id); assert.equal(r.sim.tanks[t.id].left, t.left); }
   run(0.1, { use: true }); run(0.5); assert.ok(!g.on); assert.ok(reps.every(r => !r.sim.builds.list.get(g.id)!.on));
+});
+
+test('new map tiles have fuel too, in the same order for everyone', () => {
+  const a = new Sim(4, undefined, 'server'), b = new Sim(4, undefined, 'client'), n = a.tanks.length;
+  for (const s of [a, b]) s.addTile(1, 0);
+  const list = (s: Sim) => s.tanks.map(k => [k.id, k.x, k.z, k.left]);
+  assert.ok(a.tanks.length > n); assert.ok(a.tanks.slice(n).some(k => k.left > 0 && k.x > 256)); assert.deepEqual(list(a), list(b));
 });

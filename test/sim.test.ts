@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { CYCLE, GRID, ROWS, type Mat } from '../src/sim/config.ts';
+import { CYCLE, GRID, ROWS, STRIDE, type Mat } from '../src/sim/config.ts';
 import { capacityOf, emptyInput, headOf, type Cmd, type PlayerInput } from '../src/sim/player.ts';
 import { countOf, makeGun, makeItem, weightOf } from '../src/sim/items.ts';
 import { Sim } from '../src/sim/sim.ts';
@@ -290,9 +290,9 @@ test('worlds: same seed same map, every container reachable, indoor start, key p
   const a = new Sim(7), b = new Sim(7);
   assert.equal(a.st.blocks.length, b.st.blocks.length); assert.deepEqual(a.map.trees, b.map.trees); assert.deepEqual(a.containers.map(c => [c.kind, c.x, c.items.length]), b.containers.map(c => [c.kind, c.x, c.items.length]));
   for (let seed = 1; seed <= 12; seed++) {
-    const s = new Sim(seed), c = s.nav.cost, st = s.openNear(s.map.start.x, s.map.start.z), q = [cellAt(st.x, st.z)], seen = new Uint8Array(GRID * GRID); seen[q[0]] = 1;
-    while (q.length) { const k = q.pop()!; for (const d of [1, -1, GRID, -GRID]) { const n = k + d; if (seen[n] || !c[n] || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen[n] = 1; q.push(n); } }
-    const lost = s.containers.filter(b => { for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, z) <= 3.2 && seen[cellAt(b.x + x / 2, b.z + z / 2)]) return false; return true; });
+    const s = new Sim(seed), c = s.nav.cost, st = s.openNear(s.map.start.x, s.map.start.z), q = [cellAt(st.x, st.z)], seen = new Set([q[0]]);
+    while (q.length) { const k = q.pop()!; for (const d of [1, -1, STRIDE, -STRIDE]) { const n = k + d; if (seen.has(n) || !c.at(n) || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen.add(n); q.push(n); } }
+    const lost = s.containers.filter(b => { for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, z) <= 3.2 && seen.has(cellAt(b.x + x / 2, b.z + z / 2))) return false; return true; });
     assert.equal(lost.length, 0, `seed ${seed}: ${lost.length} unreachable`); assert.ok(s.indoors(st.x, st.z));
     for (const k of ['town', 'police', 'clinic', 'military', 'farm', 'camp', 'cabin', 'gas']) assert.ok(s.map.pois.some(p => p.kind === k), `seed ${seed} has no ${k}`);
   }
@@ -334,7 +334,7 @@ test('zombies stay around after the last player dies', () => {
 });
 
 test('supply drops land with loot', () => {
-  const { sim, run, cmd } = driver(new Sim(4)), n = sim.containers.length; sim.dev.god = true;
+  const { sim, run, cmd } = driver(new Sim(4)), n = sim.containers.length; sim.autoTiles = false; // counts containers: keep the map from growing sim.dev.god = true;
   cmd({ c: 'dev', op: 'drop' }); assert.ok(sim.drop); run(22);
   assert.equal(sim.containers.length, n + 1); assert.ok(sim.containers[n].items.some(i => i.gun));
 });
@@ -372,4 +372,80 @@ test('runners only run at night', () => {
     const z = spawnZombie(sim, 'runner', open.x + 12, open.z, true); run(1.2); return z.vel;
   };
   assert.ok(speed(false) < 1.8, 'walks by day'); assert.ok(speed(true) > 2.8, 'runs by night');
+});
+
+test('rifle scope: aiming along the scope line lands a head shot from range', async () => {
+  const { scopeAim, scopeDir } = await import('../src/view/scope.ts');
+  const { sim, p, run } = setup(open.x, open.z); p.guns[0] = makeGun('rifle'); p.cur = 0;
+  const z = spawnZombie(sim, 'walker', open.x + 18, open.z + 6, false); z.stagger = 99;
+  for (let i = 0; i < 240 && z.alive; i++) {
+    const h = headOf(p), t = zombiePose(z).p[P.head], o = new Vector3(h.x, h.y, h.z), dx = t.x - o.x, dy = t.y - o.y, dz = t.z - o.z;
+    const s = scopeAim(sim, o, scopeDir(Math.atan2(dx, dz), Math.atan2(dy, Math.hypot(dx, dz))));
+    if (i === 0) { assert.ok(s.zombie, 'crosshair is on the zombie'); assert.ok(Math.abs(s.range - Math.hypot(dx, dy, dz)) < 0.6, `range ${s.range}`); }
+    run(1 / 60, { ax: s.point.x, ay: s.point.y, az: s.point.z, ads: true, fire: i === 150 });
+  }
+  assert.equal(z.alive, false); assert.equal(z.mask & 1, 0, 'head gone');
+});
+
+// --- stealth ---
+/** An unaware walker standing still in the open, facing +z (away from a player to its south). */
+function idle(sim: Sim, x: number, z: number, yaw = 0) {
+  sim.phaseT = sim.phaseLen - 20; // broad daylight (setup stops the clock at a dark hour)
+  const zb = spawnZombie(sim, 'walker', x, z, false); zb.yaw = yaw; zb.wanderT = 1e9; zb.wanderYaw = 99; zb.groanT = 1e9; return zb;
+}
+test('sneaking up behind an unaware zombie goes unnoticed, walking up does not', () => {
+  for (const sneak of [true, false]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+    const z = idle(sim, open.x, open.z + 7);
+    run(5, { ax: z.x, ay: 1.2, az: z.z, mz: 1, crouch: sneak, slow: sneak }, () => { if (Math.hypot(p.x - z.x, p.z - z.z) < 1.4) p.vx = p.vz = 0; });
+    if (sneak) assert.equal(z.aware, false, `heard a sneak at ${Math.hypot(p.x - z.x, p.z - z.z).toFixed(1)} m`);
+    else assert.equal(z.aware || z.ht > 0, true, 'footsteps turn its head');
+  }
+});
+test('standing in front of a zombie gets you spotted in a moment, and its cry brings the others', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+  const z = idle(sim, open.x, open.z + 7, Math.PI), near = idle(sim, open.x + 4, open.z + 9), far = idle(sim, open.x - 11, open.z + 7);
+  run(0.1, { ax: z.x, ay: 1.2, az: z.z }); assert.equal(z.aware, false, 'not instantly');
+  run(2.5, { ax: z.x, ay: 1.2, az: z.z });
+  assert.equal(z.aware, true); assert.equal(near.aware, true, 'a close one joins in'); assert.ok(far.aware || far.ht > 0, 'a far one comes to look');
+  assert.equal(p.detect, 1);
+});
+test('crouched and still at range, a zombie looking your way is slow to make you out', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [];
+  const z = idle(sim, open.x, open.z + 9, Math.PI);
+  run(1.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(z.aware, false); assert.ok(z.sus > 0, 'but it is getting suspicious');
+});
+test('a thrown bottle breaks and pulls zombies to it without them knowing where you are', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [makeItem('bottle', 2)];
+  const z = idle(sim, open.x + 14, open.z + 20), spot = { x: open.x + 14, z: open.z + 12 };
+  run(0.6, { ax: spot.x, ay: 0, az: spot.z, crouch: true });
+  run(0.05, { ax: spot.x, ay: 0, az: spot.z, crouch: true, lure: true }); assert.equal(countOf(p.inv, 'bottle'), 1);
+  const d0 = Math.hypot(z.x - spot.x, z.z - spot.z); run(9, { ax: spot.x, ay: 0, az: spot.z, crouch: true });
+  assert.ok(Math.hypot(z.hx - spot.x, z.hz - spot.z) < 3, `heard it at ${z.hx.toFixed(1)},${z.hz.toFixed(1)}`);
+  assert.ok(Math.hypot(z.x - spot.x, z.z - spot.z) < d0 - 3, 'walked over to look'); assert.equal(z.aware, false);
+});
+test('zombies smell blood', () => {
+  for (const bleed of [0, 2]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = []; p.bleed = bleed; p.hp = 1e4;
+    const z = idle(sim, open.x, open.z + 6); // facing away
+    run(1, { ax: open.x, ay: 1.2, az: open.z - 5, crouch: true });
+    assert.equal(z.ht > 0, bleed > 0, `bleed ${bleed}`);
+  }
+});
+test('a knife takedown from behind kills an unaware zombie silently; bare hands only shove', () => {
+  for (const knife of [true, false]) {
+    const { sim, p, run } = setup(open.x, open.z); p.inv = knife ? [makeItem('knife')] : []; p.guns = [null, null, null];
+    const z = idle(sim, open.x, open.z + 1.3), other = idle(sim, open.x + 6, open.z + 4);
+    run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(p.canTD, knife ? 1 : 0);
+    run(0.05, { ax: z.x, ay: 1.2, az: z.z, crouch: true, shove: true }); run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true });
+    assert.equal(z.alive, !knife); assert.equal(other.aware, false); assert.equal(other.alert, 0, 'nobody heard it');
+    if (knife) assert.equal(p.kills, 1);
+  }
+});
+test('a machete strike on a zombie that sees you hurts it but is no takedown', () => {
+  const { sim, p, run } = setup(open.x, open.z); p.inv = [makeItem('machete')]; p.guns = [null, null, null];
+  const z = idle(sim, open.x, open.z + 1.4, Math.PI); z.aware = true; const hp = z.hp; z.hp = 1e3;
+  run(0.2, { ax: z.x, ay: 1.2, az: z.z }); assert.equal(p.canTD, 0);
+  run(0.05, { ax: z.x, ay: 1.2, az: z.z, shove: true }); run(0.2, { ax: z.x, ay: 1.2, az: z.z });
+  assert.ok(z.alive && z.hp < 1e3 && z.hp > 1e3 - hp, `hp ${z.hp}`);
 });

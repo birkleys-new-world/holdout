@@ -1,0 +1,74 @@
+[
+ {
+  "name": "holdout-intro-c01-shatter",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a giant red star crumbling into dust over a dark stormy ocean.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c02-bus",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: hunched infected silhouettes climbing over a crashed city bus in a dark street.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c03-snapped",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a puppeteer's wooden cross-bar with snapped strings dangling above a dark city.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c04-spores",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: red glowing spores drifting through an empty subway car.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c05-split",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a cracked road splitting a city in two, red light glowing up from the crack.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c06-doorway",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a hunched figure silhouette standing in a doorway, lit red from behind.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c07-statue",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a toppled giant statue head lying in a snowy empty square.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ },
+ {
+  "name": "holdout-intro-c08-bridge",
+  "prompt": "Low-poly 3D render, flat-shaded faceted triangles, Soviet constructivist poster composition with bold diagonals and large geometric circles and wedges, red, black and cream palette, dramatic hard lighting, subtle print grain, wide cinematic framing, no radiating sun rays. no text, no letters, no logos, no watermark. Subject: a burning bridge collapsing into a river at night.",
+  "count": 1,
+  "width": 1536,
+  "height": 1024,
+  "quality": "low",
+  "folder": "Holdout"
+ }
+]

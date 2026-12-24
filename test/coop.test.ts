@@ -8,7 +8,7 @@ import { CALL } from '../src/sim/rescue.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import type { SimEvent } from '../src/sim/sim.ts';
-import { PROTOCOL, type ToClient, type ToServer } from '../src/net/protocol.ts';
+import { fingerprint, PROTOCOL, type ToClient, type ToServer } from '../src/net/protocol.ts';
 import { Replica } from '../src/net/replica.ts';
 import { Room, type Link, type Seat } from '../src/net/room.ts';
 
@@ -57,7 +57,7 @@ class Net {
 function game(n: number, lag = 6, jitter = 4, seed = 4) {
   const net = new Net(lag, jitter); const bots = Array.from({ length: n }, (_, i) => net.join('P' + (i + 1), i === 0));
   net.room.message(bots[0].seat, { t: 'start', seed }); net.run(1.5);
-  const { sim } = net; for (const c of sim.stream.chunks) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0;
+  const { sim } = net; for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0;
   return { net, bots, sim };
 }
 /** Put everyone on open ground, side by side. */
@@ -113,7 +113,7 @@ test('shots land where the shooter sees the zombie, and everyone sees it die', (
     a.input = p => { const t = a.rep.sim.zombies[0]; if (!t) return {}; const aim = { ax: t.x, ay: 1.2, az: t.z, ads: true }; const dx = Math.atan2(t.x - p.x, t.z - p.z); const on = Math.abs(p.gunYaw - dx) < 0.03 && p.ads > 0.9 && !p.last.fire && p.cool <= 0; if (on) shots++; return { ...aim, fire: on }; };
     net.run(3);
   }
-  assert.equal(sim.zombies.length, 0); assert.ok(shots <= 12, `${shots} shots for 4 zombies`);
+  assert.equal(sim.zombies.length, 0); assert.ok(shots <= 13, `${shots} shots for 4 zombies`); // 12-13 across seeds 1-8 on the old code too
   assert.equal(sim.players.get(a.id)!.kills, 4);
   for (const c of [a, b]) { assert.equal(c.events.filter(e => e.t === 'kill').length, 4); assert.equal(c.rep.sim.zombies.length, 0); assert.ok(c.rep.sim.corpses.length >= 4, 'bodies fall on each screen'); }
   assert.equal(b.events.filter(e => e.t === 'shot').length, shots, 'the friend sees every shot'); assert.equal(a.events.filter(e => e.t === 'shot').length, shots, 'the shooter sees each once');
@@ -202,4 +202,24 @@ test('four players in a horde night: server time and bandwidth', () => {
   console.log(`   ${n} zombies near 4 players: server ${(net.ms / 600).toFixed(2)} ms a tick (worst ${net.worst.toFixed(1)}), client ${((all - net.ms) / 2400).toFixed(2)} ms, ${Math.max(...kb).toFixed(0)} kB/s to each`);
   assert.ok(net.ms / 600 < 10); assert.ok(Math.max(...kb) < 150);
   for (const b of bots) assert.ok(Math.abs(b.rep.sim.zombies.length - n) < 12, `${b.rep.sim.zombies.length} of ${n}`);
+});
+
+test('endless map: the server builds new tiles in step with every client, and a late joiner gets them in order', () => {
+  const { net, bots: [a, b], sim } = game(2), p = net.real(a);
+  const early = sim.addContainer('bag', p.x + 1, p.z, 0, [makeItem('bandage')]); early.searched = true; // made in play just before a tile
+  const q = sim.openNear(236, p.z); sim.teleport(p, q.x, q.z);
+  net.run(4);
+  assert.ok(sim.tiles.length >= 2 && sim.pages.has(1, 0), `tiles ${sim.tiles.length}`);
+  const later = sim.addContainer('bag', p.x, p.z, 0, [makeItem('frag')]); later.searched = true; net.run(1);
+  const far = sim.openNear(330, p.z); sim.teleport(p, far.x, far.z); net.run(1); const lit = [...sim.fog.get(32768 * 65536 + 32769)!].reduce((n, v) => n + v, 0); assert.ok(lit > 20, `fog lifted on tile 1,0: ${lit}`);
+  const c = net.join('Late'); net.run(2);
+  for (const k of [a, b, c]) {
+    const s = k.rep.sim;
+    assert.deepEqual(s.tiles.map(t => [t.i, t.j, t.c, t.c1]), sim.tiles.map(t => [t.i, t.j, t.c, t.c1]));
+    assert.equal(fingerprint(s), fingerprint(sim)); assert.ok(!k.rep.mismatch);
+    const mm = (v: number) => Math.round(v * 1000); // positions are sent rounded
+    assert.deepEqual(s.containers.map(o => [o.id, o.kind, mm(o.x), mm(o.z), !!o.pad]), sim.containers.map(o => [o.id, o.kind, mm(o.x), mm(o.z), false]));
+    const mine = s.fog.get(32768 * 65536 + 32769), theirs = sim.fog.get(32768 * 65536 + 32769)!; assert.ok(mine && theirs.every((v, n) => !v || mine[n]), 'fog on the new tile reached this client');
+    assert.deepEqual(s.containers[early.id].items.map(i => i.id), ['bandage']); assert.equal(s.st.blocks.length, sim.st.blocks.length); assert.equal(s.map.pois.length, sim.map.pois.length);
+  }
 });

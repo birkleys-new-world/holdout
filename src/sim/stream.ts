@@ -6,7 +6,8 @@ import { cellAt, type Block, type Door, type Window } from './structures.ts';
 import { spawnZombie } from './zombies.ts';
 import { steadyMath as Math } from './rng.ts';
 
-export const CHUNK = 32, CHUNKS = 16;
+export const CHUNK = 32;
+const CK = 1 << 15, CW = 1 << 16;    // chunk keys: (cz + CK) * CW + cx + CK
 const ON = 44, OFF = 60;               // metres from a player to the chunk's edge
 const WAKE = 46, SLEEP = 72;           // zombies appear and are stored away at these distances
 
@@ -18,21 +19,26 @@ export interface StoredProp { kind: PropKind; x: number; y: number; z: number; q
 export interface Pop { x: number; z: number; type: ZType; hp?: number }
 export interface Chunk { i: number; x: number; z: number; active: boolean; blocks: Block[]; windows: Window[]; doors: Door[]; solids: Solid[]; props: StoredProp[]; pop: Pop[] }
 
-export const chunkAt = (x: number, z: number) => {
-  const a = Math.min(CHUNKS - 1, Math.max(0, Math.floor(x / CHUNK) + CHUNKS / 2)), b = Math.min(CHUNKS - 1, Math.max(0, Math.floor(z / CHUNK) + CHUNKS / 2));
-  return b * CHUNKS + a;
-};
+export const chunkAt = (x: number, z: number) => (Math.floor(z / CHUNK) + CK) * CW + Math.floor(x / CHUNK) + CK;
 
 export class Stream {
   sim: Sim;
   private ready = false;
-  chunks: Chunk[] = Array.from({ length: CHUNKS * CHUNKS }, (_, i) => ({
-    i, x: (i % CHUNKS - CHUNKS / 2 + 0.5) * CHUNK, z: (Math.floor(i / CHUNKS) - CHUNKS / 2 + 0.5) * CHUNK, active: false, blocks: [], windows: [], doors: [], solids: [], props: [], pop: [] }));
+  /** Made on first use, so the map can grow without end. */
+  chunks = new Map<number, Chunk>();
+  /** While a map tile is generated: solid cells collect here, and nav prices the tile once at the end. */
+  log: number[] | null = null;
+  private live = new Set<Chunk>();
   constructor(sim: Sim) { this.sim = sim; }
-  at(x: number, z: number) { return this.chunks[chunkAt(x, z)]; }
+  get(i: number) {
+    let c = this.chunks.get(i);
+    if (!c) this.chunks.set(i, c = { i, x: (i % CW - CK + 0.5) * CHUNK, z: (Math.floor(i / CW) - CK + 0.5) * CHUNK, active: false, blocks: [], windows: [], doors: [], solids: [], props: [], pop: [] });
+    return c;
+  }
+  at(x: number, z: number) { return this.get(chunkAt(x, z)); }
 
   addPop(x: number, z: number, type: ZType) { this.at(x, z).pop.push({ x, z, type }); }
-  clearPop(x: number, z: number, r: number) { for (const c of this.chunks) c.pop = c.pop.filter(p => Math.hypot(p.x - x, p.z - z) > r); }
+  clearPop(x: number, z: number, r: number) { for (const c of this.chunks.values()) c.pop = c.pop.filter(p => Math.hypot(p.x - x, p.z - z) > r); }
   addProp(kind: PropKind, x: number, z: number, yaw: number) { this.at(x, z).props.push({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
   addSolid(s: Solid) {
     const c = this.at(s.x, s.z), sn = Math.sin(s.yaw), cs = Math.cos(s.yaw), cells: number[] = [];
@@ -41,7 +47,7 @@ export class Stream {
       const st = this.sim.st.solid, k = cellAt(s.x, s.z); if (hx < 0.3) { if (k >= 0) { st.add(k); cells.push(k); } continue; }
       for (let u = -hz + 0.1; u <= hz - 0.05; u += 0.25) for (let v = -hx + 0.1; v <= hx - 0.05; v += 0.25) { const q = cellAt(s.x + sn * (u + oz) + cs * v, s.z + cs * (u + oz) - sn * v); if (q >= 0) { st.add(q); cells.push(q); } }
     }
-    if (this.ready) this.sim.nav.touch(cells);
+    if (this.log) this.log.push(...cells); else if (this.ready) this.sim.nav.touch(cells);
     if (c.active) this.solidOn(s);
   }
   /** A container was broken up: free the ground it stood on, except what a neighbour also covers. */
@@ -49,16 +55,16 @@ export class Stream {
     const c = this.at(x, z), i = c.solids.findIndex(s => s.kind === 'container' && s.ref === ref); if (i < 0) return;
     const [s] = c.solids.splice(i, 1), st = this.sim.st.solid; if (s.cols) for (const k of s.cols) this.sim.untag(k);
     for (const k of s.cells!) st.delete(k);
-    for (const o of this.chunks) if (Math.abs(o.x - x) < CHUNK * 1.5 && Math.abs(o.z - z) < CHUNK * 1.5) for (const q of o.solids) if (Math.hypot(q.x - x, q.z - z) < 8) for (const k of q.cells!) st.add(k);
+    for (const o of this.chunks.values()) if (Math.abs(o.x - x) < CHUNK * 1.5 && Math.abs(o.z - z) < CHUNK * 1.5) for (const q of o.solids) if (Math.hypot(q.x - x, q.z - z) < 8) for (const k of q.cells!) st.add(k);
     this.sim.nav.touch(s.cells!);
   }
   /** Sort finished structures into chunks and drop zombies that landed inside walls. */
-  index() {
-    this.ready = true;
-    for (const b of this.sim.st.blocks) this.at(b.x, b.z).blocks.push(b);
-    for (const w of this.sim.st.windows) this.at(w.x, w.z).windows.push(w);
-    for (const d of this.sim.st.doors) this.at(d.hx, d.hz).doors.push(d);
-    for (const c of this.chunks) c.pop = c.pop.filter(p => this.sim.nav.isOpen(p.x, p.z));
+  index(from = { b: 0, w: 0, d: 0 }, area?: { x0: number; z0: number; x1: number; z1: number }) {
+    this.ready = true; const st = this.sim.st;
+    for (let i = from.b; i < st.blocks.length; i++) { const b = st.blocks[i]; this.at(b.x, b.z).blocks.push(b); }
+    for (let i = from.w; i < st.windows.length; i++) { const w = st.windows[i]; this.at(w.x, w.z).windows.push(w); }
+    for (let i = from.d; i < st.doors.length; i++) { const d = st.doors[i]; this.at(d.hx, d.hz).doors.push(d); }
+    for (const c of this.chunks.values()) if (!area || (c.x > area.x0 && c.x < area.x1 && c.z > area.z0 && c.z < area.z1)) c.pop = c.pop.filter(p => this.sim.nav.isOpen(p.x, p.z));
   }
   private solidOn(s: Solid) {
     if (s.cols) return;
@@ -73,7 +79,7 @@ export class Stream {
   }
   private set(c: Chunk, on: boolean) {
     const { sim } = this;
-    c.active = on;
+    c.active = on; if (on) this.live.add(c); else this.live.delete(c);
     for (const b of c.blocks) sim.st.setBlockActive(b, on);
     for (const w of c.windows) sim.st.setWindowActive(w, on);
     for (const d of c.doors) sim.st.setDoorActive(d, on);
@@ -95,7 +101,10 @@ export class Stream {
   /** all: load everything in range now (start, teleport). Otherwise at most one chunk per tick, to avoid hitches. */
   update(all = false) {
     let next: Chunk | null = null, nd = ON;
-    for (const c of this.chunks) {
+    const near = new Map<number, Chunk>();
+    for (const c of this.live) near.set(c.i, c);
+    for (const p of this.sim.focus()) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const k = chunkAt(p.x + a * CHUNK, p.z + b * CHUNK); if (!near.has(k)) near.set(k, this.get(k)); }
+    for (const c of [...near.values()].sort((a, b) => a.i - b.i)) { // key order, as the old fixed array had
       const d = this.edge(c);
       if (c.active) { if (d > OFF) { this.set(c, false); if (!all) return; } }
       else if (d < ON) { if (all) this.set(c, true); else if (d < nd) { nd = d; next = c; } }
@@ -113,8 +122,8 @@ export class Stream {
       if (z.horde) { sim.recycle(z.type); } else if (!z.crawl) this.at(z.x, z.z).pop.push({ x: z.x, z: z.z, type: z.type, hp: z.hp });
       sim.removeZombie(z);
     }
-    for (const c of this.chunks) {
-      if (!c.active || !c.pop.length) continue;
+    for (const c of [...this.live].sort((a, b) => a.i - b.i)) {
+      if (!c.pop.length) continue;
       c.pop = c.pop.filter(p => {
         const d = this.near(p.x, p.z);
         if (d > WAKE || (!all && d < 12) || sim.zombies.length > 150) return true;

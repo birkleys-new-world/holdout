@@ -65,7 +65,7 @@ export function blockTexture(mat: string): THREE.Texture {
 
 /** One tiling 512 px layer per ground type, in the order of GROUND in worldgen.ts. */
 export function groundArray(): THREE.DataArrayTexture {
-  const S = 512, kinds = ['grass', 'road', 'dirt', 'lot', 'wood', 'tile', 'concrete', 'forest', 'field'], data = new Uint8Array(S * S * 4 * kinds.length);
+  const S = 512, kinds = ['grass', 'road', 'dirt', 'lot', 'wood', 'tile', 'concrete', 'forest', 'field', 'tundra', 'bog', 'water', 'gravel'], data = new Uint8Array(S * S * 4 * kinds.length);
   kinds.forEach((kind, layer) => {
     const { c, g } = canvas(S);
     const wrap = (x: number, y: number, r: number, f: (x: number, y: number) => void) => { for (const a of [-S, 0, S]) for (const b of [-S, 0, S]) if (x + a > -r && x + a < S + r && y + b > -r && y + b < S + r) f(x + a, y + b); };
@@ -76,6 +76,10 @@ export function groundArray(): THREE.DataArrayTexture {
     switch (kind) {
       case 'grass': base('#3b422b'); blobs(50, 20, 110, ['58,66,40', '44,48,30', '70,70,44', '34,40,24'], 0.1, 0.35); flecks(9000, '20,24,12', '122,128,80', 2.5, 7); break;
       case 'forest': base('#33301f'); blobs(60, 15, 90, ['58,46,28', '34,34,20', '70,54,30', '40,44,26'], 0.12, 0.4); for (let i = 0; i < 2600; i++) { g.save(); g.translate(R(0, S), R(0, S)); g.rotate(R(0, 6.3)); g.fillStyle = `rgba(${rng.pick(['116,76,38', '92,62,34', '132,98,48', '60,44,26'])},${R(0.3, 0.8)})`; g.fillRect(0, 0, R(3, 7), R(2, 4)); g.restore(); } flecks(3000, '14,12,8', '110,100,66', 2, 3); break;
+      case 'tundra': base('#4a4a32'); blobs(70, 10, 70, ['92,86,58', '62,58,38', '110,58,40', '150,150,120', '40,46,28'], 0.12, 0.38); flecks(9000, '28,26,16', '186,184,150', 3, 3); break; // moss, lichen, dwarf birch going red
+      case 'bog': base('#2f3524'); blobs(40, 20, 100, ['24,30,26', '70,74,40', '48,58,30', '30,36,40'], 0.15, 0.5); blobs(14, 6, 22, ['26,34,38'], 0.4, 0.7); flecks(6000, '16,20,12', '120,124,70', 2, 5); break;
+      case 'water': base('#25343b'); blobs(30, 30, 140, ['32,48,56', '20,30,34', '44,60,66'], 0.15, 0.4); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(150,170,175,${R(0.03, 0.12)})`; g.fillRect(R(0, S), R(0, S), R(8, 40), 1); } break;
+      case 'gravel': base('#6a675e'); blobs(30, 10, 60, ['90,86,78', '70,66,58', '110,104,94'], 0.1, 0.35); for (let i = 0; i < 16000; i++) { const l = R(60, 170) | 0; g.fillStyle = `rgba(${l},${l - 4},${l - 10},${R(0.3, 0.8)})`; g.beginPath(); g.arc(R(0, S), R(0, S), R(0.8, 2.6), 0, 6.3); g.fill(); } break;
       case 'dirt': base('#5b4c38'); blobs(50, 15, 90, ['88,74,54', '66,54,38', '98,84,62', '52,42,30'], 0.1, 0.4); flecks(5000, '24,18,12', '150,130,100', 3, 3); break;
       case 'field': base('#4f4029'); for (let y = 0; y < S; y += S / 7) { g.fillStyle = 'rgba(28,20,12,.5)'; g.fillRect(0, y, S, S / 18); g.fillStyle = 'rgba(128,102,64,.28)'; g.fillRect(0, y + S / 14, S, S / 22); } blobs(30, 15, 70, ['96,80,50', '52,42,28'], 0.1, 0.3); flecks(5000, '24,18,12', '170,146,92', 5, 2); break;
       case 'road': case 'lot': base(kind === 'road' ? '#3d3f41' : '#4b4d4d'); flecks(11000, '15,15,16', '150,150,145', 3, 3); g.strokeStyle = 'rgba(12,12,13,.6)'; for (let i = 0; i < 4; i++) { let x = R(0, S), y = R(0, S); g.lineWidth = R(1, 2.4); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += R(-36, 36); y += R(-36, 36); g.lineTo(x, y); } g.stroke(); } blobs(7, 25, 80, ['20,20,22', '88,88,84'], 0.1, 0.25); break;

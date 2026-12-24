@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { cellAt } from './sim/structures.ts';
-import { emptyInput, eyeY, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
+import { emptyInput, eyeY, gunOf, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
 import { playIntro, type IntroRun } from './view/intro.ts';
 import { Camp } from './view/camp.ts';
@@ -10,7 +10,7 @@ import { Locker } from './view/locker.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
 import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
-import { clamp } from './sim/rng.ts';
+import { clamp, wrap } from './sim/rng.ts';
 import { Sim } from './sim/sim.ts';
 import { HordeView, BEAM, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
@@ -22,6 +22,8 @@ import { countOf, ITEMS } from './sim/items.ts';
 import { Pipeline } from './view/post.ts';
 import { flashlightCookie } from './view/textures.ts';
 import { WorldView } from './view/worldview.ts';
+import { StoryView } from './view/story.ts';
+import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const SH = 29;
@@ -30,13 +32,14 @@ const SH = 29;
 const held = new Set<string>(), tapped = new Set<string>();
 const mouse = { x: innerWidth / 2, y: innerHeight / 2 - 120 };
 let crouch = false, prone = false, walk = false, slot = -1, zoom = 22, playing = false;
-const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', KeyG: 'nade', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
+const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', KeyG: 'nade', KeyU: 'lure', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
 const press = (c: string) => { held.add(c); tapped.add(c); };
 addEventListener('keydown', e => {
   if (playing && (e.key === 'Alt' || e.altKey)) e.preventDefault(); // Alt leans: keep the browser's menu bar and Alt+D (address bar) out of it
   if (e.repeat || !playing || !game || (e.target as HTMLElement).tagName === 'INPUT') return;
   if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
   const ui = game.panels;
+  if (game.story.key(e.code)) return;
   if (e.code === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
   if (ui.placing) { if (e.code === 'KeyR') { game.turn = (game.turn + 1) % turnsOf(ui.placing); return; } if (e.code === 'Escape') { ui.placing = null; return; } }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
@@ -44,6 +47,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
   if (e.code === 'Backquote' || e.code === 'F1') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
   if (e.code === 'KeyQ') { game.ping(); return; }
+  if (e.code === 'KeyY') { game.setScope(!game.scoped); return; }
   press(e.code);
   if (e.code === 'KeyC') { crouch = !crouch; prone = false; }
   if (e.code === 'KeyZ') { prone = !prone; if (prone) crouch = false; }
@@ -51,11 +55,13 @@ addEventListener('keydown', e => {
   if (e.code.startsWith('Digit')) { const n = +e.code[5] - 1; if (n >= 0 && n < 3) slot = n; }
 });
 addEventListener('keyup', e => { held.delete(e.code); if (playing && e.key === 'Alt') e.preventDefault(); });
-addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('mousemove', e => { if (game?.scoped) { scopeTurn(game.look, e.movementX, e.movementY, POWERS[game.power]); return; } mouse.x = e.clientX; mouse.y = e.clientY; });
+// Esc (or the browser) taking the mouse back drops the scope.
+let locked = false; document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) locked = true; else if (locked) { locked = false; game?.setScope(false); } });
 addEventListener('mousedown', e => { if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else press('Mouse' + e.button); });
 addEventListener('mouseup', e => held.delete('Mouse' + e.button));
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (!(e.target as HTMLElement).closest('#pack, #devpanel')) zoom = clamp(zoom + Math.sign(e.deltaY) * 1.4, 12, 29); }, { passive: true });
+addEventListener('wheel', e => { if (game?.scoped) { game.power = clamp(game.power - Math.sign(e.deltaY), 0, POWERS.length - 1); game.setFov(); return; } if (!(e.target as HTMLElement).closest('#pack, #devpanel')) zoom = clamp(zoom + Math.sign(e.deltaY) * 1.4, 12, 29); }, { passive: true });
 addEventListener('blur', () => { held.clear(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
 
 const canvas = $('view') as HTMLCanvasElement;
@@ -66,12 +72,33 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle';
 
 class Game {
-  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; hud = new Hud(); panels: Panels;
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
   /** Tests and bots can replace the human here. */
   override: ((i: PlayerInput) => void) | null = null;
+  /** The rifle scope (Y): where it looks, magnification step, range under the crosshair, and the drift the gun adds (sway, recoil). */
+  scoped = false; look = { yaw: 0, pitch: 0 }; power = 1; range = -1; drift = { yaw: 0, pitch: 0 }; private dir = new THREE.Vector3();
+  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && SCOPED.has(gunOf(p).def.id) && !this.panels.busy && !this.panels.placing; }
+  setScope(on: boolean) {
+    if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
+    if (on === this.scoped) return;
+    this.scoped = on; document.body.classList.toggle('scoped', on); this.world.keepRoofs = on;
+    if (on) { const p = this.p; this.look.yaw = p.gunYaw; this.look.pitch = clamp(p.gunPitch, -0.85, 0.45); this.drift.yaw = this.drift.pitch = 0; void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
+    else if (document.pointerLockElement) document.exitPointerLock();
+    this.setFov();
+  }
+  setFov() { this.cam.fov = this.scoped ? 36 / POWERS[this.power] : 36; this.cam.far = this.scoped ? 220 : 90; this.resize(); }
+  /** First person down the scope. The view rides the gun's real sway and recoil, so the crosshair is where the round goes. */
+  private scopeCam(dt: number, x: number, z: number) {
+    const p = this.p, h = headOf(p), d = this.drift, k = 1 - Math.exp(-dt * 14), a = this.aim, md = Math.hypot(a.x - p.x, a.z - p.z);
+    d.yaw += (clamp(wrap(p.gunYaw - Math.atan2(a.x - p.x, a.z - p.z)), -0.04, 0.04) - d.yaw) * k;
+    d.pitch += (clamp(p.gunPitch - Math.atan2(a.y - gunY(p), md), -0.05, 0.05) - d.pitch) * k;
+    const c = this.cam; c.position.set(x + h.x - p.x, h.y, z + h.z - p.z);
+    c.lookAt(scopeDir(this.look.yaw + d.yaw, this.look.pitch + d.pitch, this.dir).add(c.position)); c.updateMatrixWorld();
+    $('srange').textContent = `${this.range < 0 ? '---' : Math.round(this.range) + ' m'}  ${POWERS[this.power]}x`;
+  }
   /** Set in co-op: our copy of the server's game. */
   rep: Replica | null; id: number; friends = new Map<number, PlayerView>();
   constructor(seed: number, rep: Replica | null = null) {
@@ -83,13 +110,13 @@ class Game {
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
-    this.world = new WorldView(sim, scene); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
+    this.world = new WorldView(sim, scene); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
     this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
-    audio.surface = (x, z) => sim.map.ground[cellAt(x, z)];
+    audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
   }
   get p() { return this.sim.players.get(this.id)!; }
@@ -155,6 +182,11 @@ class Game {
     if (this.panels.queue.length) { i.cmds = this.panels.queue; this.panels.queue = []; }
     // Aim at whatever the cursor covers: a limb if it's on a zombie, else level with the gun.
     if (this.panels.busy) { i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; return i; }
+    if (this.scoped) { // through the scope: aim where the crosshair sits, at any height
+      const h = headOf(this.p), skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
+      const s = scopeAim(this.sim, new THREE.Vector3(h.x, h.y, h.z), scopeDir(this.look.yaw, this.look.pitch), skip); this.aim.copy(s.point); this.range = s.range;
+      i.ads = true; i.ax = s.point.x; i.ay = s.point.y; i.az = s.point.z; return i;
+    }
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2), this.steady);
     const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
     const hit = pickZombie(this.sim, o, d, 60, skip), gy = gunY(this.p);
@@ -179,7 +211,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
+          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -213,14 +245,17 @@ class Game {
     const bx = body ? (me.shiftX * 0.5 - Math.cos(p.yaw) * lean * 0.45) * zs : 0, bz = body ? (me.shiftZ * 0.5 + Math.sin(p.yaw) * lean * 0.45) * zs : 0;
     this.cam.position.set(this.focus.x + jx + bx + sh(), Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * zs : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
     this.cam.rotation.set(-el + 0.02, 0, sh() * 0.015 + roll + lean * 0.02); this.cam.updateMatrixWorld();
-    this.light();
+    if (this.scoped && !this.canScope()) this.setScope(false);
+    if (this.scoped) this.scopeCam(dt, x, z);
+    this.light(); if (this.scoped) { const f = this.scene.fog as THREE.Fog; f.near *= 3; f.far *= 2.2; } // the glass sees further than the naked eye
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
-    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams);
+    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);
-    this.hud.update(sim, p, dt, this.cam, mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
+    this.story.update(dt, sim.time);
+    this.hud.update(sim, p, dt, this.cam, this.scoped ? { x: innerWidth / 2, y: innerHeight / 2 } : mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
   }
   /** Sun by day, moon by night, sliding across the sky with the clock. */
   light() {
@@ -235,7 +270,7 @@ class Game {
 }
 
 function setPaused(v: boolean) {
-  playing = !v; held.clear(); tapped.clear();
+  if (v) game?.setScope(false); playing = !v; held.clear(); tapped.clear();
   document.body.classList.toggle('playing', playing);
   $('menu').classList.toggle('show', v); if (game) game.panels.closeAll(); $('start').textContent = game && game.sim.tick > 5 ? 'Resume' : 'Start';
 }
@@ -290,7 +325,9 @@ if (isCoop) {
   });
   addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start()); // browsers want a click before any sound
 } else {
-  game = new Game(Number(/seed=(\d+)/.exec(location.hash)?.[1]) || 1 + Math.floor(Math.random() * 1e6)); hello(game);
+  // #seed= plays that world once (Play again, New world); a plain reload after that is a new random world.
+  const asked = Number(/seed=(\d+)/.exec(location.hash)?.[1]); if (asked) history.replaceState(null, '', location.pathname);
+  game = new Game(asked || 1 + Math.floor(Math.random() * 1e6)); hello(game);
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });

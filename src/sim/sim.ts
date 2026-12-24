@@ -3,7 +3,8 @@
 // client: a copy that obeys the server, predicts its own player and makes its own scenery (see net/replica.ts).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { BOUND, CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
+import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
@@ -13,6 +14,8 @@ import { CONTAINERS, gunItem, rollLoot, stash, VESTS, type ContainerKind, type I
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
+import { newStory, placeStory, type Story } from './story.ts';
+import { placeSide } from './side.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Builds, type Built } from './builds.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
@@ -29,13 +32,13 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
 };
 export interface Prop { id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean }
 export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
-export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number }
+export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean }
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
 /** Somewhere to siphon fuel from: a car or a pump. h: half its size. left: cans still in it. */
 export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number }
-export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean }
+export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
 export type Tag =
@@ -64,10 +67,11 @@ export type SimEvent =
   | { t: 'groan'; x: number; z: number; kind: ZType; mood: 'idle' | 'alert' | 'attack' }
   | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
   | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
-  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number }
+  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number; b?: number }
   | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
+  | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
   | { t: 'plane'; x: number; z: number; yaw: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
@@ -75,7 +79,7 @@ export type PingKind = 'go' | 'danger' | 'loot';
 const FROM_SHOTS = new Set(['trace', 'impact', 'ricochet', 'blood']);
 export type Role = 'solo' | 'server' | 'client';
 
-export const SEEN = 64; // map fog: 64 x 64 cells of 8 m
+export const SEEN = 64; // map fog: 64 x 64 cells of 8 m per map tile
 
 const MAX_DEBRIS = 260;
 /** Seconds on the ground before you are lost; less each time you go down in a day. */
@@ -103,7 +107,19 @@ export class Sim {
   stream: Stream;
   noiseField = new Field();
   noiseAt: { x: number; z: number; t: number } | null = null;
-  seen = new Uint8Array(SEEN * SEEN);
+  /** Map fog, one page per tile (made on first sight). */
+  fog = new Map<number, Uint8Array>();
+  fogPage(i: number, j: number) { const k = tileKey(i, j); let p = this.fog.get(k); if (!p) this.fog.set(k, p = new Uint8Array(SEEN * SEEN)); return p; }
+  /** The starting tile's fog. */
+  get seen() { return this.fogPage(0, 0); }
+  revealAll() { for (const t of this.tiles) this.fogPage(t.i, t.j).fill(1); for (const q of this.map.pois) q.known = true; }
+  /** Map tiles in the order they were built. c..c1 are the containers each one made. Tile 0 is the starting map. */
+  tiles: { i: number; j: number; c: number; c1: number }[] = [];
+  /** Ground types of every tile, by cell. Land not generated yet reads as road (bare, no grass). */
+  pages = new Paged(1);
+  /** Build new tiles as players near them. Off on clients (the server says which) and on the co-op server (the room times it). */
+  autoTiles = false;
+  private endless = false;
 
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
@@ -121,6 +137,8 @@ export class Sim {
   /** Client only: where the world is loaded around, and how much of the horde the server says is left. */
   view: { x: number; z: number } | null = null; left = 0;
   radios: Radio[] = []; call: Call | null = null;
+  /** The found story: pages in the world, what the squad has read and chosen. */
+  story: Story = newStory(); seed: number;
   /** Containers whose contents changed since the server last told its clients. */
   touched = new Set<number>();
   nextId = 1;
@@ -130,8 +148,8 @@ export class Sim {
 
   /** RAPIER.init() must have resolved before constructing. */
   constructor(seed = 1, build = generate, role: Role = 'solo') {
-    this.auth = role !== 'client'; this.headless = role === 'server';
-    this.rng = new Rng(seed);
+    this.auth = role !== 'client'; this.headless = role === 'server'; this.autoTiles = role === 'solo';
+    this.rng = new Rng(seed); this.seed = seed;
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = TICK;
     this.kcc = this.world.createCharacterController(0.02);
@@ -144,12 +162,52 @@ export class Sim {
     const g = this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setCollisionGroups(GROUPS.world).setFriction(0.9));
     this.tag(g, { kind: 'static', mat: 'fabric' });
     this.map = build(this, seed);
+    this.pages.set(0, 0, this.map.ground); this.tiles.push({ i: 0, j: 0, c: 0, c1: this.containers.length }); this.endless = build === generate;
     this.nav.rebuild();
     this.stream.index();
     placeRadios(this);
+    placeStory(this);
+    if (this.endless) placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1);
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
+  /** Generate map tile (i, j) from the seed and fold it into the world. Same order on every machine = same ids. */
+  addTile(i: number, j: number) {
+    const st = this.st, from = { b: st.blocks.length, w: st.windows.length, d: st.doors.length }, t = { i, j, c: this.containers.length, c1: 0 };
+    this.stream.log = [];
+    const m = generate(this, this.map.seed, i, j), W = this.map, fresh = this.stream.log; this.stream.log = null;
+    t.c1 = this.containers.length;
+    // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
+    this.tag(this.world.createCollider(RAPIER.ColliderDesc.cuboid(TILE / 2 + 0.5, 0.5, TILE / 2 + 0.5).setTranslation(i * TILE, -0.5, j * TILE).setCollisionGroups(GROUPS.world).setFriction(0.9)), { kind: 'static', mat: 'fabric' });
+    this.pages.set(i, j, m.ground);
+    const tilePois = m.pois.slice();
+    for (const p of m.pois) { p.id = W.pois.length; W.pois.push(p); }
+    for (const k of ['roads', 'lamps', 'buildings', 'trees', 'rocks', 'tents'] as const) for (const o of m[k]) (W[k] as unknown[]).push(o);
+    for (let k = from.b; k < st.blocks.length; k++) fresh.push(st.blocks[k].cell);
+    for (let k = from.d; k < st.doors.length; k++) fresh.push(...st.doors[k].cells);
+    for (let k = from.w; k < st.windows.length; k++) fresh.push(...st.windows[k].cells);
+    this.nav.addTile(i, j, fresh);
+    this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
+    for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
+    this.tiles.push(t);
+    placeSide(this, i, j, tilePois, t.c, t.c1);
+    return t;
+  }
+  /** The nearest missing tile within reach of a player, if any. */
+  wantTile(): [number, number] | null {
+    let best: [number, number] | null = null, bd = REACH;
+    for (const p of this.focus()) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const i = tileOf(p.x) + a, j = tileOf(p.z) + b; if (this.pages.has(i, j)) continue;
+      const d = Math.max(Math.abs(p.x - i * TILE), Math.abs(p.z - j * TILE)) - TILE / 2;
+      if (d < bd) { bd = d; best = [i, j]; }
+    }
+    return best;
+  }
+  /** Build at most one tile that players are walking towards. */
+  grow() { if (!this.endless) return null; const t = this.wantTile(); return t ? this.addTile(t[0], t[1]) : null; }
+  /** A container placed by map generation (as opposed to dropped, built or air-dropped in play). */
+  worldBox(id: number) { return this.tiles.some(t => id >= t.c && id < t.c1); }
+  groundAt(c: number) { return this.pages.at(c); }
   emit(e: SimEvent) {
     if (this.replaying) return;
     if (this.headless) {
@@ -179,7 +237,7 @@ export class Sim {
   /** Load the surroundings at once, after a spawn or a teleport. */
   private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
   teleport(p: Player, x: number, z: number) {
-    const s = this.openNear(clamp(x, -BOUND + 2, BOUND - 2), clamp(z, -BOUND + 2, BOUND - 2));
+    const s = this.openNear(x, z);
     p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1;
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
     this.settle(p);
@@ -187,7 +245,7 @@ export class Sim {
   openNear(x: number, z: number) {
     for (let r = 0; r < 12; r += 0.5) for (let a = 0; a < 6.28; a += r ? 0.5 / r : 7) {
       const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, c = cellAt(u, v);
-      if (c >= 0 && this.nav.cost[c] === 1) return { x: u, z: v };
+      if (c >= 0 && this.nav.cost.at(c) === 1) return { x: u, z: v };
     }
     return { x, z };
   }
@@ -202,13 +260,13 @@ export class Sim {
     for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = Math.hypot(p.x - x, p.z - z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
     return { p: best as Player | null, d };
   }
-  indoors(x: number, z: number) { const c = cellAt(x, z), g = c < 0 ? 0 : this.map.ground[c]; return g >= 4 && g <= 6; }
+  indoors(x: number, z: number) { const g = this.groundAt(cellAt(x, z)); return g >= 4 && g <= 6; }
   /** Open ground in a ring around a point, reachable on foot, outdoors. */
   findSpot(cx: number, cz: number, min: number, max: number, dir?: number, f?: Field) {
     for (let i = 0; i < 40; i++) {
       const a = dir === undefined ? this.rng.range(0, 6.283) : dir + this.rng.range(-0.35, 0.35) * (1 + i * 0.12), R = this.rng.range(min, max);
       const x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R;
-      if (Math.abs(x) > BOUND || Math.abs(z) > BOUND || !this.nav.isOpen(x, z) || this.indoors(x, z) || this.nearestPlayer(x, z).d < min * 0.9) continue;
+      if (!this.nav.isOpen(x, z) || this.indoors(x, z) || this.nearestPlayer(x, z).d < min * 0.9) continue;
       if (f) { const l = f.local(cellAt(x, z)); if (l >= 0 && f.dist[l] >= UNREACHABLE) continue; }
       return { x, z };
     }
@@ -236,7 +294,7 @@ export class Sim {
     let heard = false;
     for (const zb of this.zombies) if (Math.hypot(zb.x - x, zb.z - z) < radius) {
       heard = true;
-      if (!zb.aware) zb.alert = Math.max(zb.alert, 12);
+      if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
     }
     if (heard && (!this.noiseAt || radius > 6)) this.noiseAt = { x, z, t: 12 };
   }
@@ -263,9 +321,10 @@ export class Sim {
     const h = Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663); this.addTank(x, z, yaw, [0.9, 2.15], true, [0, 1, 1, 2][(h >>> 9) & 3]); // its own dice, so it changes nothing else about the world
     this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
   }
-  addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[]) {
-    const h = CONTAINERS[kind].h, c: Container = { id: this.containers.length, kind, x, z, yaw, items, searched: false };
-    this.containers.push(c); this.touched.add(c.id);
+  /** at: put it in that slot (a client filling in a stand-in), instead of at the end. */
+  addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[], at = this.containers.length) {
+    const h = CONTAINERS[kind].h, c: Container = { id: Math.min(at, this.containers.length), kind, x, z, yaw, items, searched: false };
+    this.containers[c.id] = c; this.touched.add(c.id);
     if (kind !== 'bag') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
@@ -310,7 +369,7 @@ export class Sim {
   hitCar(id: number) {
     const c = this.cars[id];
     c.hits++;
-    if (c.alarm === 0) { c.alarm = 14; for (const p of this.players.keys()) this.emit({ t: 'msg', p, text: 'Car alarm! Everything heard that.' }); }
+    if (c.alarm === 0) { c.alarm = 14; for (const p of this.players.keys()) this.emit({ t: 'msg', p, text: 'Car alarm. Everything nearby heard that' }); }
   }
 
   /** Throw loose scenery about. */
@@ -451,7 +510,7 @@ export class Sim {
     }
     for (const p of this.players.values()) { p.light = false; p.downs = 0; }
     this.emit({ t: 'phase', phase: 'day', day: this.day });
-    this.banner(`Day ${this.day}`, 'Patch up your defences and restock before dark');
+    this.banner(`Day ${this.day}`, 'Fix what they broke and restock before dark');
   }
   /** A horde zombie that fell too far behind rejoins the queue. */
   recycle(type: ZType) { if (this.phase === 'night') this.toSpawn.push(type); }
@@ -463,7 +522,7 @@ export class Sim {
       const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
       if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
-      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. The horde comes with the dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
+      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. They come after dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();
       return;
     }
@@ -498,7 +557,7 @@ export class Sim {
     this.drop = { ...s, y: 70, t: 0, yaw: this.rng.range(0, 6.28) };
     this.dropMark = s;
     this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw });
-    this.banner('Supply drop', 'Marked on your map. The noise will draw them in');
+    this.banner('Supply drop', 'Marked on your map. They heard it come down too');
   }
   /** Lower the crate. Returns true on landing. */
   sinkDrop(dt: number) { const d = this.drop!; d.t += dt; if (d.t > 4) d.y -= dt * 4.2; return d.y <= 0; }
@@ -516,7 +575,10 @@ export class Sim {
   /** Uncover the map around a player and note new places. */
   explore(p: { x: number; z: number }) {
     const R = this.light > 0.4 ? 4 : 3, cx = Math.floor(p.x / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
-    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) { const a = cx + x, b = cz + z; if (a >= 0 && b >= 0 && a < SEEN && b < SEEN) this.seen[b * SEEN + a] = 1; }
+    for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) {
+      const a = cx + x, b = cz + z, i = Math.floor(a / SEEN), j = Math.floor(b / SEEN);
+      this.fogPage(i, j)[(b - j * SEEN) * SEEN + a - i * SEEN] = 1;
+    }
     for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - p.x, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 
@@ -524,6 +586,7 @@ export class Sim {
   step(inputs: Map<number, PlayerInput | PlayerInput[]>) {
     const dt = TICK;
     this.tick++; this.time += dt;
+    if (this.autoTiles && this.tick % 30 === 0) this.grow();
     for (const p of this.players.values()) {
       const i = inputs.get(p.id);
       if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);
@@ -549,6 +612,7 @@ export class Sim {
       if (n.fuse <= 0) {
         const t = n.body.translation();
         this.world.removeRigidBody(n.body); this.nades.splice(i, 1);
+        if (n.bottle) { this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); continue; }
         this.explode(t.x, Math.max(0.25, t.y), t.z, 6.5, 300, n.owner);
       }
     }

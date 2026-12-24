@@ -1,6 +1,7 @@
+import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
-import { CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
+import { bestMelee, CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
@@ -10,7 +11,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
+const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -55,8 +56,8 @@ export class Hud {
       return `<div class="c${q.id}"><b>${esc(q.name)}</b><span class="${note[1] ? 'bad' : ''}">${note[0]}</span><i><u style="width:${q.down > 0 ? Math.min(100, q.down / 45 * 100) : Math.max(0, q.hp)}%"></u></i></div>`;
     }).join(''));
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
-    this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold on, they have you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
-      : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your friends can call for help on a radio and bring you back. Click to watch someone else'}</small>`);
+    this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold still, they’ve got you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
+      : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
     const state = [p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
     this.set('cond', !p.alive || p.down ? '' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : state);
     const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night';
@@ -75,7 +76,8 @@ export class Hud {
     this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
     const gen = [...sim.builds.list.values()].find(b => b.on && Math.hypot(b.x - p.x, b.z - p.z) < POWER.apart);
-    this.set('kit', `<span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
+    const mw = bestMelee(p.inv);
+    this.set('kit', `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>U</kbd>Bottle ${countOf(p.inv, 'bottle')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
@@ -95,7 +97,9 @@ export class Hud {
     else if (it?.kind === 'item') tip = `${E}Take ${it.g.item.gun ? itemName(it.g.item) : itemName(it.g.item).toLowerCase()}`;
     else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : plates && sim.st.plainBoard(it.w) ? `${E}Hold to bolt a plate on, tap to pry` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
-    else if (it?.kind === 'radio') tip = sim.call ? 'Calling for help' : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
+    else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
+    else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
+    if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
 
@@ -143,9 +147,11 @@ export class Hud {
     const gy = p.muzzle.y, ax = p.muzzle.x + Math.sin(p.gunYaw) * dist, az = p.muzzle.z + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
     const [bx, by] = scr(ax, ay, az), [ex, ey] = scr(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
     const r = Math.max(5, Math.hypot(ex - bx, ey - by)), ok = p.blocked < 0.5 && p.ready > 0.85 && !p.reload && !p.action && p.swap <= 0;
-    g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;
-    for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(mouse.x, mouse.y, r, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + Math.PI / 2 - 0.3); g.stroke(); }
-    g.fillStyle = ok ? '#f0b35a' : 'rgba(240,179,90,.35)'; g.beginPath(); g.arc(bx, by, 2.4, 0, 6.29); g.fill();
+    if (!document.body.classList.contains('scoped')) { // the scope has its own reticle
+      g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(mouse.x, mouse.y, r, i * Math.PI / 2 + 0.3, i * Math.PI / 2 + Math.PI / 2 - 0.3); g.stroke(); }
+      g.fillStyle = ok ? '#f0b35a' : 'rgba(240,179,90,.35)'; g.beginPath(); g.arc(bx, by, 2.4, 0, 6.29); g.fill();
+    }
     if (p.blocked >= 0.5) { g.strokeStyle = '#c8402f'; g.lineWidth = 2; g.beginPath(); g.moveTo(mouse.x - 6, mouse.y - 6); g.lineTo(mouse.x + 6, mouse.y + 6); g.moveTo(mouse.x + 6, mouse.y - 6); g.lineTo(mouse.x - 6, mouse.y + 6); g.stroke(); }
     if ((this.marker -= dt) > 0) { g.strokeStyle = `rgba(214,70,50,${this.marker / 0.22})`; g.lineWidth = 2; for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(mouse.x + Math.cos(a) * (r + 4), mouse.y + Math.sin(a) * (r + 4)); g.lineTo(mouse.x + Math.cos(a) * (r + 11), mouse.y + Math.sin(a) * (r + 11)); g.stroke(); } }
   }

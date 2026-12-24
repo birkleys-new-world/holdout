@@ -12,6 +12,13 @@
   #view, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #overlay, #hud { pointer-events: none; }
   .playing #view { cursor: none; }
+  #scope { position: fixed; inset: 0; pointer-events: none; display: none; } .scoped #scope { display: block; }
+  #scope .lens { position: absolute; inset: 0; background:
+    linear-gradient(90deg, #000 0 calc(50% - 17vmin), transparent calc(50% - 17vmin) calc(50% + 17vmin), #000 calc(50% + 17vmin)) center / 100% 5px no-repeat,
+    linear-gradient(#000 0 calc(50% - 17vmin), transparent calc(50% - 17vmin) calc(50% + 17vmin), #000 calc(50% + 17vmin)) center / 5px 100% no-repeat,
+    linear-gradient(#000c, #000c) center / 100% 1px no-repeat, linear-gradient(#000c, #000c) center / 1px 100% no-repeat,
+    radial-gradient(circle 46vmin at center, transparent 0 38vmin, #0008 44vmin, #000 46vmin); }
+  #srange { position: absolute; left: 50%; top: calc(50% + 22vmin); transform: translateX(-50%); font: 600 12px/1 ui-monospace, monospace; letter-spacing: 1px; color: #d8e2b8; text-shadow: 0 0 3px #000; white-space: pre; }
   #hud { position: fixed; inset: 0; text-shadow: 0 1px 3px #000c; opacity: 0; transition: opacity .3s; }
   .playing #hud { opacity: 1; }
   #hud kbd, .keys kbd { font: inherit; font-size: .86em; color: #15170f; background: var(--ink); border-radius: 3px; padding: 0 .4em; margin-right: .45em; text-shadow: none; }
@@ -74,6 +81,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
+<div id="scope"><div class="lens"></div><div id="srange"></div></div>
 <canvas id="overlay"></canvas>
 <div id="hud">
   <div id="wave"></div>
@@ -112,9 +120,9 @@
   <div class="keys">
     <span><kbd>WASD</kbd>Move</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>C</kbd>Crouch</span><span><kbd>Z</kbd>Prone</span><span><kbd>X</kbd>Slow walk</span><span><kbd>Alt</kbd><kbd>A</kbd><kbd>D</kbd>Lean</span><span><kbd>Space</kbd>Vault fence or window</span>
     <span><kbd>LMB</kbd>Fire</span><span><kbd>RMB</kbd>Shoulder weapon</span><span><kbd>R</kbd>Reload, keep magazine</span><span><kbd>R</kbd><kbd>R</kbd>Speed reload, drop it</span>
-    <span><kbd>T</kbd>Check magazine</span><span><kbd>B</kbd>Fire mode</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Weapons</span><span><kbd>V</kbd>Shove</span>
-    <span><kbd>G</kbd>Frag grenade</span><span><kbd>E</kbd>Open, search, pick up</span><span><kbd>E</kbd>Hold: board up, repair, break up furniture</span><span><kbd>E</kbd>Hold at a car: siphon fuel</span><span><kbd>N</kbd>Place a defence</span><span><kbd>H</kbd>Heal</span><span><kbd>F</kbd>Flashlight</span>
-    <span><kbd>Tab</kbd>Backpack and building</span><span><kbd>M</kbd>Map</span><span><kbd>`</kbd><kbd>F1</kbd>Dev tools</span><span><kbd>Wheel</kbd>Zoom</span><span><kbd>Q</kbd>Ping for your team</span><span><kbd>Esc</kbd>Pause</span>
+    <span><kbd>T</kbd>Check magazine</span><span><kbd>B</kbd>Fire mode</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Weapons</span><span><kbd>V</kbd>Shove, or strike with a melee weapon (from behind, unseen: silent takedown)</span><span><kbd>Y</kbd>Rifle scope (wheel zooms)</span>
+    <span><kbd>G</kbd>Frag grenade</span><span><kbd>U</kbd>Throw a bottle to lure them away</span><span><kbd>E</kbd>Open, search, pick up</span><span><kbd>E</kbd>Hold: board up, repair, break up furniture</span><span><kbd>E</kbd>Hold at a car: siphon fuel</span><span><kbd>N</kbd>Place a defence</span><span><kbd>H</kbd>Heal</span><span><kbd>F</kbd>Flashlight</span>
+    <span><kbd>Tab</kbd>Backpack and building</span><span><kbd>M</kbd>Map</span><span><kbd>J</kbd>Journal</span><span><kbd>`</kbd><kbd>F1</kbd>Dev tools</span><span><kbd>Wheel</kbd>Zoom</span><span><kbd>Q</kbd>Ping for your team</span><span><kbd>Esc</kbd>Pause</span>
   </div>
 </div></div>
 <div id="locker" class="lk"></div>

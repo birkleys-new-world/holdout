@@ -1,6 +1,6 @@
 // Destructible buildings. Walls are grids of blocks with structural support: cut the base and the top falls.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CELL, GRID, GROUPS, HALF, MATERIALS, ROWS, ROW_H, type Mat } from './config.ts';
+import { CELL, GROUPS, MATERIALS, ROWS, ROW_H, SH, STRIDE, type Mat } from './config.ts';
 import type { Sim } from './sim.ts';
 
 export type Axis = 'x' | 'z' | '+';
@@ -36,12 +36,12 @@ const outer = (d: Door) => BRACE_HP + (d.plates ? PLATE_ADD : 0);
 const wearOf = (k: number) => k > 0.8 ? 0 : k > 0.55 ? 1 : k > 0.28 ? 2 : 3;
 
 export const cellAt = (x: number, z: number) => {
-  const cx = Math.floor(x / CELL) + HALF, cz = Math.floor(z / CELL) + HALF;
-  return cx < 0 || cz < 0 || cx >= GRID || cz >= GRID ? -1 : cz * GRID + cx;
+  const cx = Math.floor(x / CELL) + SH, cz = Math.floor(z / CELL) + SH;
+  return cx < 0 || cz < 0 || cx >= STRIDE || cz >= STRIDE ? -1 : cz * STRIDE + cx;
 };
-export const cellX = (c: number) => ((c % GRID) - HALF + 0.5) * CELL;
-export const cellZ = (c: number) => (Math.floor(c / GRID) - HALF + 0.5) * CELL;
-export const idx = (cx: number, cz: number) => (cz + HALF) * GRID + cx + HALF;
+export const cellX = (c: number) => ((c % STRIDE) - SH + 0.5) * CELL;
+export const cellZ = (c: number) => (Math.floor(c / STRIDE) - SH + 0.5) * CELL;
+export const idx = (cx: number, cz: number) => (cz + SH) * STRIDE + cx + SH;
 
 export class Structures {
   sim: Sim;
@@ -98,7 +98,7 @@ export class Structures {
   blocksNear(x: number, z: number, r: number): Block[] {
     const out: Block[] = [], n = Math.ceil(r / CELL), c = cellAt(x, z);
     if (c < 0) return out;
-    for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) { const col = this.cells.get(c + dx + dz * GRID); if (col) for (const b of col) if (b) out.push(b); }
+    for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) { const col = this.cells.get(c + dx + dz * STRIDE); if (col) for (const b of col) if (b) out.push(b); }
     return out;
   }
 
@@ -376,7 +376,7 @@ export class Structures {
         visit(b.cell, b.row + 1, d);
         visit(b.cell, b.row - 1, d + 1);
         visit(b.cell + 1, b.row, d + 1); visit(b.cell - 1, b.row, d + 1);
-        visit(b.cell + GRID, b.row, d + 1); visit(b.cell - GRID, b.row, d + 1);
+        visit(b.cell + STRIDE, b.row, d + 1); visit(b.cell - STRIDE, b.row, d + 1);
       }
     }
     let n = 0;

@@ -3,7 +3,7 @@
 import type { SimEvent } from '../sim/sim.ts';
 
 /** Footsteps for each GROUND type. */
-const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt'];
+const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt', 'step_leaf', 'step_dirt', 'step_dirt', 'step_stone'];
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
 interface Out { node: AudioNode; t: number; far: number }
@@ -191,6 +191,7 @@ export class Audio {
           case 'pour': for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(260, 520), rnd(380, 700), 0.12, 0.1 + i * 0.15 + rnd(0, 0.05), 0.02); this.nz(o, 1.5, 'bandpass', 700, 1100, 0.16, 1.2, 0, 0.2); break;
           case 'swap': this.play(o, 'cloth', 0.35, 1.2); this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
           case 'shove': this.nz(o, 0.16, 'bandpass', 420, 900, 0.8, 0.8, 0, 0.05); break;
+          case 'stab': this.play(o, 'flesh', 0.6, 1.15); this.nz(o, 0.1, 'bandpass', 300, 700, 0.7, 0.8, 0, 0.03); break;
           case 'hit': this.play(o, 'bite', 0.7); this.tone(o, 0.12, 'sine', 170, 60, 1.3); this.nz(o, 0.1, 'lowpass', 1400, 300, 0.9); break;
           case 'pin': this.click(o, 3800, 0.6); this.nz(o, 0.18, 'bandpass', 500, 1100, 0.4, 0.8, 0.12, 0.06); break;
           case 'thud': this.nz(o, 0.35, 'lowpass', 500, 140, 1, 0.8, 0, 0.02); this.nz(o, 0.12, 'bandpass', 900, 600, 0.5, 0.8, 0, 0.01); break;
