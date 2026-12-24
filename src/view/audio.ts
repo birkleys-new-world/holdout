@@ -113,6 +113,23 @@ export class Audio {
     this.tone(o, 1.8, 'sine', 62, 27, 1.1); this.nz(o, 1.2, 'lowpass', 260, 50, 0.5);
     for (let i = 0; i < 4; i++) this.play(o, i % 3 ? 'idle' : 'attack', rnd(0.12, 0.24), rnd(0.42, 0.6), 4.6 + i * 1.1, 0.1);
   }
+  private motor: { out: GainNode; pan: StereoPannerNode; lp: BiquadFilterNode; key: number } | null = null; private motorT = 0;
+  /** The nearest running generator: a single-cylinder engine, muffled by walls and distance. Call every frame. */
+  engine(builds: Iterable<{ kind: string; on: boolean; x: number; z: number; fuel: number }>) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; const now = c.currentTime; if (now - this.motorT < 0.08) return; this.motorT = now;
+    let best: { x: number; z: number; fuel: number } | null = null, bd = 60; for (const b of builds) if (b.on) { const d = Math.hypot(b.x - this.px, b.z - this.pz); if (d < bd) { bd = d; best = b; } }
+    if (!best && !this.motor) return;
+    if (!this.motor) {
+      const out = c.createGain(), pan = c.createStereoPanner(), lp = c.createBiquadFilter(), chug = c.createGain(); out.gain.value = 0; lp.type = 'lowpass'; chug.gain.value = 0.55; chug.connect(lp); lp.connect(pan); pan.connect(out); out.connect(this.master);
+      const beat = c.createOscillator(), bg = c.createGain(); beat.type = 'sawtooth'; beat.frequency.value = 27; bg.gain.value = 0.42; beat.connect(bg); bg.connect(chug.gain); beat.start(); // each firing stroke
+      for (const [f, v, type] of [[54, 0.5, 'sawtooth'], [81.4, 0.26, 'square'], [27, 0.5, 'triangle']] as const) { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(chug); o.start(); }
+      const n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); n.buffer = this.noise; n.loop = true; nf.type = 'bandpass'; nf.frequency.value = 950; nf.Q.value = 0.7; ng.gain.value = 0.5; n.connect(nf); nf.connect(ng); ng.connect(chug); n.start();
+      this.motor = { out, pan, lp, key: 0 };
+    }
+    const m = this.motor; if (!best) { m.out.gain.setTargetAtTime(0, now, 0.18); return; }
+    const wall = bd > 1.5 && this.occluded(best.x, best.z), cough = best.fuel <= 20 && Math.random() < 0.3 ? 0.25 : 1;
+    m.out.gain.setTargetAtTime(0.2 / (1 + (bd / 7) ** 1.6) * (wall ? 0.6 : 1) * cough, now, 0.1); m.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (best.x - this.px) / 12)), now, 0.1); m.lp.frequency.setTargetAtTime((wall ? 420 : 2400) / (1 + bd * 0.04), now, 0.1);
+  }
   casing(x: number, z: number, shell: boolean) { const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } }
 
   onEvent(e: SimEvent) {
@@ -169,6 +186,9 @@ export class Audio {
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
           case 'dry': if (this.play(o, 'dry', 0.5, 1.3)) break; this.click(o, 2500, 0.8); break;
           case 'click': this.click(o, 2900, 0.45); break;
+          case 'genstart': this.nz(o, 0.28, 'bandpass', 700, 2200, 0.7, 1.4, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'sawtooth', 60 + i * 8, 40, 0.4, 0.22 + i * 0.12); break;
+          case 'genstop': for (let i = 0; i < 4; i++) this.tone(o, 0.1, 'sawtooth', 50 - i * 6, 28, 0.4 - i * 0.08, i * (0.1 + i * 0.03)); this.click(o, 700, 0.6); break;
+          case 'pour': for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(260, 520), rnd(380, 700), 0.12, 0.1 + i * 0.15 + rnd(0, 0.05), 0.02); this.nz(o, 1.5, 'bandpass', 700, 1100, 0.16, 1.2, 0, 0.2); break;
           case 'swap': this.play(o, 'cloth', 0.35, 1.2); this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
           case 'shove': this.nz(o, 0.16, 'bandpass', 420, 900, 0.8, 0.8, 0, 0.05); break;
           case 'hit': this.play(o, 'bite', 0.7); this.tone(o, 0.12, 'sine', 170, 60, 1.3); this.nz(o, 0.1, 'lowpass', 1400, 300, 0.9); break;

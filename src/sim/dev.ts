@@ -31,7 +31,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       p.guns = [makeGun('carbine'), makeGun('shotgun'), makeGun('pistol')]; p.cur = 0; p.reload = null;
       p.inv = []; for (const [id, k] of [['rifleMag', 5], ['pistolMag', 8]] as [ItemId, number][]) for (let i = 0; i < k; i++) p.inv.push(makeItem(id));
       p.inv.push(makeItem('shells', 25), makeItem('bandage', 5), makeItem('medkit'), makeItem('frag', 3), makeItem('plank', 10), makeItem('plank', 10));
-      for (const [id, k] of [['nails', 60], ['scrap', 15], ['cloth', 12]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
+      for (const [id, k] of [['nails', 60], ['scrap', 15], ['cloth', 12], ['fuel', 3], ['flood', 4], ['generator', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
     case 'god': sim.dev.god = !sim.dev.god; break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;

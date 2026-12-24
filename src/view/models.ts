@@ -154,7 +154,20 @@ const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
   wire: () => { const k = new Kit(); for (let i = 0; i < 4; i++) k.ring(0.14, 0.008, 0, 0.02 + i * 0.022, 0, i % 2 ? 0x9a9c98 : 0x86604a, Math.PI / 2 + (i - 1.5) * 0.05); return k.build(); },
   spikes: () => { const k = new Kit().box(0.5, 0.04, 0.12, 0, 0.02, 0, 0x7d5f3e); for (let i = 0; i < 9; i++) k.cyl(0.001, 0.008, 0.1, -0.22 + i * 0.055, 0.09, (i % 2 - 0.5) * 0.06, 0xb9bcb8, 0, 0, 0, 5); return k.build(); },
   cans: () => { const k = new Kit(); for (let i = 0; i < 3; i++) k.cyl(0.04, 0.04, 0.1, -0.1 + i * 0.1, 0.04, (i % 2) * 0.05, [0xb9bcb8, 0xa8402e, 0x55803f][i], Math.PI / 2, i * 0.6); return k.build(); },
+  fuel: () => new Kit().round(0.24, 0.3, 0.13, 0.03, 0, 0.15, 0, 0xa3341f).box(0.14, 0.025, 0.03, -0.02, 0.335, 0, 0x7d2617).box(0.025, 0.04, 0.03, -0.08, 0.31, 0, 0x7d2617).box(0.025, 0.04, 0.03, 0.04, 0.31, 0, 0x7d2617).cyl(0.022, 0.022, 0.06, 0.09, 0.32, 0, 0x2a2a28, 0, 0, -0.5, 8).build(),
+  generator: () => generatorGeo().scale(0.6, 0.6, 0.6),
+  flood: () => new Kit().round(0.3, 0.09, 0.2, 0.02, 0, 0.05, 0, 0xc99a24).box(0.24, 0.012, 0.14, 0, 0.1, 0, 0xcfd4d6).cyl(0.014, 0.014, 0.5, 0, 0.02, 0.16, 0x33363a, 0, 0, Math.PI / 2, 6).build(),
 };
+/** A portable generator: tube frame, engine, tank on top. */
+export function generatorGeo() {
+  const k = new Kit(), F = 0x2b2d2f;
+  for (const z of [-0.21, 0.21]) { for (const x of [-0.42, 0.42]) k.cyl(0.018, 0.018, 0.62, x, 0.33, z, F, 0, 0, 0, 6); for (const y of [0.05, 0.63]) k.cyl(0.018, 0.018, 0.86, 0, y, z, F, 0, 0, Math.PI / 2, 6); }
+  for (const x of [-0.42, 0.42]) for (const y of [0.05, 0.63]) k.cyl(0.018, 0.018, 0.42, x, y, 0, F, Math.PI / 2, 0, 0, 6);
+  k.round(0.34, 0.3, 0.32, 0.04, -0.17, 0.24, 0, 0x4a4e50); for (let i = 0; i < 5; i++) k.box(0.3, 0.012, 0.35, -0.17, 0.14 + i * 0.05, 0, 0x34383a);
+  k.cyl(0.14, 0.14, 0.3, 0.19, 0.24, 0, 0x5c6164, 0, 0, Math.PI / 2, 14).round(0.62, 0.16, 0.36, 0.05, 0, 0.53, 0, 0xb8341f).cyl(0.045, 0.045, 0.03, 0.12, 0.62, 0, 0x1d1e1f, 0, 0, 0, 10);
+  k.box(0.2, 0.16, 0.02, 0.2, 0.36, 0.2, 0x202326).box(0.05, 0.05, 0.02, 0.15, 0.37, 0.212, 0xd0c9b0).box(0.05, 0.05, 0.02, 0.25, 0.37, 0.212, 0xd0c9b0).cyl(0.035, 0.035, 0.2, -0.33, 0.34, -0.19, 0x77706a, Math.PI / 2, 0, 0, 8);
+  return k.build();
+}
 const itemCache = new Map<string, THREE.BufferGeometry>();
 /** A model for something lying on the floor. */
 export function itemModel(it: Item, mat: THREE.Material): THREE.Object3D {

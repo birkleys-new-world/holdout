@@ -163,7 +163,7 @@ export class Room {
   private head(): Head {
     const s = this.sim!;
     return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, clock: s.dev.clock, god: s.dev.god, ammo: s.dev.ammo, over: s.over,
-      drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), call: s.call };
+      drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), call: s.call };
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {

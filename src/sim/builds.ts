@@ -8,16 +8,26 @@ import type { Container, PropKind, Sim } from './sim.ts';
 import { cellAt } from './structures.ts';
 import { damageZombie, type Zombie } from './zombies.ts';
 
-export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans';
+export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood';
 export type PlaceKind = BuildKind | 'benchkit';
 export type Bill = Partial<Record<ItemId, number>>;
-/** wear runs from 0 (sound) to 3 (nearly gone): all that co-op clients are told. turn: 0 along x, 1 along z. */
-export interface Built { id: number; kind: BuildKind; x: number; z: number; turn: number; hp: number; wear: number; alive: boolean; cells: number[]; col: RAPIER.Collider | null; rang: number }
-export type WireBuilt = [id: number, kind: BuildKind, x: number, z: number, turn: number, wear: number]; // wear -1: gone
+/** wear runs from 0 (sound) to 3 (nearly gone): all that co-op clients are told. turn: 0 along x, 1 along z; for a floodlight, eighths of a circle.
+ *  on, fuel: generators only, fuel in seconds of running. */
+export interface Built { id: number; kind: BuildKind; x: number; z: number; turn: number; hp: number; wear: number; alive: boolean; cells: number[]; col: RAPIER.Collider | null; rang: number; on: boolean; fuel: number }
+export type WireBuilt = [id: number, kind: BuildKind, x: number, z: number, turn: number, wear: number, on?: 0 | 1, fuel?: number]; // wear -1: gone
 
 export const BASE_R = 18;  // defences go up within this many metres of a workbench
 export const REACH = 3.2;
 export const MAX_BUILDS = 150;
+/** One can runs a generator for `can` seconds; its tank holds `tank`. `noise`: how far off it is heard, outdoors and in. */
+export const POWER = { can: 80, tank: 240, cable: 14, lamps: 4, apart: 30, noise: [42, 26] };
+/** A floodlight's cone: half-angle in radians, reach, height of the lamp, and how far it is tipped down. */
+export const FLOOD = { angle: 0.7, range: 27, y: 2.02, tip: 0.3, sight: 1.2 };
+/** How many ways round a thing can be put down. */
+export const turnsOf = (k: PlaceKind) => k === 'flood' ? 8 : 2;
+export const yawOf = (k: PlaceKind, turn: number) => k === 'flood' ? turn * Math.PI / 4 : turn ? Math.PI / 2 : 0;
+/** Half the height of things that stand in the way. */
+const SOLID: Partial<Record<PlaceKind, number>> = { sandbag: 0.48, generator: 0.36 };
 /** w, d: size in grid cells. time: seconds to put up. fix: what a repair costs. slow: walking speed while in it. */
 export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time: number; fix: ItemId; slow: number }> = {
   benchkit: { w: 3, d: 2, hp: 1, time: 1.5, fix: 'plank', slow: 1 },
@@ -25,6 +35,8 @@ export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time:
   wire: { w: 4, d: 2, hp: 260, time: 1.2, fix: 'scrap', slow: 0.32 },
   spikes: { w: 4, d: 1, hp: 640, time: 1, fix: 'plank', slow: 0.6 },
   cans: { w: 5, d: 1, hp: 60, time: 0.8, fix: 'scrap', slow: 1 },
+  generator: { w: 2, d: 1, hp: 800, time: 1.8, fix: 'scrap', slow: 1 },
+  flood: { w: 1, d: 1, hp: 240, time: 1.2, fix: 'scrap', slow: 1 },
 };
 export const isPlaceable = (id: ItemId): id is PlaceKind => id in BUILDS;
 
@@ -36,6 +48,8 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, note: 'Slows them to a crawl' },
   { id: 'spikes', n: 1, cost: { plank: 2, nails: 10 }, bench: true, note: 'Tears up legs, wears out' },
   { id: 'cans', n: 1, cost: { scrap: 1, cloth: 1 }, bench: true, note: 'Rattles when they cross it' },
+  { id: 'generator', n: 1, cost: { scrap: 12, nails: 10 }, bench: true, note: 'Runs 4 floodlights. Loud, needs fuel' },
+  { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, note: 'Lights up the ground, needs power' },
 ];
 export const WALL_COST: Bill = { plank: 2, nails: 4 };
 export const FROM_PROPS: Record<PropKind, Bill> = {
@@ -79,7 +93,7 @@ export function footprint(kind: PlaceKind, x: number, z: number, turn: number) {
 }
 /** Why this can't go here, or null if it can. The screen and the server both ask. */
 export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x: number, z: number, turn: number): string | null {
-  const f = footprint(kind, x, z, turn), solid = kind === 'sandbag' || kind === 'benchkit';
+  const f = footprint(kind, x, z, turn), solid = !!SOLID[kind] || kind === 'benchkit';
   const gap = (q: { x: number; z: number }) => Math.hypot(Math.max(0, Math.abs(q.x - f.x) - f.hx), Math.max(0, Math.abs(q.z - f.z) - f.hz));
   if (gap(p) > REACH) return 'Too far away';
   if (kind !== 'benchkit' && !nearBench(sim, f.x, f.z, BASE_R)) return 'Too far from a workbench';
@@ -91,6 +105,8 @@ export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x
     if (![-1, 1].every(a => [-1, 1].every(b => sim.indoors(f.x + a * (f.hx - 0.1), f.z + b * (f.hz - 0.1))))) return 'A workbench goes inside a building';
     for (const d of sim.st.doors) if (d.alive && Math.abs(d.hx - f.x) < 4 && Math.abs(d.hz - f.z) < 4) { const k = d.cells.length * CELL / 2; if (gap({ x: d.hx + (d.axis === 'x' ? k : 0), z: d.hz + (d.axis === 'z' ? k : 0) }) < 0.8) return 'Keep the doorway clear'; }
   }
+  if (kind === 'flood' && sim.indoors(f.x, f.z)) return 'Floodlights go outside';
+  if (kind === 'generator') for (const b of sim.builds.list.values()) if (b.kind === 'generator' && Math.hypot(b.x - f.x, b.z - f.z) < POWER.apart) return 'There is already a generator here';
   if (!sim.canSee(p.x, 1.2, p.z, f.x, 1.2, f.z)) return 'You can’t reach through that';
   if (solid) {
     for (const q of sim.players.values()) if (q.alive && gap(q) < 0.28) return q === p ? 'Too close: aim a little further away' : 'Someone is standing there';
@@ -110,22 +126,22 @@ export class Builds {
   constructor(sim: Sim) { this.sim = sim; }
 
   add(kind: BuildKind, x: number, z: number, turn: number, id = this.next++): Built {
-    const f = footprint(kind, x, z, turn), b: Built = { id, kind, x: f.x, z: f.z, turn, hp: BUILDS[kind].hp, wear: 0, alive: true, cells: f.cells, col: null, rang: -99 };
-    this.list.set(id, b); for (const c of b.cells) this.at.set(c, b); this.moved.set(id, b);
-    if (kind === 'sandbag') {
-      b.col = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(f.hx - 0.02, 0.48, f.hz - 0.05).setTranslation(f.x, 0.48, f.z).setCollisionGroups(GROUPS.wall));
-      this.sim.tag(b.col, { kind: 'built', mat: 'sandbag', u: b }); this.sim.nav.touch(b.cells);
+    const f = footprint(kind, x, z, turn), b: Built = { id, kind, x: f.x, z: f.z, turn, hp: BUILDS[kind].hp, wear: 0, alive: true, cells: f.cells, col: null, rang: -99, on: false, fuel: 0 }, tall = SOLID[kind];
+    this.list.set(id, b); for (const c of b.cells) this.at.set(c, b); this.moved.set(id, b); this.wired = null;
+    if (tall) {
+      b.col = this.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(f.hx - 0.02, tall, f.hz - 0.05).setTranslation(f.x, tall, f.z).setCollisionGroups(GROUPS.wall));
+      this.sim.tag(b.col, { kind: 'built', mat: kind === 'sandbag' ? 'sandbag' : 'metal', u: b }); this.sim.nav.touch(b.cells);
     }
     return b;
   }
   remove(b: Built) {
     if (!b.alive) return;
-    b.alive = false; this.list.delete(b.id); this.moved.set(b.id, b);
+    b.alive = b.on = false; this.list.delete(b.id); this.moved.set(b.id, b); this.wired = null;
     for (const c of b.cells) if (this.at.get(c) === b) this.at.delete(c);
     if (b.col) { this.sim.untag(b.col); b.col = null; this.sim.nav.touch(b.cells); }
   }
-  /** The low wall in this cell, if any. */
-  bag(c: number) { const b = this.at.get(c); return b?.kind === 'sandbag' ? b : null; }
+  /** The low, solid thing in this cell, if any. */
+  bag(c: number) { const b = this.at.get(c); return b && SOLID[b.kind] ? b : null; }
   damage(b: Built, dmg: number, dx = 0, dz = 0) {
     if (!b.alive || !this.sim.auth) return;
     b.hp -= dmg;
@@ -133,6 +149,48 @@ export class Builds {
     this.remove(b); const mat = b.kind === 'sandbag' ? 'sandbag' : b.kind === 'spikes' ? 'wood' : 'metal', r = this.sim.rng;
     for (let i = 0; i < 5; i++) { const o = (i - 2) * 0.32; this.sim.spawnDebris(b.x + (b.turn ? 0 : o), 0.25, b.z + (b.turn ? o : 0), 0.16, 0.05, 0.1, mat, dx * 2 + r.range(-1, 1), 1, dz * 2 + r.range(-1, 1), r.range(0, 3)); }
     this.sim.emit({ t: 'break', x: b.x, y: 0.4, z: b.z, mat, size: 0.8 });
+  }
+  // --- power ---
+  private wired: { g: Built; l: Built }[] | null = null; private gens: Built[] = [];
+  /** Which generator feeds which floodlight: the nearest few within reach of the cable. */
+  get cables() {
+    if (this.wired) return this.wired;
+    const all = [...this.list.values()].sort((a, b) => a.id - b.id), used = new Set<Built>(); this.wired = []; this.gens = all.filter(g => g.kind === 'generator');
+    for (const g of this.gens) {
+      const near = all.filter(l => l.kind === 'flood' && !used.has(l)).map(l => ({ l, d: Math.hypot(l.x - g.x, l.z - g.z) })).filter(q => q.d < POWER.cable).sort((a, b) => a.d - b.d || a.l.id - b.l.id);
+      for (const { l } of near.slice(0, POWER.lamps)) { used.add(l); this.wired.push({ g, l }); }
+    }
+    return this.wired;
+  }
+  /** The generator feeding this floodlight. */
+  source(l: Built) { return this.cables.find(c => c.l === l)?.g ?? null; }
+  switch(g: Built, on: boolean) {
+    if (!g.alive || g.on === on || (on && g.fuel <= 0)) return;
+    g.on = on; this.moved.set(g.id, g); this.sim.emit({ t: 'sound', id: on ? 'genstart' : 'genstop', x: g.x, z: g.z });
+  }
+  refuel(g: Built) { g.fuel = Math.min(POWER.tank, g.fuel + POWER.can); this.moved.set(g.id, g); }
+  /** Burn fuel and make a racket. */
+  update(dt: number) {
+    const { sim } = this;
+    for (const g of this.list.values()) if (g.on) {
+      const was = Math.ceil(g.fuel / 10); g.fuel = Math.max(0, g.fuel - dt); if (Math.ceil(g.fuel / 10) !== was) this.moved.set(g.id, g);
+      if (g.fuel <= 0) { this.switch(g, false); for (const p of sim.players.values()) if (Math.hypot(p.x - g.x, p.z - g.z) < 40) sim.emit({ t: 'msg', p: p.id, text: 'The generator has run dry' }); continue; }
+      // Steady, so it never drowns out a gunshot somewhere else.
+      const n = sim.noiseAt; if ((sim.tick + g.id) % 60 === 0 && (!n || Math.hypot(n.x - g.x, n.z - g.z) < 3)) sim.noise(g.x, g.z, POWER.noise[+sim.indoors(g.x, g.z)]);
+    }
+  }
+  /** Is this spot in the beam of a floodlight that is on? */
+  lit(x: number, z: number) {
+    for (const { g, l } of this.cables) if (g.on) { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz), a = yawOf('flood', l.turn); if (d < 1 || (d < FLOOD.range * 0.7 && (dx * Math.sin(a) + dz * Math.cos(a)) / d > Math.cos(FLOOD.angle * 0.9))) return true; }
+    return false;
+  }
+  /** A running generator or a burning floodlight close enough to draw a zombie that has nobody to chase. */
+  lure(x: number, z: number): Built | null {
+    let best: Built | null = null, bd = 8;
+    const look = (b: Built, r: number) => { const d = Math.hypot(b.x - x, b.z - z); if (d < Math.min(r, bd)) { bd = d; best = b; } };
+    const { cables } = this; for (const b of this.gens) if (b.on) look(b, 8);
+    for (const { g, l } of cables) if (g.on) look(l, 3);
+    return best;
   }
   repair(b: Built) { b.hp = BUILDS[b.kind].hp; b.wear = 0; this.moved.set(b.id, b); }
   blast(x: number, z: number, r: number, dmg: number) { for (const b of [...this.list.values()]) { const d = Math.hypot(b.x - x, b.z - z); if (d < r) this.damage(b, dmg * (1 - d / r), (b.x - x) / (d + 0.1), (b.z - z) / (d + 0.1)); } }
@@ -148,7 +206,7 @@ export class Builds {
       damageZombie(sim, z, legs.length ? legs[sim.rng.int(legs.length)] : P.chest, 26, up, 0, false); this.damage(b, 32);
     }
   }
-  wire = (b: Built): WireBuilt => [b.id, b.kind, b.x, b.z, b.turn, b.alive ? b.wear : -1];
+  wire = (b: Built): WireBuilt => { const w: WireBuilt = [b.id, b.kind, b.x, b.z, b.turn, b.alive ? b.wear : -1]; if (b.kind === 'generator') w.push(b.on ? 1 : 0, Math.ceil(b.fuel / 10) * 10); return w; };
   /** What the server says, applied to a client's copy. */
-  sync([id, kind, x, z, turn, wear]: WireBuilt) { let b = this.list.get(id); if (wear < 0) { if (b) this.remove(b); return; } b ??= this.add(kind, x, z, turn, id); b.wear = wear; }
+  sync([id, kind, x, z, turn, wear, on, fuel]: WireBuilt) { let b = this.list.get(id); if (wear < 0) { if (b) this.remove(b); return; } b ??= this.add(kind, x, z, turn, id); b.wear = wear; b.on = !!on; b.fuel = fuel ?? 0; }
 }

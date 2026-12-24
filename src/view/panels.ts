@@ -15,9 +15,10 @@ const ICON: Record<string, string> = {
   frag: 'M6 8a4.5 5 0 1 0 8 0V6h-2V3H8v3H6z', plank: 'M1 5h18v4H1zM1 11h18v4H1z', vest: 'M5 2l2 3h6l2-3 2 5v11H3V7z', pack: 'M7 3h6v2h2v13H5V5h2zM7 10v4h6v-4z', long: 'M1 8h13l1-1h4v2h-4v1h-3l-1 2H9l-1 3H6l1-4-5 2H1z', pistol: 'M2 5h16v4H9l-1 7H4l1-7H2z',
   nails: 'M3 2h4v2H6v12l-1 2-1-2V4H3zM8 2h4v2h-1v12l-1 2-1-2V4H8zM13 2h4v2h-1v12l-1 2-1-2V4h-1z', scrap: 'M2 6l7-4 3 5 6-1-2 10-7 2-2-5-4 1z', cloth: 'M3 4h11l3 3v9H6l-3-3zM6 7v6h8V7z', plate: 'M2 4h16v12H2zM4 6v2h2V6zM14 6v2h2V6zM4 12v2h2v-2zM14 12v2h2v-2z', benchkit: 'M1 5h18v3h-2v9h-2v-5H5v5H3V8H1z', sandbag: 'M2 11h7v5H2zM10 11h8v5h-8zM5 5h9v5H5z',
   wire: 'M10 2a8 8 0 1 0 .1 0zM10 5a5 5 0 1 1-.1 0zM9 0h2v4H9zM9 16h2v4H9zM0 9h4v2H0zM16 9h4v2h-4z', spikes: 'M1 14h18v3H1zM2 13l2-9 2 9zM8 13l2-9 2 9zM14 13l2-9 2 9z', cans: 'M0 3h20v1H0zM2 6h5v9H2zM8 8h5v9H8zM14 6h5v9h-5z',
+  fuel: 'M4 5h9l3 3v10H4zM6 2h5v2H6zM7 8l6 7h-2L5 8z', generator: 'M1 3h18v2H1zM2 6h16v4H2zM3 11h7v5H3zM11 11h6v5h-6zM1 17h18v2H1z', flood: 'M2 2h7v6H2zM11 2h7v6h-7zM9 9h2v5l5 5h-3l-3-3-3 3H4l5-5z',
 };
 const icon = (i: Item) => `<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="${ICON[i.gun ? (i.gun.def.side ? 'pistol' : 'long') : ITEMS[i.id].mag ? 'mag' : i.id === 'r308' ? 'shells' : i.id.startsWith('vest') ? 'vest' : i.id.startsWith('pack') ? 'pack' : i.id]}"/></svg>`;
-const ORDER: ItemId[] = ['gun', 'rifleMag', 'smgMag', 'pistolMag', 'shells', 'r308', 'medkit', 'bandage', 'frag', 'plank', 'vest2', 'vest1', 'pack3', 'pack2', 'pack1', 'benchkit', 'plate', 'sandbag', 'wire', 'spikes', 'cans', 'nails', 'scrap', 'cloth'];
+const ORDER: ItemId[] = ['gun', 'rifleMag', 'smgMag', 'pistolMag', 'shells', 'r308', 'medkit', 'bandage', 'frag', 'plank', 'vest2', 'vest1', 'pack3', 'pack2', 'pack1', 'benchkit', 'plate', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood', 'fuel', 'nails', 'scrap', 'cloth'];
 
 function detail(i: Item) {
   if (i.gun) return i.gun.mag === null ? 'no magazine' : `${i.gun.mag + +i.gun.chamber} loaded`;
@@ -32,7 +33,7 @@ const row = (i: Item, act: string) => {
 const sorted = (l: Item[]) => [...l].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id) || (b.rounds ?? 0) - (a.rounds ?? 0) || a.uid - b.uid);
 
 /** Things you can put up, in the order N goes through them. */
-export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans'] as PlaceKind[]).filter(k => countOf(p.inv, k));
+export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood'] as PlaceKind[]).filter(k => countOf(p.inv, k));
 
 export class Panels {
   /** What the player is about to put up. */
@@ -96,7 +97,7 @@ export class Panels {
       return `<button class="it make" data-act="craft" data-id="${r.id}">${icon({ uid: 0, id: r.id, n: 1 })}<span>${ITEMS[r.id].name}<small>${r.note}</small></span><em>${cost}</em></button>`;
     };
     const far = RECIPES.filter(r => r.bench), any = RECIPES.filter(r => !r.bench);
-    return `<section class="build"><h2>Build</h2><div class="list">${(bench ? [...far, ...any] : any).map(one).join('')}</div><p class="hint">${bench ? 'Uses what you carry and what is stored in the bench' : 'Stand at a workbench to make plates, sandbags, wire and traps'}. Hold E on furniture to break it up for materials.</p></section>`;
+    return `<section class="build"><h2>Build</h2><div class="list">${(bench ? [...far, ...any] : any).map(one).join('')}</div><p class="hint">${bench ? 'Uses what you carry and what is stored in the bench' : 'Stand at a workbench to make plates, traps, sandbags, a generator and lights'}. Hold E on furniture to break it up for materials.</p></section>`;
   }
   private paintBase() {
     const c = document.createElement('canvas'); c.width = c.height = GRID; const g = c.getContext('2d')!, im = g.createImageData(GRID, GRID), G = this.sim.map.ground;

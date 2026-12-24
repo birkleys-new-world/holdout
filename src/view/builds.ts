@@ -1,10 +1,11 @@
 // Draws the defences players put up, and the ghost of the one being placed.
 import * as THREE from 'three';
-import { footprint, type Built, type PlaceKind } from '../sim/builds.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FLOOD, footprint, yawOf, type Built, type PlaceKind } from '../sim/builds.ts';
 import { Rng } from '../sim/rng.ts';
 import type { Sim } from '../sim/sim.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { boxGeo } from './models.ts';
+import { boxGeo, generatorGeo } from './models.ts';
 
 const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
   benchkit: () => boxGeo.bench(),
@@ -28,23 +29,64 @@ const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
     const k = new Kit(); for (const x of [-1.2, 1.2]) k.cyl(0.02, 0.025, 0.5, x, 0.25, 0, 0x6a4f33, 0, 0, 0, 6); k.box(2.4, 0.01, 0.01, 0, 0.42, 0, 0xcfc8b0);
     for (let i = 0; i < 7; i++) { const x = -0.96 + i * 0.32; k.cyl(0.045, 0.045, 0.12, x, 0.31, 0, [0xb9bcb8, 0xa8402e, 0xb9bcb8, 0x55803f][i % 4], 0.12, 0, (i % 3 - 1) * 0.2, 9); k.box(0.005, 0.06, 0.005, x, 0.39, 0, 0xcfc8b0); } return k.build();
   },
+  generator: generatorGeo,
+  flood: () => { // a twin work light on a tripod, shining towards +z
+    const k = new Kit(); for (let i = 0; i < 3; i++) { const a = i * 2.094 + Math.PI; k.cyl(0.016, 0.016, 0.98, Math.sin(a) * 0.19, 0.45, Math.cos(a) * 0.19, 0x33363a, -0.41 * Math.cos(a), 0, 0.41 * Math.sin(a), 6); }
+    k.cyl(0.02, 0.02, 1.15, 0, 1.4, 0, 0x4a4e52, 0, 0, 0, 6).box(0.72, 0.04, 0.04, 0, 1.95, 0, 0x33363a);
+    for (const x of [-0.2, 0.2]) k.box(0.32, 0.24, 0.1, x, FLOOD.y, 0.05, 0xc99a24, FLOOD.tip).box(0.36, 0.02, 0.16, x, FLOOD.y + 0.13, 0.05, 0x2b2d2f, FLOOD.tip);
+    return k.build();
+  },
 };
+const lampGlass = () => { const k = new Kit(); for (const x of [-0.2, 0.2]) k.box(0.27, 0.19, 0.012, x, FLOOD.y - 0.016, 0.106, 0xffffff, FLOOD.tip); return k.build(); };
+/** Where a floodlight shines, in the same form as a flashlight's beam. */
+export interface Beam { from: THREE.Vector3; dir: THREE.Vector4 }
+const POOL = 4;
 export class BuildView {
   private scene: THREE.Scene; private geos = new Map<PlaceKind, THREE.BufferGeometry>(); private at = new Map<number, THREE.Mesh>();
   private mats = [0xffffff, 0xd0c8bc, 0xa2978a, 0x74695e].map(color => vmat({ roughness: 0.85, color }));
   private ok = new THREE.MeshBasicMaterial({ color: 0x8fd06a, transparent: true, opacity: 0.45, depthWrite: false }); private bad = new THREE.MeshBasicMaterial({ color: 0xd4513d, transparent: true, opacity: 0.45, depthWrite: false });
   private ghost: THREE.Mesh | null = null; private kind: PlaceKind | null = null;
-  constructor(scene: THREE.Scene) { this.scene = scene; }
-  private geo(k: PlaceKind) { let g = this.geos.get(k); if (!g) this.geos.set(k, g = GEO[k]()); return g; }
-  update(sim: Sim) {
-    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); this.at.set(id, m); this.scene.add(m); } this.wear(m, b); }
-    for (const [id, m] of this.at) if (!sim.builds.list.has(id)) { this.scene.remove(m); this.at.delete(id); }
+  /** A fixed number of real lights, handed to the nearest lamps: adding lights would recompile every shader. */
+  private lights: THREE.SpotLight[] = []; private glass: THREE.BufferGeometry | null = null; private cold = new THREE.MeshBasicMaterial({ color: 0x3a3d3e }); private hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.5) });
+  private cords: THREE.Mesh | null = null; private cordKey = ''; private wedge: THREE.Mesh;
+  beams: Beam[] = Array.from({ length: POOL }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector4() }));
+  constructor(scene: THREE.Scene) {
+    this.scene = scene;
+    for (let i = 0; i < POOL; i++) { const l = new THREE.SpotLight(0xe6efff, 0, FLOOD.range, FLOOD.angle, 0.5, 1.15); this.lights.push(l); scene.add(l, l.target); }
+    const g = new THREE.CircleGeometry(FLOOD.range * 0.45, 24, Math.PI / 2 - FLOOD.angle * 0.9, FLOOD.angle * 1.8); g.rotateX(Math.PI / 2); // opens towards +z
+    this.wedge = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xf2e9c0, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide })); this.wedge.position.y = 0.05;
   }
-  private wear(m: THREE.Mesh, b: Built) { m.material = this.mats[b.wear]; m.scale.y = 1 - b.wear * 0.13; m.rotation.y = (b.turn ? Math.PI / 2 : 0) + b.wear * 0.02; }
+  private geo(k: PlaceKind) { let g = this.geos.get(k); if (!g) this.geos.set(k, g = GEO[k]()); return g; }
+  /** fx, fz: what the camera looks at. dark: 0 by day to 1 at night. */
+  private power(sim: Sim, time: number, fx: number, fz: number, dark: number) {
+    const { cables } = sim.builds, on = cables.filter(c => c.g.on).map(c => ({ ...c, d: Math.hypot(c.l.x - fx, c.l.z - fz) })).filter(c => c.d < 46).sort((a, b) => a.d - b.d);
+    const lit = new Set(on.map(c => c.l.id)); for (const [id, m] of this.at) if (m.children[0]) (m.children[0] as THREE.Mesh).material = lit.has(id) ? this.hot : this.cold;
+    this.lights.forEach((s, i) => {
+      const c = on[i], b = this.beams[i]; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
+      const a = yawOf('flood', c.l.turn), h = Math.cos(FLOOD.tip); b.from.set(c.l.x + Math.sin(a) * 0.15, FLOOD.y, c.l.z + Math.cos(a) * 0.15); b.dir.set(Math.sin(a) * h, -Math.sin(FLOOD.tip), Math.cos(a) * h, 1);
+      const low = c.g.fuel <= 20 ? 0.7 + 0.3 * Math.sign(Math.sin(time * 13) + Math.sin(time * 7.3) + 0.6) : 1; // running on fumes
+      s.position.copy(b.from); s.target.position.set(b.from.x + b.dir.x * 5, b.from.y + b.dir.y * 5, b.from.z + b.dir.z * 5); s.intensity = (25 + 135 * dark) * low;
+    });
+    const key = cables.map(c => `${c.g.id}-${c.l.id}`).join(); if (key === this.cordKey) return; this.cordKey = key;
+    if (this.cords) { this.scene.remove(this.cords); this.cords.geometry.dispose(); this.cords = null; } if (!cables.length) return;
+    const geos = cables.map(({ g, l }) => { // cables lie loosely on the ground
+      const dx = l.x - g.x, dz = l.z - g.z, w = Math.sin(l.id * 2.4) * 0.12; const at = (k: number, o: number) => new THREE.Vector3(g.x + dx * k - dz * o * w, 0.03, g.z + dz * k + dx * o * w);
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(0, 0), at(0.25, 1), at(0.55, -0.7), at(0.8, 0.5), at(1, 0)]), 26, 0.017, 5);
+    });
+    this.cords = mesh(mergeGeometries(geos)!, this.cordMat, false); this.scene.add(this.cords);
+  }
+  private cordMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 });
+  update(sim: Sim, time: number, fx: number, fz: number, dark: number) {
+    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); if (b.kind === 'flood') m.add(new THREE.Mesh(this.glass ??= lampGlass(), this.cold)); this.at.set(id, m); this.scene.add(m); } this.wear(m, b); }
+    for (const [id, m] of this.at) if (!sim.builds.list.has(id)) { this.scene.remove(m); this.at.delete(id); }
+    for (const b of sim.builds.list.values()) if (b.kind === 'generator') { const m = this.at.get(b.id)!; m.position.y = b.on ? Math.abs(Math.sin(time * 47)) * 0.008 : 0; }
+    this.power(sim, time, fx, fz, dark);
+  }
+  private wear(m: THREE.Mesh, b: Built) { m.material = this.mats[b.wear]; m.scale.y = 1 - b.wear * (b.kind === 'generator' || b.kind === 'flood' ? 0.03 : 0.13); m.rotation.y = yawOf(b.kind, b.turn) + b.wear * 0.02; }
   /** Show where the thing would go; null hides it. */
   preview(kind: PlaceKind | null, x = 0, z = 0, turn = 0, ok = true) {
-    if (kind !== this.kind) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = null; this.kind = kind; if (kind) { this.ghost = new THREE.Mesh(this.geo(kind), this.ok); this.scene.add(this.ghost); } }
+    if (kind !== this.kind) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = null; this.kind = kind; if (kind) { this.ghost = new THREE.Mesh(this.geo(kind), this.ok); if (kind === 'flood') this.ghost.add(this.wedge); this.scene.add(this.ghost); } }
     if (!this.ghost || !kind) return;
-    const f = footprint(kind, x, z, turn); this.ghost.position.set(f.x, 0.02, f.z); this.ghost.rotation.y = turn ? Math.PI / 2 : 0; this.ghost.material = ok ? this.ok : this.bad;
+    const f = footprint(kind, x, z, turn); this.ghost.position.set(f.x, 0.02, f.z); this.ghost.rotation.y = yawOf(kind, turn); this.ghost.material = ok ? this.ok : this.bad;
   }
 }

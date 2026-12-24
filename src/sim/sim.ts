@@ -33,6 +33,8 @@ export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner:
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
+/** Somewhere to siphon fuel from: a car or a pump. h: half its size. left: cans still in it. */
+export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number }
 export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
@@ -253,9 +255,12 @@ export class Sim {
   addProp(kind: PropKind, x: number, z: number, yaw = 0) { return this.spawnProp({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
   removeProp(p: Prop) { p.alive = false; this.untag(p.col); this.world.removeRigidBody(p.body); this.props.splice(this.props.indexOf(p), 1); }
 
+  tanks: Tank[] = []; /** Tanks somebody has taken fuel from. */ tapped = new Set<number>();
+  addTank(x: number, z: number, yaw: number, h: [number, number], car: boolean, left: number) { this.tanks.push({ id: this.tanks.length, x, z, yaw, h, car, left }); }
   addCar(x: number, z: number, yaw: number, color: number, alarm: boolean) {
     const id = this.cars.length;
     this.cars.push({ id, x, z, yaw, color, alarm: alarm ? 0 : -1, hits: 0 });
+    const h = Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663); this.addTank(x, z, yaw, [0.9, 2.15], true, [0, 1, 1, 2][(h >>> 9) & 3]); // its own dice, so it changes nothing else about the world
     this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
   }
   addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[]) {
@@ -524,7 +529,7 @@ export class Sim {
       if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);
     }
     stepProjectiles(this, dt);
-    this.st.update(dt);
+    this.st.update(dt); this.builds.update(dt);
 
     this.stream.update();
     const stale = this.navVer !== this.nav.version;

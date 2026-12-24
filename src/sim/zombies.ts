@@ -188,7 +188,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     z.sees = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw));
-      const range = Math.max(p.light ? 17 : 11, 22 * sim.light) * (p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1) * (z.aware ? 1.4 : 1);
+      const range = Math.max(p.light || sim.builds.lit(p.x, p.z) ? 17 : 11, 22 * sim.light) * (p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1) * (z.aware ? 1.4 : 1);
       if (d < range && (d < 2 || ang < 1.1 || z.aware)) { const h = headOf(p); z.sees = sim.canSee(z.x, 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
     }
     if (z.sees) {
@@ -251,7 +251,17 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   let gx = 0, gz = 0, go = false, speed = z.speed;
   const c = cellAt(z.x, z.z);
   const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
-  if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = p.x - z.x; gz = p.z - z.z; go = true; }
+  // With nobody in sight, a running generator or a burning lamp is the next best thing.
+  const m = z.sees ? null : sim.builds.lure(z.x, z.z);
+  if (m) {
+    const mx = m.x - z.x, mz = m.z - z.z, l = Math.hypot(mx, mz) + 0.01, near = Math.max(0, l - 1);
+    if (sim.nav.clearLine(z.x, z.z, z.x + mx / l * near, z.z + mz / l * near) && sim.canSee(z.x, 1.2, z.z, m.x, 1.2, m.z)) {
+      if (l < reach + 0.1) { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = cellAt(m.x + 0.01, m.z + 0.01); z.bashProp = -1; turn(Math.atan2(mx, mz), 6); return; }
+      gx = mx; gz = mz; go = true;
+    }
+  }
+  if (go) { /* off to break it */ }
+  else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = p.x - z.x; gz = p.z - z.z; go = true; }
   else if (field?.valid && c >= 0) {
     const n = sim.nav.next(field, c);
     if (n >= 0) {
@@ -327,7 +337,8 @@ function bash(sim: Sim, z: Zombie, dmg: number) {
     }
     return;
   }
-  const c = z.bashCell, ob = sim.st.obstacle(c);
+  const c = z.bashCell, ob = sim.st.obstacle(c), m = sim.builds.at.get(c);
+  if (m && (m.kind === 'generator' || m.kind === 'flood')) { sim.builds.damage(m, dmg * (z.type === 'brute' ? 2 : 1), dx, dz); sim.emit({ t: 'bash', x: m.x, z: m.z, mat: 'metal' }); return; }
   if (ob === 'free' || ob === 'solid') return;
   const w = sim.st.windowAt.get(c), door = sim.st.doorAt.get(c), bag = ob === 'vault' && sim.builds.bag(c);
   let mat: Mat = 'wood';

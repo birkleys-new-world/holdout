@@ -234,7 +234,7 @@ export class WorldView {
     }
     if (next && !all) this.build(next);
     for (const [i, v] of this.views) if (edge(sim.stream.chunks[i]) > OUT) this.drop(i, v);
-    this.builds.update(sim);
+    this.builds.update(sim, time, fx, fz, dark);
     this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
 
     for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close.

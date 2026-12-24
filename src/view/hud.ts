@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BUILDS, isPlaceable, strippable } from '../sim/builds.ts';
+import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
 import { CONTAINERS, countOf, ITEMS, itemName } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
@@ -10,7 +10,8 @@ const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up' };
+const DOING: Record<string, string> = { bandage: 'Bandaging', medkit: 'Using medkit', board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -73,7 +74,8 @@ export class Hud {
     this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '') : 'empty'}</span>`).join(''));
     this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
-    this.set('kit', `<span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>`);
+    const gen = [...sim.builds.list.values()].find(b => b.on && Math.hypot(b.x - p.x, b.z - p.z) < POWER.apart);
+    this.set('kit', `<span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
@@ -82,6 +84,12 @@ export class Hud {
     else if (it?.kind === 'loot' && strippable(it.c)) tip = `${E}Hold to break up the empty ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
     else if (it?.kind === 'prop') tip = `${E}Hold to break up the ${it.p.kind}`;
     else if (it?.kind === 'wall') tip = `${E}Hold to mend the wall (2 planks, 4 nails)`;
+    else if (it?.kind === 'tank') tip = it.k.left ? `${E}Hold to siphon fuel` : it.k.car ? 'No fuel left in this car' : 'This pump is dry';
+    else if (it?.kind === 'built' && it.u.kind === 'generator') {
+      const u = it.u, cans = countOf(p.inv, 'fuel'), room = u.fuel <= POWER.tank - POWER.can * 0.5, lamps = sim.builds.cables.filter(c => c.g === u).length;
+      tip = `${u.on ? `${E}Switch off generator` : u.fuel > 0 ? `${E}Start generator` : 'Generator is out of fuel'} (${u.fuel > 0 ? `${clock(Math.ceil(u.fuel / 10) * 10)} of fuel, ` : ''}${lamps} of ${POWER.lamps} lights)${room && cans ? `, hold ${u.fuel > 0 ? '' : E}to add fuel (${cans})` : u.wear && countOf(p.inv, 'scrap') ? ', hold to repair' : !u.on ? ', hold to pack it up' : ''}`;
+    }
+    else if (it?.kind === 'built' && it.u.kind === 'flood' && !it.u.wear) { const s = sim.builds.source(it.u); tip = `${E}Take down floodlight${s ? s.on ? '' : ' (generator is off)' : ` (no power: needs a generator within ${POWER.cable} m)`}`; }
     else if (it?.kind === 'built') tip = `${E}${it.u.wear ? `Hold to repair ${ITEMS[it.u.kind].name.toLowerCase()} (1 ${ITEMS[BUILDS[it.u.kind].fix].name.toLowerCase().replace(/s$/, '')}), tap to take down` : `Take down ${ITEMS[it.u.kind].name.toLowerCase()}`}`;
     else if (it?.kind === 'loot') tip = it.c.searched ? it.c.items.length ? `${E}Open ${CONTAINERS[it.c.kind].name.toLowerCase()}` : `${CONTAINERS[it.c.kind].name} is empty` : `${E}Search ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
     else if (it?.kind === 'item') tip = `${E}Take ${it.g.item.gun ? itemName(it.g.item) : itemName(it.g.item).toLowerCase()}`;

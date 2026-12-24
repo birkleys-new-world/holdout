@@ -354,7 +354,7 @@ export function generate(sim: Sim, seed: number): WorldMap {
       case 'gas': {
         poi('gas', `${name()} Gas`, x, z, 18); fill(x - 13, z - 10, x + 13, z + 10, GROUND.lot);
         building('gas', x, z - 5, 's');
-        for (const a of [-3, 3]) { sim.stream.addSolid({ x: x + a, z: z + 5, yaw: 0, mat: 'metal', kind: 'static', boxes: [[0.3, 0.8, 0.5, 0.8]], look: 'pump' }); }
+        for (const a of [-3, 3]) { sim.stream.addSolid({ x: x + a, z: z + 5, yaw: 0, mat: 'metal', kind: 'static', boxes: [[0.3, 0.8, 0.5, 0.8]], look: 'pump' }); sim.addTank(x + a, z + 5, 0, [0.3, 0.5], false, 4); }
         car(x + 6.5, z + 5, 0.1); if (r.next() < 0.6) car(x - 8, z + 3, 0.7); prop('barrel', x + 10, z - 6, 0); prop('barrel', x + 10.7, z - 5.4, 0);
         W.lamps.push({ x: x - 8, y: 6, z: z + 6, kind: 'street', yaw: 0 }); pop(x, z, 4, 11); break;
       }

@@ -17,7 +17,7 @@ import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { Hud } from './view/hud.ts';
 import { Panels, placeables } from './view/panels.ts';
-import { REACH, whyNot } from './sim/builds.ts';
+import { FLOOD, REACH, turnsOf, whyNot } from './sim/builds.ts';
 import { countOf, ITEMS } from './sim/items.ts';
 import { Pipeline } from './view/post.ts';
 import { flashlightCookie } from './view/textures.ts';
@@ -38,7 +38,7 @@ addEventListener('keydown', e => {
   if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
   const ui = game.panels;
   if (e.code === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
-  if (ui.placing) { if (e.code === 'KeyR') { game.turn ^= 1; return; } if (e.code === 'Escape') { ui.placing = null; return; } }
+  if (ui.placing) { if (e.code === 'KeyR') { game.turn = (game.turn + 1) % turnsOf(ui.placing); return; } if (e.code === 'Escape') { ui.placing = null; return; } }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
   if (e.code === 'Tab' || e.code === 'KeyI') { ui.togglePack(game.p); return; }
   if (e.code === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
@@ -108,6 +108,14 @@ class Game {
   get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return k * k * (3 - 2 * k); }
   /** Everyone's flashlight that is switched on: a friend's beam shows you things too. */
   beams: PlayerView['beam'][] = [];
+  /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
+  private inFlood(x: number, z: number) {
+    for (const { from: f, dir } of this.world.builds.beams) if (dir.w > 0) {
+      const dx = x - f.x, dy = 1 - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
+      if ((Math.hypot(dx, dz) < 1.2 || (l < FLOOD.range * 0.8 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
+    }
+    return false;
+  }
   /** Is any of a standing body at this spot inside a flashlight beam? */
   private inBeam(x: number, z: number) {
     for (const { from: f, dir } of this.beams) for (const y of [0.4, 1, 1.6]) {
@@ -116,9 +124,9 @@ class Game {
     }
     return false;
   }
-  /** Line of sight plus field of view: matches the darkness drawn on screen. */
+  /** Line of sight plus field of view, or lit by a floodlight: matches the darkness drawn on screen. */
   visible = (x: number, z: number) => {
-    const p = this.eye; if (!p.alive) return true;
+    const p = this.eye; if (!p.alive || this.inFlood(x, z)) return true;
     const h = headOf(p), dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz);
     if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
@@ -130,7 +138,7 @@ class Game {
     const ui = this.panels, { p } = this, kind = ui.placing; if (!kind) return;
     const it = p.inv.find(q => q.id === kind); if (!it || !p.alive || p.down > 0 || i.ads) { ui.placing = null; i.ads = i.fire = false; return; }
     const t = -ray.origin.y / ray.direction.y; let dx = ray.origin.x + ray.direction.x * t - p.x, dz = ray.origin.z + ray.direction.z * t - p.z; const l = Math.hypot(dx, dz), m = REACH - 0.1; if (l > m) { dx *= m / l; dz *= m / l; }
-    this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
+    this.turn %= turnsOf(kind); this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
     if (tapped.has('Mouse0') && !p.action) { if (this.spot.why) this.hud.message(this.spot.why); else (i.cmds ??= []).push({ c: 'place', uid: it.uid, x: this.spot.x, z: this.spot.z, turn: this.turn }); }
     i.fire = i.ads = i.reload = false;
   }
@@ -171,7 +179,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake, q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.mask.touch(e.b.cell); else if (e.t === 'blockFix') this.pipe.mask.fixes++; this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
+          this.world.onEvent(e); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible);
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -179,7 +187,7 @@ class Game {
     }
     const a = this.acc / TICK, eye = this.eye, own = eye === p, off = own && rep ? rep.err : { x: 0, z: 0, yaw: 0 };
     const x = eye.px + (eye.x - eye.px) * a + off.x, z = eye.pz + (eye.z - eye.pz) * a + off.z;
-    audio.px = x; audio.pz = z;
+    audio.px = x; audio.pz = z; audio.engine(run ? sim.builds.list.values() : []);
     // A jump this far is a teleport: move the camera and load everything at once.
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, 0, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
@@ -208,7 +216,7 @@ class Game {
     this.light();
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
-    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit, this.beams);
+    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt);

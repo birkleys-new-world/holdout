@@ -6,7 +6,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 5;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 6;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -100,17 +100,17 @@ export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitc
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
-type WireAction = { kind: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; at?: [number, number, number, number] };
+type WireAction = { kind: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
 export interface Busy { a?: WireAction; c?: Player['climb']; r?: Player['reload'] }
 export function packBusy(p: Player): Busy | undefined {
   const o: Busy = {};
-  if (p.action) { const a = p.action; o.a = { kind: a.kind, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id, prop: a.prop, cell: a.cell, u: a.u?.id, at: a.at }; }
+  if (p.action) { const a = p.action; o.a = { kind: a.kind, t: a.t, dur: a.dur, w: a.w?.id, d: a.d?.id, box: a.box?.id, who: a.who?.id, r: a.r?.id, prop: a.prop, cell: a.cell, u: a.u?.id, tank: a.tank, at: a.at }; }
   if (p.climb) o.c = p.climb; if (p.reload) o.r = p.reload;
   return o.a || o.c || o.r ? o : undefined;
 }
 export function unpackBusy(sim: Sim, p: Player, o: Busy | undefined) {
   const a = o?.a;
-  p.action = a ? { kind: a.kind as any, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1], prop: a.prop, cell: a.cell, u: sim.builds.list.get(a.u ?? -1), at: a.at } : null;
+  p.action = a ? { kind: a.kind as any, t: a.t, dur: a.dur, w: sim.st.windows[a.w ?? -1], d: sim.st.doors[a.d ?? -1], box: sim.containers[a.box ?? -1], who: sim.players.get(a.who ?? -1), r: sim.radios[a.r ?? -1], prop: a.prop, cell: a.cell, u: sim.builds.list.get(a.u ?? -1), tank: a.tank, at: a.at } : null;
   p.climb = o?.c ? { ...o.c } : null;
   p.reload = o?.r ? { steps: o.r.steps.map(s => ({ ...s })), i: o.r.i, t: o.r.t } : null;
 }
@@ -159,7 +159,7 @@ export interface WireBox { id: number; /** 2: broken up */ s: 0 | 1 | 2; i?: Wir
 export type WireGround = [id: number, item: WireItem, x: number, z: number, yaw: number];
 export type WireProp = [id: number, kind: string, x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];
 /** The clock, the horde and other things there is one of. */
-export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; clock: number; god: boolean; ammo: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; call: Sim['call'] }
+export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; clock: number; god: boolean; ammo: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; call: Sim['call'] }
 export interface Tail {
   ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;

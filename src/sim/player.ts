@@ -5,11 +5,11 @@ import { CONTAINERS, consume, countOf, gunItem, ITEMS, itemKg, itemName, makeGun
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
-import type { Container, Ground, PingKind, Prop, Sim } from './sim.ts';
+import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
 import { staggerZombie } from './zombies.ts';
 import { launch, type Shot } from './ballistics.ts';
-import { BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, strippable, WALL_COST, whyNot, type Built } from './builds.ts';
+import { BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 
 /** Discrete orders from the inventory and dev screens. */
@@ -36,7 +36,7 @@ export const emptyInput = (): PlayerInput => ({
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell'; dur: number }
 export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'radio'; r: Radio }
-  | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built };
+  | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank };
 
 export interface Player {
   name: string; kills: number;
@@ -55,9 +55,9 @@ export interface Player {
   reload: { steps: ReloadStep[]; i: number; t: number } | null;
   recoilYaw: number; recoilPitch: number; bloom: number; spread: number; kick: number;
   checkT: number; known: number; shoveT: number; throwT: number;
-  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: 'bandage' | 'medkit' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon'; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
-    prop?: number; cell?: number; u?: Built; at?: [uid: number, x: number, z: number, turn: number] } | null;
+    prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
   body: RAPIER.RigidBody; col: RAPIER.Collider; last: PlayerInput; stepDist: number; interact: Interact | null;
   muzzle: Vector3; aimDist: number; grabbed: number;
@@ -141,7 +141,7 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
     case 'craft': { const no = craft(sim, p, c.id, it => carry(p, it)); if (no) say(sim, p, no); else { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); } break; }
     case 'place': {
       const it = p.inv.find(q => q.uid === c.uid); if (!it || !isPlaceable(it.id) || p.action || p.climb || p.prone > 0.5) break;
-      const turn = c.turn ? 1 : 0, no = whyNot(sim, p, it.id, c.x, c.z, turn); if (no) return say(sim, p, no);
+      const ways = turnsOf(it.id), turn = (((Math.trunc(Number(c.turn)) || 0) % ways) + ways) % ways, no = whyNot(sim, p, it.id, c.x, c.z, turn); if (no) return say(sim, p, no);
       p.reload = null; p.open = -1; p.action = { kind: 'place', t: 0, dur: BUILDS[it.id].time, at: [c.uid, c.x, c.z, turn] }; snd(sim, p, 'loot'); break;
     }
     case 'use': {
@@ -277,6 +277,10 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   // Nothing better to do here: mend, pick up or break up what is in front of you.
   for (const u of sim.builds.list.values()) if (Math.abs(u.x - p.x) < 2.5 && Math.abs(u.z - p.z) < 2.5) { // long things: measure to the nearest bit
     const h = BUILDS[u.kind].w * 0.25; consider(u.x + (u.turn ? 0 : clamp(p.x - u.x, -h, h)), u.z + (u.turn ? clamp(p.z - u.z, -h, h) : 0), () => ({ kind: 'built', u }));
+  }
+  for (const k of sim.tanks) if (Math.abs(k.x - p.x) < 4.2 && Math.abs(k.z - p.z) < 4.2) { // nearest point on its side
+    const s = Math.sin(k.yaw), c = Math.cos(k.yaw), dx = p.x - k.x, dz = p.z - k.z, u = clamp(dx * c - dz * s, -k.h[0], k.h[0]), v = clamp(dx * s + dz * c, -k.h[1], k.h[1]);
+    consider(k.x + u * c + v * s, k.z - u * s + v * c, () => ({ kind: 'tank', k }), k.left ? 0 : 0.6);
   }
   for (const o of sim.props) { const t = o.body.translation(); consider(t.x, t.z, () => ({ kind: 'prop', p: o }), 0.1); }
   for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const cell = cellAt(p.x + i * 0.5, p.z + j * 0.5); if (cell >= 0 && sim.st.holed(cell)) consider(cellX(cell), cellZ(cell), () => ({ kind: 'wall', cell }), 0.25); }
@@ -543,9 +547,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (hit('bandage')) heal(sim, p);
   p.interact = p.climb ? null : findInteract(sim, p);
   // Tap or hold: doors and windows do different things for each.
-  const it = p.interact, tap = !inp.use && L.use && p.useT > 0 && p.useT < 0.25;
+  const it = p.interact, tap = !inp.use && L.use && p.useT > 0 && p.useT < 0.25, before = p.useT;
   p.useT = inp.use ? (p.useT < 0 ? -1 : p.useT + dt) : 0;
-  const held = p.useT >= 0.25, planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'), first = held && p.useT < 0.25 + dt;
+  const held = p.useT >= 0.25, planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'), first = held && before < 0.25; // the tick a tap turns into a hold
   if (p.open >= 0) {
     const b = sim.containers[p.open];
     if (Math.hypot(b.x - p.x, b.z - p.z) > 2.3) p.open = -1;
@@ -558,7 +562,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       else if (held && d.target === 0 && d.braces < MAX_BOARDS && planks) p.action = { kind: 'brace', t: 0, dur: 0.8, d };
       else if (held && d.target === 0 && plates && d.plates < d.braces) p.action = { kind: 'plate', t: 0, dur: 1.1, d };
       else if (held && d.target === 0 && d.wear) p.action = { kind: 'repair', t: 0, dur: 0.9, d };
-      else if (held && d.target === 0 && d.braces < MAX_BOARDS) { if (p.useT < 0.25 + dt) say(sim, p, 'No planks to nail it shut'); }
+      else if (held && d.target === 0 && d.braces < MAX_BOARDS) { if (first) say(sim, p, 'No planks to nail it shut'); }
     } else if (it.kind === 'board') {
       const n = sim.st.boardCount(it.w);
       if (tap && n) p.action = { kind: 'pry', t: 0, dur: 0.9, w: it.w };
@@ -583,6 +587,18 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     } else if (it.kind === 'wall') {
       if (held && has([p.inv], WALL_COST)) { p.action = { kind: 'mend', t: 0, dur: 1.6, cell: it.cell }; p.reload = null; }
       else if (first) say(sim, p, 'You need 2 planks and 4 nails to mend this');
+    } else if (it.kind === 'tank') {
+      if (held && it.k.left) { p.action = { kind: 'siphon', t: 0, dur: 2.4, tank: it.k.id }; p.reload = null; if (first) snd(sim, p, 'pour'); }
+    } else if (it.kind === 'built' && it.u.kind === 'generator') {
+      const u = it.u, room = u.fuel <= POWER.tank - POWER.can * 0.5;
+      if (tap) {
+        if (u.on) decide(sim, () => sim.builds.switch(u, false));
+        else if (u.fuel <= 0) say(sim, p, countOf(p.inv, 'fuel') ? 'The tank is empty: hold E to fill it' : 'The tank is empty. Siphon fuel from cars and gas pumps');
+        else { p.action = { kind: 'crank', t: 0, dur: 1.3, u }; p.reload = null; }
+      } else if (held && room && countOf(p.inv, 'fuel')) { p.action = { kind: 'refuel', t: 0, dur: 1.6, u }; p.reload = null; snd(sim, p, 'pour'); }
+      else if (held && u.wear && countOf(p.inv, 'scrap')) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
+      else if (first && !u.on) p.action = { kind: 'pickup', t: 0, dur: 1.6, u };
+      else if (first) say(sim, p, 'Switch it off first');
     } else if (it.kind === 'built') {
       const fix = BUILDS[it.u.kind].fix;
       if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
@@ -597,9 +613,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix', q = a.who;
+    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'siphon', q = a.who;
     if (q && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'pickup' || a.kind === 'place') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank') && moving) || (q && (!q.down || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -618,7 +634,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
           break;
         }
         case 'fix': if (a.u!.alive && a.u!.wear && consume(p.inv, BUILDS[a.u!.kind].fix)) { sim.builds.repair(a.u!); nailed(); } break;
-        case 'pickup': if (a.u!.alive) { sim.builds.remove(a.u!); if (a.u!.wear < 2) give([makeItem(a.u!.kind)]); else say(sim, p, 'Too battered to use again'); snd(sim, p, 'loot'); } break;
+        case 'pickup': if (a.u!.alive) { sim.builds.remove(a.u!); if (a.u!.wear < 2) give([makeItem(a.u!.kind), ...a.u!.fuel >= POWER.can ? [makeItem('fuel', Math.floor(a.u!.fuel / POWER.can))] : []]); else say(sim, p, 'Too battered to use again'); snd(sim, p, 'loot'); } break;
+        case 'crank': sim.builds.switch(a.u!, true); break;
+        case 'refuel': if (a.u!.alive && consume(p.inv, 'fuel')) sim.builds.refuel(a.u!); break;
+        case 'siphon': { const k = sim.tanks[a.tank!]; if (k?.left) { k.left--; sim.tapped.add(k.id); give([makeItem('fuel')]); say(sim, p, k.left ? 'Got a can of fuel. There is more in there' : 'Got a can of fuel. That was the last of it'); sim.noise(p.x, p.z, 6); } break; }
         case 'salvage': {
           const o = a.box ? null : sim.props.find(k => k.id === a.prop), bill = a.box ? strippable(a.box) : o && FROM_PROPS[o.kind]; if (!bill) break;
           const at = a.box ?? o!.body.translation(), x = at.x, z = at.z; if (Math.hypot(x - p.x, z - p.z) > 2.5) break;
