@@ -9,6 +9,8 @@ export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
   /** What is fitted; life left in the suppressor, 100 when new; whether the magazine in it is the bigger kind. */
   att: AttId[]; can: number; big: boolean;
+  /** Dirt from firing, 0 clean to 100 filthy, and what is jammed (see upkeep.ts). */
+  dirt: number; jam: number;
 }
 export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun }
 export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun' | 'mat' | 'build' | 'att'; mag?: GunId; big?: boolean }
@@ -80,7 +82,7 @@ export const VESTS: Partial<Record<ItemId, { block: number; dura: number }>> = {
 
 export const makeGun = (id: GunId, loaded = true): Gun => {
   const d = weapon(id);
-  return { def: d, mag: loaded ? d.capacity : d.feed === 'mag' ? null : 0, chamber: loaded, mode: 0, att: [], can: 0, big: false };
+  return { def: d, mag: loaded ? d.capacity : d.feed === 'mag' ? null : 0, chamber: loaded, mode: 0, att: [], can: 0, big: false, dirt: 0, jam: 0 };
 };
 export const isAtt = (id: string): id is AttId => id === 'suppressor' || id === 'reddot' || id === 'foregrip' || id === 'gunlight';
 export const hasAtt = (g: Gun, a: AttId) => g.att.includes(a);
@@ -218,7 +220,7 @@ const LOOSE: Partial<Record<ContainerKind, [chance: number, t: Roll[]]>> = {
   airdrop: [1, [['suppressor', 5], ['splint', 3, 2, 3],  ['reddot', 3], ['foregrip', 3], ['rifleMagX', 3], ['lmgBox', 3, 1, 2]]],
 };
 export function rareFinds(seed: number, kind: ContainerKind, items: Item[]) {
-  const r = new Rng(seed);
+  const r = new Rng(seed), wear = new Rng(seed ^ 0x5ca1ab1e);
   for (const it of [...items]) if (it.gun) {
     let k = r.next(); const to = OTHER[it.gun.def.id]?.find(([, c]) => (k -= c) < 0)?.[0], was = it.gun.def.ammo;
     if (to) { // swap the ammunition that came with it too
@@ -227,6 +229,7 @@ export function rareFinds(seed: number, kind: ContainerKind, items: Item[]) {
       it.gun.mag = r.int(it.gun.def.capacity) + 1;
     }
     for (const a of it.gun.def.rails) if (r.next() < (a === 'suppressor' ? 0.05 : 0.14)) { it.gun.att.push(a); if (a === 'suppressor') it.gun.can = 40 + r.int(61); }
+    if (kind !== 'airdrop') it.gun.dirt = 10 + wear.int(56); // nobody has looked after it
   }
   const l = LOOSE[kind]; if (l && r.next() < l[0]) for (const it of roll(r, l[1])) { if (it.id === 'suppressor') it.dura = 50 + r.int(51); stash(items, it); }
   return items;

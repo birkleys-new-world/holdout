@@ -206,6 +206,8 @@ export class Audio {
           case 'thud': this.tone(o, 0.5, 'sine', 70, 28, 2); this.nz(o, 0.5, 'lowpass', 800, 90, 1.6); break;
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
           case 'dry': if (this.play(o, 'dry', 0.5, 1.3)) break; this.click(o, 2500, 0.8); break;
+          case 'jam': this.click(o, 1250, 1.3); this.click(o, 2300, 0.8, 0.05); this.nz(o, 0.07, 'bandpass', 900, 500, 0.4, 2, 0.02); break;
+          case 'round': this.click(o, 1900, 0.4); this.nz(o, 0.05, 'bandpass', 1500, 900, 0.18, 2); break;
           case 'click': this.click(o, 2900, 0.45); break;
           case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
           case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;

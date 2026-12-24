@@ -10,11 +10,12 @@ import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
 import { TEAM } from './team.ts';
 
+import { JAM } from '../sim/upkeep.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
-const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round' };
+const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round', unseat: 'Pulling the magazine', clear: 'Clearing the jam', reseat: 'Seating magazine' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
+const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -79,8 +80,8 @@ export class Hud {
     const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (gunCap(gun) || 1);
     const guess = hands ? 'Unarmed' : gun.mag === null ? 'No magazine' : total === 0 ? 'Empty' : f > 0.85 ? 'Full' : f > 0.55 ? 'Over half' : f > 0.25 ? 'Under half' : 'Nearly empty';
     const q = gun.mag === null ? 0 : p.known > 0 ? f : f > 0.85 ? 1 : f > 0.55 ? 0.7 : f > 0.25 ? 0.4 : total ? 0.14 : 0;
-    this.set('ammo', `<strong>${p.known > 0 && gun.mag !== null ? `${gun.mag}<small>${gun.chamber ? '+1' : '+0'}</small>` : guess}</strong>`);
-    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>${gun.att.includes('suppressor') ? `<u style="color:${gun.can < 20 ? 'var(--red)' : 'var(--dim)'}">${gun.can < 20 ? 'Suppressor failing' : 'Suppressor'} ${Math.ceil(gun.can)}%</u>` : ''}`}`);
+    this.set('ammo', `<strong${gun.jam > 0 ? ' style="color:var(--red)"' : ''}>${gun.jam > 0 ? gun.jam === JAM.dud ? 'Misfire' : gun.jam === JAM.double ? 'Double feed' : 'Jammed' : p.known > 0 && gun.mag !== null ? `${gun.mag}<small>${gun.chamber ? '+1' : '+0'}</small>` : guess}</strong>`);
+    this.set('gun', `${d.name}${hands ? '' : `<u>${d.modes[gun.mode]}</u>${gun.att.includes('suppressor') ? `<u style="color:${gun.can < 20 ? 'var(--red)' : 'var(--dim)'}">${gun.can < 20 ? 'Suppressor failing' : 'Suppressor'} ${Math.ceil(gun.can)}%</u>` : ''}${gun.dirt >= 50 ? `<u style="color:${gun.dirt >= 80 ? 'var(--red)' : 'var(--dim)'}">${gun.dirt >= 80 ? 'Filthy' : 'Dirty'}</u>` : ''}`}`);
     const mags = p.inv.filter(i => feeds(d, i.id)).sort((a, b) => (b.rounds ?? 0) - (a.rounds ?? 0)).map(i => (i.rounds ?? 0) / (magCap(i.id) || 1));
     this.set('mags', hands ? '' : d.feed === 'tube' ? `${countOf(p.inv, d.ammo)} ${d.ammo === 'shells' ? 'shells' : 'rounds'}` : mags.length ? mags.slice(0, 12).map(m => `<i><b style="height:${Math.round(m * 100)}%"></b></i>`).join('') + (mags.length > 12 ? ` +${mags.length - 12}` : '') : 'No spare magazines');
     this.set('slots', p.guns.map((g, i) => `<span class="${i === p.cur ? 'on' : ''}">${i + 1} ${g ? g.def.name.replace(' Carbine', '').replace(' Shotgun', '').replace(' Pistol', '').replace(' Machine Gun', '') : 'empty'}</span>`).join(''));
@@ -112,6 +113,7 @@ export class Hud {
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${esc(partner(sim, p)?.name ?? '')}`;
+    if (gun.jam > 0) tip = '<kbd>R</kbd>Clear the jam';
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? p.action.kind === 'treat' ? CARE[p.action.note as Care]?.doing ?? '' : DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);

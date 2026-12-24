@@ -1,17 +1,18 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
-import { fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
+import { magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
 import { canCarry, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
+import { canJam, JAM } from './upkeep.ts';
 import { SPECIALS, specialOf } from './nights.ts';
 import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -76,6 +77,13 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       unhurt(q); q.hp = 100; q.bleed = 0; if (a === 'leg' || a === 'legs') q.wLegL = 85; if (a === 'legs') q.wLegR = 85;
       if (a === 'helper') { if (!legsBroken(p)) p.wLegL = 85; if (canCarry(q, p)) hold(sim, q, p); }
       break;
+    }
+    case 'jam': case 'dirt': { // the gun in hand
+      const g = gunOf(p); if (!canJam(g)) { sim.emit({ t: 'msg', p: p.id, text: `The ${g.def.name} can’t jam` }); break; }
+      if (op === 'dirt') g.dirt = Math.max(0, Math.min(100, n)); else { p.reload = null; if (!g.chamber) g.chamber = true; g.jam = a === 'double' && g.def.feed === 'mag' ? JAM.double : a === 'dud' ? JAM.hidden : JAM.stuck; } break;
+    }
+    case 'mags': { // part-used magazines for the gun in hand (a pistol's if it takes none), and cloth for cleaning
+      const am = gunOf(p).def.ammo, id = ITEMS[am]?.mag ? am : 'pistolMag', c = magCap(id); for (const f of [0.8, 0.6, 0.45, 0.3, 0.2]) p.inv.push(makeItem(id, 1, Math.ceil(c * f))); stash(p.inv, makeItem('cloth', 3)); break;
     }
     case 'bleed': p.bleed = p.bleed ? 0 : 1; break;
     case 'meds': for (const [id, k] of [['bandage', 5], ['splint', 3], ['pills', 4], ['medkit', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;

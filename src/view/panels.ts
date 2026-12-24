@@ -11,6 +11,7 @@ import { TEAM } from './team.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Small silhouettes, 20 x 20. */
+import { nextRound } from '../sim/upkeep.ts';
 const ICON: Record<string, string> = {
   mag: 'M6 2h8l-1 16H7z', shells: 'M3 6h4v11H3zM8 6h4v11H8zM13 6h4v11h-4zM3 3h4v2H3zM8 3h4v2H8zM13 3h4v2h-4z', bandage: 'M3 8a4 4 0 0 1 8-2h6v8h-6a4 4 0 0 1-8-2zm3 2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', medkit: 'M3 5h14v11H3zM9 7v2H7v3h2v2h2v-2h2V9h-2V7z',
   frag: 'M6 8a4.5 5 0 1 0 8 0V6h-2V3H8v3H6z', plank: 'M1 5h18v4H1zM1 11h18v4H1z', vest: 'M5 2l2 3h6l2-3 2 5v11H3V7z', pack: 'M7 3h6v2h2v13H5V5h2zM7 10v4h6v-4z', long: 'M1 8h13l1-1h4v2h-4v1h-3l-1 2H9l-1 3H6l1-4-5 2H1z', pistol: 'M2 5h16v4H9l-1 7H4l1-7H2z',
@@ -26,7 +27,7 @@ const ORDER: ItemId[] = ['gun', 'suppressor', 'reddot', 'foregrip', 'gunlight', 
 
 function detail(i: Item) {
   if (i.id === 'suppressor') return `${Math.ceil(i.dura!)}%`;
-  if (i.gun) return i.gun.mag === null ? 'no magazine' : `${i.gun.mag + +i.gun.chamber} loaded`;
+  if (i.gun) return i.gun.mag === null ? 'no magazine' : `${i.gun.mag + +i.gun.chamber} loaded${i.gun.dirt >= 50 ? ', dirty' : ''}`;
   const m = ITEMS[i.id].mag; if (m) return `${i.rounds}/${magCap(i.id)}`;
   if (VESTS[i.id]) return `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%`;
   return i.n > 1 ? `×${i.n}` : '';
@@ -51,7 +52,8 @@ export class Panels {
     pack.addEventListener('pointerdown', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) return;
       e.preventDefault(); const uid = Number(b.dataset.uid), slot = Number(b.dataset.slot), a = b.dataset.act!, right = e.button === 2;
-      if (a === 'craft') this.queue.push({ c: 'craft', id: b.dataset.id as ItemId });
+      if (a === 'clean') this.queue.push({ c: 'clean', slot }); else if (a === 'repack') this.queue.push({ c: 'repack' });
+      else if (a === 'craft') this.queue.push({ c: 'craft', id: b.dataset.id as ItemId });
       else if (a === 'mine' && !right && !(this.open && !e.shiftKey) && isPlaceable(b.dataset.id as ItemId)) { this.placing = b.dataset.id as PlaceKind; this.closeAll(); }
       else if (a === 'take') this.queue.push({ c: 'take', uid }); else if (a === 'all') this.queue.push({ c: 'takeAll' });
       else if (a === 'mine') this.queue.push(right ? { c: 'drop', uid } : { c: this.open && !e.shiftKey ? 'put' : 'use', uid });
@@ -87,8 +89,8 @@ export class Panels {
     if (this.shown) {
       const b = this.open ? sim.containers[p.open] : null, kg = weightOf(p.inv), cap = capacityOf(p), worn = (k: 'vest' | 'pack', none: string) => { const i = p[k]; return i ? `<button class="it" data-act="${k}" data-uid="${i.uid}">${icon(i)}<span>${itemName(i)}</span><em>${k === 'vest' ? detail(i) : p.mule ? 'No limit' : `${cap} kg`}</em></button>` : `<div class="it none"><span>${none}</span></div>`; };
       const html = (b ? `<section><h2>${CONTAINERS[b.kind].name}</h2><div class="list">${b.items.length ? sorted(b.items).map(i => row(i, 'take')).join('') : '<p>Empty</p>'}</div>${b.items.length ? '<button class="all" data-act="all">Take everything</button>' : ''}</section>` : '')
-        + `<section><h2>Carried</h2><div class="slots">${p.guns.map((g, s) => g ? `<button class="it${s === p.cur ? ' on' : ''}" data-act="gun" data-slot="${s}">${icon({ uid: 0, id: 'gun', n: 1, gun: g })}<span>${g.def.name}</span><em>${s + 1}</em></button>${g.att.length ? `<div class="fits">${g.att.map(a => `<button data-act="part" data-slot="${s}" data-id="${a}" title="Click to take off">${ITEMS[a].name}${a === 'suppressor' ? ` ${Math.ceil(g.can)}%` : ''}</button>`).join('')}</div>` : ''}` : `<div class="it none"><span>${s === 2 ? 'No sidearm' : 'No long gun'}</span><em>${s + 1}</em></div>`).join('')}${worn('vest', 'No armour')}${worn('pack', 'No backpack')}</div>
-        <div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%"></u></i></div><div class="list">${p.inv.length ? sorted(p.inv).map(i => row(i, 'mine')).join('') : '<p>Nothing in your pack</p>'}</div>
+        + `<section><h2>Carried</h2><div class="slots">${p.guns.map((g, s) => g ? `<button class="it${s === p.cur ? ' on' : ''}" data-act="gun" data-slot="${s}">${icon({ uid: 0, id: 'gun', n: 1, gun: g })}<span>${g.def.name}</span><em>${s + 1}</em></button>${g.att.length || g.dirt >= 1 ? `<div class="fits">${g.dirt >= 1 ? `<button data-act="clean" data-slot="${s}" title="Uses 1 cloth"${g.dirt >= 50 ? ' style="color:var(--red)"' : ''}>Clean (${Math.round(g.dirt)}% dirty)</button>` : ''}${g.att.map(a => `<button data-act="part" data-slot="${s}" data-id="${a}" title="Click to take off">${ITEMS[a].name}${a === 'suppressor' ? ` ${Math.ceil(g.can)}%` : ''}</button>`).join('')}</div>` : ''}` : `<div class="it none"><span>${s === 2 ? 'No sidearm' : 'No long gun'}</span><em>${s + 1}</em></div>`).join('')}${worn('vest', 'No armour')}${worn('pack', 'No backpack')}</div>
+        <div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%"></u></i></div><div class="list">${p.inv.length ? sorted(p.inv).map(i => row(i, 'mine')).join('') : '<p>Nothing in your pack</p>'}</div>${nextRound(p.inv) ? '<button class="all" data-act="repack">Repack half-empty magazines (L)</button>' : ''}
         <p class="hint">${b ? 'Click to put in, Shift-click to use' : 'Click to use, equip or place'}. Right-click to drop.${p.guns.some(g => g?.att.length) ? ' Click a part on a gun to take it off.' : ''}</p></section>` + this.recipes(p);
       if (html !== this.cache) { this.cache = html; const l = $('pack').querySelectorAll('.list'), top = [...l].map(x => x.scrollTop); $('pack').innerHTML = html; $('pack').querySelectorAll('.list').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); }
     }

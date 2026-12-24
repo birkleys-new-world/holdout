@@ -289,7 +289,7 @@ export class PlayerView {
     if (p.pump > 0) { const k = clamp(1 - p.pump / gun.def.t.pump, 0, 1); pumpOff = k < 0.25 ? 0 : -Math.sin((k - 0.25) / 0.75 * Math.PI) * 0.11; if (gun.def.id === 'rifle') HL.copy(rackW); HL.add(V.set(0, 0, pumpOff).applyQuaternion(this.gunQ)); }
     const ease = (k: number) => k * k * (3 - 2 * k);
     if (p.reload) {
-      const st = p.reload.steps[p.reload.i], k = clamp(p.reload.t / st.dur, 0, 1);
+      const now = p.reload.steps[p.reload.i], st = { dur: now.dur, name: ({ unseat: 'out', clear: 'rack', reseat: 'in' } as Record<string, string>)[now.name] ?? now.name }, k = clamp(p.reload.t / st.dur, 0, 1);
       if (st.name === 'out' || st.name === 'drop') { HL.copy(grip).lerp(magW, ease(Math.min(1, k * 1.8))); magOff = ease(clamp(k * 2 - 1, 0, 1)) * (st.name === 'drop' ? 0.5 : 0.14); HL.y -= st.name === 'out' ? magOff : 0; }
       else if (st.name === 'stow') { HL.copy(magW).lerp(pouch, ease(k)); magVis = false; }
       else if (st.name === 'in') { if (k < 0.3) HL.copy(pouch); else HL.copy(pouch).lerp(magW, ease((k - 0.3) / 0.7)); magVis = k > 0.82; }

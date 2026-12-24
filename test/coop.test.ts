@@ -181,6 +181,14 @@ test('helping a friend walk over a bad line: starts at once, stays side by side 
   // The hurt one can start it too.
   b.input = { use: true, ax: pa.x, az: pa.z }; net.run(0.1); b.input = {}; net.run(1); assert.equal(pa.carry, b.id); assert.equal(pb.carry, -a.id);
 });
+test('jams, clearing them and repacking stay in step over the network', () => {
+  const { net, bots: [a, b] } = game(2, 8, 8); field(net, 4); const pa = net.real(a); pa.guns = [makeGun('smg'), null, null]; pa.cur = 0; pa.guns[0]!.dirt = 100; pa.inv = [makeItem('smgMag', 1, 9), makeItem('smgMag', 1, 8)]; net.run(0.6); let n = 0;
+  while (!pa.guns[0]!.jam && n++ < 60) { pa.guns[0]!.mag = 30; a.input = { fire: true }; net.run(0.3); } a.input = {}; net.run(0.6);
+  const mine = () => a.rep.me.guns[0]!; assert.ok(pa.guns[0]!.jam); assert.equal(mine().jam, pa.guns[0]!.jam); assert.equal(mine().dirt, 100); if (mine().jam < 0) { a.input = { fire: true }; net.run(0.1); a.input = {}; net.run(0.5); }
+  a.input = { reload: true }; net.run(0.1); a.input = {}; net.run(3); assert.equal(pa.guns[0]!.jam, 0); assert.equal(mine().jam, 0); assert.equal(mine().mag, pa.guns[0]!.mag);
+  a.input = { cmds: [{ c: 'repack' }] }; net.run(4); assert.deepEqual(pa.inv.map(i => i.rounds), [17]); assert.deepEqual(a.rep.me.inv.map(i => i.rounds), [17]); assert.equal(a.rep.me.action, null);
+  const back = a.rep.corrections; assert.ok(back < 5, `${back}`); void b;
+});
 test('down, crawl, revive; then lost, radio rescue and back by parachute', () => {
   const { net, bots: [a, b, c], sim } = game(3); field(net, 1.2); const pa = net.real(a), pb = net.real(b);
   sim.hurtPlayer(pb, 500, 0, 0, 0); net.run(0.5); assert.ok(pb.alive && pb.down > 40 && b.rep.me.down > 40); assert.ok(a.rep.sim.players.get(b.id)!.down > 0);

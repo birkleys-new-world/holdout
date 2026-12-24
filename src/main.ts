@@ -52,6 +52,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Backquote' || e.code === 'F1') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
   if (e.code === 'KeyQ') { game.ping(); return; }
   if (e.code === 'KeyK') { const it = game.p.inv.find(i => i.id === 'pills'); if (it) ui.queue.push({ c: 'use', uid: it.uid }); else game.hud.message('No painkillers'); return; }
+  if (e.code === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
   if (e.code === 'KeyY') { game.setScope(!game.scoped); return; }
   press(e.code);
   if (e.code === 'KeyC') { crouch = !crouch; prone = false; }

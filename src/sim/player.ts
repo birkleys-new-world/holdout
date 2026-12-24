@@ -4,6 +4,7 @@ import { ATTACH, BOUND, GROUPS, HANDS, PLAYER, type AttId } from './config.ts';
 import { bestMelee, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, WOUNDS, worstBreak, type Care } from './injuries.ts';
+import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
@@ -17,7 +18,7 @@ import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
-export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
+export type Cmd = { c: 'take' | 'put' | 'drop' | 'use'; uid: number } | { c: 'takeAll' | 'close' | 'repack' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -38,7 +39,7 @@ export const emptyInput = (): PlayerInput => ({
   mode: false, shove: false, nade: false, light: false, lure: false, use: false, bandage: false, vault: false, slot: -1, lean: 0, prone: false, slow: false,
 });
 
-export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell'; dur: number }
+export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat'; dur: number }
 export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank };
 
@@ -67,7 +68,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -96,7 +97,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
 
 /** What a pack holds with the dev switch for unlimited weight on. */
 export const NO_LIMIT = 1e6;
-const NONE: Gun = { def: HANDS, mag: null, chamber: false, mode: 0, att: [], can: 0, big: false };
+const NONE: Gun = { def: HANDS, mag: null, chamber: false, mode: 0, att: [], can: 0, big: false, dirt: 0, jam: 0 };
 export const gunOf = (p: Player): Gun => p.guns[p.cur] ?? NONE;
 export const capacityOf = (p: Player) => p.mule ? NO_LIMIT : p.pack ? PACKS[p.pack.id]! : POCKETS;
 export const spare = (p: Player) => { const d = gunOf(p).def; return countOf(p.inv, d.ammo) + (d.bigMag ? countOf(p.inv, d.bigMag) : 0); };
@@ -151,6 +152,17 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
       const g = p.guns[c.slot], it = g && unfit(g, c.a); if (!it) break;
       if (!carry(p, it)) put(it); snd(sim, p, 'click'); break;
     }
+    case 'clean': {
+      const g = p.guns[c.slot]; if (!g || p.climb || p.action) break;
+      if (!canJam(g)) return say(sim, p, `The ${g.def.name} doesn’t need it: nothing in it can jam`);
+      if (g.dirt < 1) return say(sim, p, `The ${g.def.name} is clean`);
+      if (countOf(p.inv, 'cloth') < UPKEEP.cloth) return say(sim, p, 'You need cloth to clean a gun');
+      p.reload = null; p.open = -1; p.action = { kind: 'clean', t: 0, dur: UPKEEP.clean, note: String(c.slot) }; snd(sim, p, 'bandage'); break;
+    }
+    case 'repack':
+      if (p.climb || p.action) break;
+      if (!nextRound(p.inv)) return say(sim, p, 'No half-empty magazines to combine');
+      p.reload = null; p.action = { kind: 'repack', t: 0, dur: UPKEEP.round }; snd(sim, p, 'click'); break;
     case 'takeOff': {
       const it = p[c.what]; if (!it) break;
       if (c.what === 'pack' && !p.mule && weightOf(p.inv) > POCKETS) return say(sim, p, 'Empty your pack first: pockets hold 8 kg');
@@ -219,6 +231,7 @@ function pressReload(sim: Sim, p: Player) {
     return;
   }
   p.action = null;
+  if (g.jam > 0) { p.reload = { steps: clearSteps(g), i: 0, t: 0 }; return; }
   if (g.def.feed === 'tube') {
     if (g.mag! >= g.def.capacity && g.chamber) return say(sim, p, 'Fully loaded');
     if (!ammo && !(g.mag && !g.chamber)) return say(sim, p, `No ${name} left`);
@@ -233,7 +246,9 @@ function pressReload(sim: Sim, p: Player) {
 function finishStep(sim: Sim, p: Player, step: ReloadStep) {
   const g = gunOf(p), r = p.reload!;
   switch (step.name) {
-    case 'out': snd(sim, p, 'magout'); break;
+    case 'out': case 'unseat': snd(sim, p, 'magout'); break;
+    case 'clear': if (cleared(g)) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.4, y: gunY(p), z: p.z + Math.cos(p.yaw) * 0.4, yaw: p.yaw, shell: g.def.ammo === 'shells' }); snd(sim, p, 'rack'); break;
+    case 'reseat': snd(sim, p, 'magin'); break;
     case 'stow': if (g.mag) p.inv.push(makeItem(g.big ? g.def.bigMag! : g.def.ammo, 1, g.mag)); g.mag = null; g.big = false; break;
     case 'drop':
       snd(sim, p, 'magout');
@@ -277,6 +292,7 @@ function shoot(sim: Sim, p: Player) {
     if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: false });
   }
   sim.noise(p.x, p.z, d.noise * h.noise);
+  const jam = foul(g, quiet, r); if (jam) { say(sim, p, jam === JAM.double ? 'Double feed: press R to clear it, or switch guns' : 'Jammed: press R to clear it'); snd(sim, p, 'jam'); }
   if (quiet) { // it burns out in the end
     g.can = Math.round((g.can - 100 / (ATTACH.suppressor.shots[d.id] ?? 100)) * 100) / 100;
     if (g.can <= 0) { g.can = 0; g.att = g.att.filter(a => a !== 'suppressor'); say(sim, p, 'Your suppressor has burned out'); snd(sim, p, 'dry'); }
@@ -572,10 +588,12 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   }
 
   // Fire
+  if (hit('fire') && (p.action?.kind === 'repack' || p.action?.kind === 'clean')) p.action = null; // drop it and be ready
   const canFire = p.swap <= 0 && !p.reload && !p.action && !p.climb && p.ready > 0.85 && p.blocked < 0.5 && p.shoveT <= 0.2 && p.throwT <= 0 && p.checkT <= 0 && !busy;
   if (gun === NONE) { if (hit('fire')) inp.shove = true; }
   else if (inp.fire && canFire && p.cool <= 0 && p.pump <= 0 && (mode === 'AUTO' || !L.fire)) {
-    if (gun.chamber) shoot(sim, p);
+    if (gun.jam) { p.cool = 0.25; if (gun.jam < 0 || !L.fire) { say(sim, p, gun.jam < 0 ? 'Misfire: press R to clear it' : 'Jammed: press R to clear it'); snd(sim, p, 'dry'); } if (gun.jam < 0) gun.jam = JAM.dud; }
+    else if (gun.chamber) shoot(sim, p);
     else {
       p.cool = 0.25;
       if (!L.fire) { snd(sim, p, 'dry'); say(sim, p, gun.mag ? 'Chamber empty: press R' : 'Empty: press R'); }
@@ -725,13 +743,15 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.action) {
     const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'siphon', q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
       const nailed = () => { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); };
       decide(sim, () => { switch (a.kind) {
         case 'bandage': case 'medkit': case 'splint': case 'pills': if (consume(p.inv, a.kind)) treat(p, a.kind); break;
+        case 'clean': { const g = p.guns[+a.note!]; if (g && consume(p.inv, 'cloth', UPKEEP.cloth)) { g.dirt = 0; say(sim, p, `The ${g.def.name} is clean`); snd(sim, p, 'rack'); } break; }
+        case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
         case 'treat': { const c = a.note as Care; if (c in CARE && consume(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
@@ -770,6 +790,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'radio': startCall(sim, a.r!); break;
         case 'read': markRead(sim, a.note!, p.id); break;
       } });
+      if (a.kind === 'repack' && nextRound(p.inv)) p.action = { kind: 'repack', t: 0, dur: UPKEEP.round }; // on to the next round
     }
   }
   // Magazines dropped in a hurry are picked up by walking over them.

@@ -69,7 +69,7 @@ Melee weapons are done. The rest, in order:
 1. New zombie types (done): the screamer calls the others and sends the near ones into a frenzy, the crawler lies in wait in the grass and slips under wire, the armoured one wears riot gear that has to be broken or bypassed. Numbers are in `ZOMBIES`, `SCREAM`, `ARMOR` and `CYCLE` in `src/sim/config.ts`.
 2. Suppressors, attachments and more guns (done): revolver, double barrel, AKM and M249; suppressors that burn out, red dots, foregrips, weapon lights and bigger magazines, fitted from the pack. Numbers are in `WEAPONS` and `ATTACH` in `src/sim/config.ts`, finds in `rareFinds` in `src/sim/items.ts`.
 3. Injuries by body part (done): hits land on a part of the body. Legs slow you, arms shake your aim, the body costs stamina, the head blurs your sight. Bandages see to light wounds, splints to broken limbs, painkillers dull it all for a while, and friends can treat each other. A friend with a broken leg can be helped along (tap E), or dragged if both are broken. Rules and numbers are in `src/sim/injuries.ts` and `src/sim/carry.ts`.
-4. Malfunctions and magazine repacking
+4. Malfunctions and magazine repacking (done): guns get dirty as they fire and jam more the longer they are neglected; R clears a jam, cloth cleans the gun, and L combines half-empty magazines. Rules and numbers are in `src/sim/upkeep.ts`.
 5. Fire that spreads
 6. Multi-storey buildings
 
