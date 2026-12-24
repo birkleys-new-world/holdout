@@ -64,10 +64,16 @@ Weighty movement: momentum on starting, stopping and turning, gear weight that s
 
 Endless for now. A radio tower could become a way to win later.
 
-### Phase 4: depth
-- Weapon attachments, suppressors, malfunctions, magazine repacking, melee weapons, more guns
-- Injuries by body part
-- New zombie types, fire that spreads, multi-storey buildings
+### Phase 4: depth (in progress)
+Melee weapons are done. The rest, in order:
+1. New zombie types (done): the screamer calls the others and sends the near ones into a frenzy, the crawler lies in wait in the grass and slips under wire, the armoured one wears riot gear that has to be broken or bypassed. Numbers are in `ZOMBIES`, `SCREAM`, `ARMOR` and `CYCLE` in `src/sim/config.ts`.
+2. Suppressors, attachments and more guns
+3. Injuries by body part
+4. Malfunctions and magazine repacking
+5. Fire that spreads
+6. Multi-storey buildings
+
+Every feature comes with buttons in the dev tools (F1) for trying it at once.
 
 ### Phase 5: world and polish
 - More building types, missions, vehicles

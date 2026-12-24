@@ -8,7 +8,7 @@ import { approach, clamp, Rng, wrap } from './rng.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
 import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
-import { P as PART } from './rig.ts';
+import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
@@ -328,7 +328,7 @@ export function throwNade(sim: Sim, id: number, owner: number, x: number, y: num
 /** An unaware zombie in front of you, close, with its back turned (or crawling): one you can kill quietly. */
 export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: boolean }): Zombie | null {
   for (const z of sim.zombies) {
-    if (z.aware || z.climb || (z.type === 'brute' && !m.brute)) continue;
+    if (z.aware || z.climb || ((z.type === 'brute' || z.mask & HELMET) && !m.brute)) continue;
     const dx = z.x - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d > m.reach + 0.2 || Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 0.9) continue;
     const behind = Math.abs(wrap(Math.atan2(-dx, -dz) - z.yaw)) > 1.75;

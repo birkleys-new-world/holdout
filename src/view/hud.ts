@@ -39,6 +39,9 @@ export class Hud {
     else if (e.t === 'cans') {
       const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 60 || !p.alive) return;
       this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message(d < 4 ? 'Your cans are rattling right here' : `Your cans are rattling to the ${COMPASS[(Math.round(Math.atan2(e.x - p.x, e.z - p.z) / (Math.PI / 4)) + 8) % 8]}`);
+    } else if (e.t === 'sound' && e.id === 'scream') {
+      const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 60 || !p.alive) return;
+      this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message('A screamer is calling the others');
     } else if ((e.t === 'groan' || e.t === 'bash' || e.t === 'glass') && this.pings.length < 24) {
       const d = Math.hypot(e.x - p.x, e.z - p.z), range = (e.t === 'groan' ? 15 : 26) * this.deaf; // you hear what you can't see
       if (d < range && !visible(e.x, e.z)) this.pings.push({ x: e.x, z: e.z, t: 1, loud: e.t === 'groan' ? 1 : 1.7 });

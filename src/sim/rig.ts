@@ -4,6 +4,8 @@ import { Euler, Quaternion, Vector3 } from 'three';
 export const P = { head: 0, chest: 1, pelvis: 2, uarmL: 3, farmL: 4, uarmR: 5, farmR: 6, thighL: 7, shinL: 8, thighR: 9, shinR: 10 };
 export const PARTS = 11;
 export const ALL_PARTS = (1 << PARTS) - 1;
+/** Worn gear rides in the same mask as the body parts, above them: gone from the mask means shot off. */
+export const HELMET = 1 << 11, VEST = 1 << 12;
 export const bit = (...p: number[]) => p.reduce((m, i) => m | (1 << i), 0);
 
 export const HALF_EXT: [number, number, number][] = [
@@ -57,12 +59,30 @@ export interface ZombiePoseInput {
   /** Recoil from a bullet, in body space: push towards +z (front) and +x, and a twist about the spine. */
   flinchZ: number; flinchX: number; twist: number;
   stagger: number; crawl: boolean; climb: number; mask: number;
+  /** On all fours by nature, legs and all. */ low?: boolean; /** Attacks are a scream: head back, arms out. */ scream?: boolean;
 }
 /** attack: 0..1 swing progress. climb: 0..1 vault progress. */
 export function poseZombie(pose: Pose, x: number, z: number, yaw: number, a: ZombiePoseInput) {
   const s = a.scale, sn = Math.sin(a.phase), cs = Math.cos(a.phase);
   const k = ((a.id * 7919) % 100) / 100 - 0.5; // per-zombie asymmetry
   const swing = a.attack > 0 ? Math.sin(Math.min(1, a.attack * 1.6) * Math.PI) : 0;
+  if (a.low) {
+    // Flat to the ground when still, up on hands and feet when it comes for you.
+    const u = a.raise, at = (flat: number, high: number) => flat + (high - flat) * u;
+    setRoot(pose, x, at(0.15, 0.4) * s, z, yaw + sn * 0.08, at(1.5, 1.33), sn * 0.08);
+    setJoint(pose, P.chest, at(-0.08, -0.25) - swing * 0.35, sn * 0.12, -sn * 0.1, s);
+    setJoint(pose, P.head, at(-0.75, -0.95), k * 0.6, k * 0.3, s);
+    // Hands planted under the shoulders, knees drawn up beside the body like a spider's.
+    setJoint(pose, P.uarmL, at(-2.5, -0.6) + sn * 0.5 - swing * 1.4, 0, at(0.45, 0.5), s);
+    setJoint(pose, P.farmL, at(-0.5, -0.75) + swing * 0.4, 0, 0, s);
+    setJoint(pose, P.uarmR, at(-2.3, -0.6) - sn * 0.5 - swing * 1.4, 0, at(-0.45, -0.5), s);
+    setJoint(pose, P.farmR, at(-0.7, -0.75) + swing * 0.4, 0, 0, s);
+    setJoint(pose, P.thighL, at(0.02, -2.35) - sn * 0.4 * u, 0, at(0.3, 0.6), s);
+    setJoint(pose, P.shinL, at(0.05, 1.75) + sn * 0.25 * u, 0, 0, s);
+    setJoint(pose, P.thighR, at(0.02, -2.35) + sn * 0.4 * u, 0, at(-0.2, -0.6), s);
+    setJoint(pose, P.shinR, at(0.05, 1.75) - sn * 0.25 * u, 0, 0, s);
+    return;
+  }
   if (a.crawl) {
     setRoot(pose, x, 0.15 * s, z, yaw, 1.48, sn * 0.12);
     setJoint(pose, P.chest, -0.22 - swing * 0.3, 0, -sn * 0.15, s);
@@ -89,6 +109,14 @@ export function poseZombie(pose: Pose, x: number, z: number, yaw: number, a: Zom
   setJoint(pose, P.farmL, -0.25 - 0.2 * r + swing * 0.1, 0, 0, s);
   setJoint(pose, P.uarmR, lift + sn * 0.25 * (1 - r) - sn * 0.1 - k * 0.45 + a.stagger * 0.6 - Math.abs(a.flinchZ) * 0.35, 0, -0.14 + r * 0.12 - a.stagger * 0.5, s);
   setJoint(pose, P.farmR, -0.3 - 0.25 * r + swing * 0.1, 0, 0, s);
+  if (a.scream && a.attack > 0) {
+    // It rears back drawing breath, then throws itself into it.
+    const t = a.attack, b = t < 0.5 ? t * 2 : 1 - (t - 0.5) * 0.7, shake = t > 0.5 ? Math.sin(t * 160) * 0.05 : 0;
+    setJoint(pose, P.chest, (t < 0.5 ? -0.55 * b : 0.35 * b) + shake, 0, k * 0.2, s);
+    setJoint(pose, P.head, t < 0.5 ? -0.5 * b : -0.75 * b, shake * 2, shake, s);
+    setJoint(pose, P.uarmL, 0.55 * b, 0, 0.85 * b, s); setJoint(pose, P.farmL, -0.9 * b, 0, 0, s);
+    setJoint(pose, P.uarmR, 0.55 * b, 0, -0.85 * b, s); setJoint(pose, P.farmR, -0.9 * b, 0, 0, s);
+  }
   const amp = 0.42 * Math.min(1, g) + run * 0.35;
   setJoint(pose, P.thighL, -sn * amp - up * 1.4, 0, 0.03, s);
   setJoint(pose, P.shinL, 0.1 + Math.max(0, -cs) * 0.75 * Math.min(1.5, g) + up * 1.5, 0, 0, s);

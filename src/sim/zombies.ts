@@ -2,9 +2,9 @@ import { FOG, STORM } from './nights.ts';
 import { headOf } from './player.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { GROUPS, PLAYER, ZOMBIES, type Mat, type ZType } from './config.ts';
+import { ARMOR, GROUPS, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
 import { approach, clamp, wrap } from './rng.ts';
-import { ALL_PARTS, bit, P, Pose, poseZombie } from './rig.ts';
+import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
 import type { Sim } from './sim.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
@@ -17,7 +17,9 @@ export interface Zombie {
   aware: boolean; sees: boolean; alert: number; lost: number;
   /** sus: how sure an unaware zombie is that it saw someone, 0..1. hx, hz, ht: where it heard or smelled something, and how long it keeps looking. */
   sus: number; hx: number; hz: number; ht: number;
-  attackT: number; target: 'player' | 'structure' | null; bashCell: number; bashProp: number; struck: boolean;
+  /** What is left of its riot gear, seconds of frenzy after a scream, and seconds until it can scream again. */
+  helmet: number; vest: number; rage: number; cryT: number;
+  attackT: number; target: 'player' | 'structure' | 'scream' | null; bashCell: number; bashProp: number; struck: boolean;
   stagger: number; staggerAmt: number;
   /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
   flinch: number; flinchAmt: number; fdx: number; fdz: number; twist: number; phase: number; gait: number; raise: number;
@@ -48,14 +50,18 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
   const zb: Zombie = {
     id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
-    mask: ALL_PARTS, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
+    mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
     aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
+  if (type === 'crawler') goLow(zb);
   sim.zombies.push(zb);
   return zb;
 }
+
+/** Down to the ground for good: a crawler, or one that lost a leg. */
+function goLow(z: Zombie) { z.crawl = true; z.col.setShape(new RAPIER.Ball(0.26)); z.col.setTranslationWrtParent({ x: 0, y: -0.6, z: 0 }); }
 
 /** Current pose at simulation positions: the exact geometry bullets are tested against. */
 export function zombiePose(z: Zombie): Pose { return poseAt(z, z.pose, z.x, z.z, z.yaw); }
@@ -64,7 +70,7 @@ export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: numb
   poseZombie(out, x, zz, yaw, {
     flinchZ: (z.fdx * s + z.fdz * c) * f, flinchX: (z.fdx * c - z.fdz * s) * f, twist: z.twist * f,
     id: z.id, scale: z.scale, phase: z.phase, gait: z.gait, raise: z.raise,
-    attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb ? z.climb.t : 0, mask: z.mask,
+    attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb ? z.climb.t : 0, mask: z.mask, low: z.type === 'crawler', scream: z.type === 'screamer',
   });
   return out;
 }
@@ -84,8 +90,16 @@ const vel = new Vector3(), imp = new Vector3();
 export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir: Vector3, impulse: number, blast: boolean, at?: Vector3) {
   if (!z.alive || !(z.mask & (1 << part))) return;
   const pose = zombiePose(z), pos = at ?? pose.p[part], g = GROUP[part];
-  sim.emit({ t: 'blood', x: pos.x, y: pos.y, z: pos.z, dx: dir.x, dy: dir.y, dz: dir.z, amount: clamp(dmg / 45, 0.35, 1.4) });
+  // Riot gear takes most of it until it breaks. Arms and legs are bare.
+  const gear = z.mask & (part === P.head ? HELMET : part === P.chest || part === P.pelvis ? VEST : 0);
+  if (gear) sim.emit({ t: 'impact', x: pos.x, y: pos.y, z: pos.z, nx: -dir.x, ny: 0.3, nz: -dir.z, mat: 'metal', block: -1 });
+  if (!gear || dmg >= 100) sim.emit({ t: 'blood', x: pos.x, y: pos.y, z: pos.z, dx: dir.x, dy: dir.y, dz: dir.z, amount: clamp(dmg / 45, 0.35, 1.4) });
   if (!sim.auth) return;
+  if (gear) {
+    const left = gear === HELMET ? z.helmet -= dmg : z.vest -= dmg;
+    dmg *= blast ? ARMOR.blast : dmg >= 100 ? ARMOR.heavy : ARMOR.thru;
+    if (left <= 0) { z.mask &= ~gear; sim.emit({ t: 'break', x: pos.x, y: pos.y, z: pos.z, mat: 'metal', size: gear === HELMET ? 0.6 : 1 }); }
+  }
   z.hp -= dmg * (g === 'head' || g === null ? 1 : 0.5);
   if (!z.aware) { z.aware = true; z.lost = 0; }
   let head = false;
@@ -104,7 +118,7 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
         if (!z.crawl) { // Lost a leg: it drags itself on.
           z.crawl = true; z.climb = null; z.attackT = 0; z.stagger = 0.7;
           z.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-          z.col.setShape(new RAPIER.Ball(0.26)); z.col.setTranslationWrtParent({ x: 0, y: -0.6, z: 0 });
+          goLow(z);
         }
       }
     }
@@ -180,7 +194,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 
   z.groanT -= dt;
   if (z.groanT <= 0) {
-    z.groanT = r.range(z.aware ? 4 : 7, 14);
+    z.groanT = z.type === 'crawler' ? r.range(18, 40) : r.range(z.aware ? 4 : 7, 14); // crawlers hardly make a sound
     sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: z.aware ? 'alert' : 'idle' });
   }
 
@@ -205,7 +219,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       const bright = p.light || sim.builds.lit(p.x, p.z), range = Math.max(bright ? 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false;
-      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
+      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, z.type === 'crawler' ? 0.6 : 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
       if (look && z.aware) z.sees = true;
       else if (look) {
         // An unaware zombie needs a moment to make you out: less when you are close, standing, lit or moving fast.
@@ -236,7 +250,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       if (z.lost > 9) { z.aware = false; z.alert = 6; }
     }
   }
-  z.alert = Math.max(0, z.alert - dt); z.ht = Math.max(0, z.ht - dt);
+  z.rage = Math.max(0, z.rage - dt); z.cryT = Math.max(0, z.cryT - dt); z.alert = Math.max(0, z.alert - dt); z.ht = Math.max(0, z.ht - dt);
 
   const setV = (vx: number, vz: number, accel: number) => {
     const ex = vx - lv.x, ez = vz - lv.z, e = Math.hypot(ex, ez), a = accel * dt;
@@ -247,8 +261,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const sp = Math.hypot(lv.x, lv.z);
   z.vel = sp;
   z.gait = approach(z.gait, z.crawl ? 1 : clamp(sp / 1.3, 0, 2), dt * 6);
-  z.phase += sp * dt * (z.crawl ? 7 : sp > 2.5 ? 2.5 : 3.4) / z.scale;
-  z.raise = approach(z.raise, z.aware && d < 9 ? 1 : 0.1, dt * 1.6);
+  z.phase += sp * dt * (z.type === 'crawler' ? 3.6 : z.crawl ? 7 : sp > 2.5 ? 2.5 : 3.4) / z.scale;
+  z.raise = approach(z.raise, z.aware && (d < 9 || z.type === 'crawler') ? 1 : 0.1, dt * 1.6);
 
   if (z.stagger > 0) { z.stagger -= dt; setV(0, 0, 7); return; }
 
@@ -256,14 +270,18 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (z.attackT > 0) {
     const hitAt = def.attack * 0.45;
     z.attackT += dt;
-    if (z.target === 'player' && p) {
+    if (z.target === 'scream') {
+      if (p) turn(Math.atan2(p.x - z.x, p.z - z.z), 4);
+      if (!z.struck && z.attackT > def.attack * 0.5) { z.struck = true; scream(sim, z); }
+      setV(0, 0, 8);
+    } else if (z.target === 'player' && p) {
       turn(Math.atan2(p.x - z.x, p.z - z.z), 4);
       if (!z.struck && z.attackT > hitAt) {
         z.struck = true;
         const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw));
         if (d < reach + 0.3 && ang < 0.9 && !p.climb) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
-          const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl ? 0.6 : 1);
+          const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
           sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (p.x - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01));
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
           sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
@@ -278,11 +296,19 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     return;
   }
 
+  // A screamer hangs back where it can see you and calls the rest. Hurt it while it draws breath and the scream comes late; shove or kill it and it never comes.
+  if (z.type === 'screamer' && z.aware && z.sees && p && d < SCREAM.sight && z.cryT <= 0) {
+    z.attackT = 0.001; z.target = 'scream'; z.struck = false; z.cryT = SCREAM.every;
+    sim.emit({ t: 'sound', id: 'inhale', x: z.x, z: z.z }); return;
+  }
+
   if (z.aware && p && d < reach && (z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z))) {
     z.attackT = 0.001; z.target = 'player'; z.struck = false;
     if (r.next() < 0.45) sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'attack' });
     return;
   }
+
+  if (z.type === 'screamer' && z.aware && z.sees && p && d < SCREAM.stand) { turn(Math.atan2(p.x - z.x, p.z - z.z), 4); setV(0, 0, 5); return; }
 
   // Steering
   let gx = 0, gz = 0, go = false, speed = z.speed;
@@ -320,7 +346,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = p.x - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
   if (!go && !z.aware) { // Wander
     z.wanderT -= dt;
-    if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 ? 99 : r.range(-3.1, 3.1); }
+    if (z.type === 'crawler' && z.alert <= 0) z.wanderYaw = 99; // lies in wait
+    else if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 ? 99 : r.range(-3.1, 3.1); }
     if (z.wanderYaw < 10) {
       gx = Math.sin(z.wanderYaw); gz = Math.cos(z.wanderYaw); speed *= 0.4; go = true;
       if (!sim.nav.isOpen(z.x + gx * 0.8, z.z + gz * 0.8)) { z.wanderT = 0; go = false; }
@@ -329,8 +356,10 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (!z.aware && z.alert > 0) speed *= 0.8;
   if (z.type === 'runner') { if (!fast) speed *= 0.36; else if (!z.aware) speed *= 0.3; }
   if (z.aware && z.sees && !z.crawl && d < 6) speed *= 1.0; // once it has seen you it lunges the last few metres
-  if (z.crawl) speed = Math.min(0.75, speed * 0.5);
-  speed *= sim.builds.slow(z.x, z.z);
+  if (z.type === 'crawler') { if (!(z.mask & bit(P.farmL)) || !(z.mask & bit(P.farmR)) || !(z.mask & bit(P.shinL)) || !(z.mask & bit(P.shinR))) speed *= 0.5; }
+  else if (z.crawl) speed = Math.min(0.75, speed * 0.5);
+  if (z.rage > 0) speed *= SCREAM.speed;
+  if (z.type !== 'crawler') speed *= sim.builds.slow(z.x, z.z); // it slips under the wire
   if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
 
   const yaw = Math.atan2(gx, gz);
@@ -348,6 +377,17 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     const h = sim.castRay(z.x, 0.4, z.z, gx / l, 0, gz / l, 0.95, GROUPS.qBullet);
     const tag = h && sim.tags.get(h.collider.handle);
     if (tag && tag.kind === 'prop') { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = -1; z.bashProp = tag.p.id; }
+  }
+}
+
+/** Everyone in earshot knows where you are, and the near ones go into a frenzy. Rain muffles it. */
+function scream(sim: Sim, z: Zombie) {
+  const k = 1 - (1 - STORM.noise) * sim.force('storm');
+  sim.emit({ t: 'sound', id: 'scream', x: z.x, z: z.z });
+  for (const o of sim.zombies) if (o !== z) {
+    const d = Math.hypot(o.x - z.x, o.z - z.z);
+    if (d < SCREAM.carry * k) { o.aware = true; o.lost = 0; o.sus = 0; }
+    if (d < SCREAM.frenzy * k) o.rage = SCREAM.time;
   }
 }
 

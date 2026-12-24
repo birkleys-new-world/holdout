@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { PLAYER } from '../sim/config.ts';
+import { PLAYER, ZOMBIES, type ZType } from '../sim/config.ts';
 import { clamp, Rng, wrap } from '../sim/rng.ts';
-import { jointWorld, P, PARTS, Pose, setJoint, setRoot } from '../sim/rig.ts';
+import { ALL_PARTS, HELMET, jointWorld, P, PARTS, VEST, Pose, setJoint, setRoot } from '../sim/rig.ts';
 import { TEAM } from './team.ts';
 import { gunOf, gunY, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -30,7 +30,13 @@ const GEO = {
   farm: body([[0.1, 0.17, 0.1, 0, 0.075, 0, CLOTH, 0.04], [0.08, 0.15, 0.08, 0, -0.04, 0, SKIN], [0.065, 0.12, 0.09, 0, -0.13, 0.01, SKIN, 0.025]]),
   thigh: body([[0.165, 0.42, 0.175, 0, 0, 0, DARK, 0.065]]),
   shin: body([[0.125, 0.4, 0.135, 0, 0.02, 0, DARK, 0.05], [0.11, 0.09, 0.26, 0, -0.18, 0.05, DARK, 0.04]]),
+  // Riot gear: helmet with a visor over the face, and a plate vest over the chest.
+  helm: body([[0.27, 0.2, 0.3, 0, 0.085, -0.015, CLOTH, 0.095], [0.25, 0.16, 0.14, 0, -0.03, -0.09, CLOTH, 0.05], [0.215, 0.15, 0.03, 0, -0.005, 0.135, SKIN, 0.013], [0.235, 0.03, 0.05, 0, 0.075, 0.13, DARK, 0.012]]),
+  plate: body([[0.43, 0.4, 0.29, 0, -0.01, 0, CLOTH, 0.07], [0.3, 0.26, 0.04, 0, 0.03, 0.15, DARK, 0.015], [0.24, 0.07, 0.02, 0, 0.1, 0.175, SKIN, 0.008], [0.34, 0.09, 0.06, 0, -0.14, 0.15, DARK, 0.02], [0.26, 0.09, 0.02, 0, 0.06, -0.15, SKIN, 0.008], [0.16, 0.07, 0.17, 0.23, 0.17, 0, DARK, 0.03], [0.16, 0.07, 0.17, -0.23, 0.17, 0, DARK, 0.03]]),
 };
+const WORN: [number, number, keyof typeof GEO][] = [[HELMET, P.head, 'helm'], [VEST, P.chest, 'plate']];
+const GEAR = { cloth: new THREE.Color(0x232a33), skin: new THREE.Color(0x9aa0a2), pants: new THREE.Color(0x0d0f12) };
+const WIDE: Record<ZType, number> = { walker: 1, runner: 0.92, brute: 1.28, screamer: 0.8, crawler: 0.9, armored: 1.1 };
 const SLOT: [keyof typeof GEO][] = [['head'], ['chest'], ['pelvis'], ['uarm'], ['farm'], ['uarm'], ['farm'], ['thigh'], ['shin'], ['thigh'], ['shin']];
 const CAP = 330;
 const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), c1 = new THREE.Color();
@@ -41,8 +47,10 @@ function lookOf(seed: number, type: string): Look {
   let l = looks.get(seed);
   if (!l) {
     const r = new Rng(seed + 1), skin = new THREE.Color().setHSL(r.range(0.1, 0.2), r.range(0.08, 0.2), r.range(0.07, 0.13));
-    const cloth = new THREE.Color(type === 'brute' ? r.pick([0x3b3f33, 0x4d3a2c]) : type === 'runner' ? r.pick([0x6f2f2a, 0x74622e, 0x7a4426]) : r.pick([0x4a5560, 0x5d5446, 0x3f4f3c, 0x6a5f58, 0x40465a, 0x707060, 0x5a3f3f, 0x7a7468]));
-    l = { cloth, skin, pants: new THREE.Color(r.pick([0x2b303a, 0x39322a, 0x2d3329, 0x44403a, 0x232326])), blood: r.range(0.15, 0.62) };
+    const cloth = new THREE.Color(type === 'brute' ? r.pick([0x3b3f33, 0x4d3a2c]) : type === 'runner' ? r.pick([0x6f2f2a, 0x74622e, 0x7a4426]) : type === 'screamer' ? r.pick([0xa8a294, 0x9a9c98]) : type === 'crawler' ? r.pick([0x2c2e24, 0x33302a]) : type === 'armored' ? 0x1f262e : r.pick([0x4a5560, 0x5d5446, 0x3f4f3c, 0x6a5f58, 0x40465a, 0x707060, 0x5a3f3f, 0x7a7468]));
+    const pants = new THREE.Color(r.pick([0x2b303a, 0x39322a, 0x2d3329, 0x44403a, 0x232326]));
+    if (type === 'screamer') { skin.setHSL(0.12, 0.1, 0.4); pants.set(0x8d877a); } else if (type === 'armored') pants.set(0x171b21); else if (type === 'crawler') { skin.multiplyScalar(0.7); pants.set(0x26251f); }
+    l = { cloth, skin, pants, blood: type === 'armored' ? r.range(0.08, 0.25) : r.range(0.15, 0.62) };
     looks.set(seed, l);
   }
   return l;
@@ -67,7 +75,7 @@ export class HordeView {
           diffuseColor.rgb *= .72 + .5 * vn(vLoc * 26.); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.06,.006,.004), bl * .9);`);
     };
     for (const k of Object.keys(GEO) as (keyof typeof GEO)[]) {
-      const pair = k === 'head' || k === 'chest' || k === 'pelvis' ? 1 : 2, n = CAP * pair, g = GEO[k].clone();
+      const pair = k === 'uarm' || k === 'farm' || k === 'thigh' || k === 'shin' ? 2 : 1, n = CAP * pair, g = GEO[k].clone();
       const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), b = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), c = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
       g.setAttribute('iSkin', a); g.setAttribute('iPants', b); g.setAttribute('iMisc', c);
       const m = new THREE.InstancedMesh(g, mat, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.setColorAt(0, c1);
@@ -85,6 +93,11 @@ export class HordeView {
       this.skin.get(k)!.setXYZ(n, look.skin.r, look.skin.g, look.skin.b); this.pants.get(k)!.setXYZ(n, look.pants.r, look.pants.g, look.pants.b);
       this.misc.get(k)!.setXY(n, Math.min(1, look.blood + extraBlood), fade);
     }
+    if (mask > ALL_PARTS) for (const [b, i, k] of WORN) if (mask & b && mask & (1 << i)) {
+      const m = this.meshes.get(k)!, n = m.count; if (n >= m.instanceMatrix.count) continue; m.count = n + 1;
+      m.setMatrixAt(n, m4.compose(pose.p[i], pose.q[i], s3.set(scale * wide, scale, scale * wide))); m.setColorAt(n, GEAR.cloth);
+      this.skin.get(k)!.setXYZ(n, GEAR.skin.r, GEAR.skin.g, GEAR.skin.b); this.pants.get(k)!.setXYZ(n, GEAR.pants.r, GEAR.pants.g, GEAR.pants.b); this.misc.get(k)!.setXY(n, look.blood * 0.5, fade);
+    }
   }
   /** visible(x, z) decides whether the local player can see a spot right now. */
   update(sim: Sim, alpha: number, dt: number, visible: (x: number, z: number) => boolean, fx: number, fz: number) {
@@ -97,10 +110,10 @@ export class HordeView {
       let f = this.fade.get(z.id) ?? 0;
       f = clamp(f + (visible(x, zz) ? dt * 9 : -dt * 4), 0, 1); this.fade.set(z.id, f);
       if (f <= 0.02) continue;
-      this.put(poseAt(z, this.pose, x, zz, yaw), z.mask, z.scale, lookOf(z.look, z.type), f, z.type === 'brute' ? 1.28 : z.type === 'runner' ? 0.92 : 1, 1 - z.hp / 125 > 0.3 ? 0.15 : 0);
+      this.put(poseAt(z, this.pose, x, zz, yaw), z.mask, z.scale, lookOf(z.look, z.type), f, WIDE[z.type], 1 - z.hp / ZOMBIES[z.type].hp > 0.3 ? 0.15 : 0);
     }
     for (const id of this.fade.keys()) if (!ids.has(id)) this.fade.delete(id);
-    for (const c of sim.corpses) if (Math.abs(c.pose.p[1].x - fx) < 34 && Math.abs(c.pose.p[1].z - fz) < 34) this.put(c.pose, c.mask, c.scale, lookOf(c.look, c.type), 1, c.type === 'brute' ? 1.28 : 1, 0.12);
+    for (const c of sim.corpses) if (Math.abs(c.pose.p[1].x - fx) < 34 && Math.abs(c.pose.p[1].z - fz) < 34) this.put(c.pose, c.mask, c.scale, lookOf(c.look, c.type), 1, WIDE[c.type], 0.12);
     for (const [k, m] of this.meshes) { m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = this.skin.get(k)!.needsUpdate = this.pants.get(k)!.needsUpdate = this.misc.get(k)!.needsUpdate = true; }
   }
 }

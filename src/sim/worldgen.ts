@@ -121,9 +121,9 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   /** Something solid with its own model (see worldview). */
   const thing = (look: string, x: number, z: number, yaw: number, boxes: number[][], mat: Mat = 'metal') => sim.stream.addSolid({ x, z, yaw, mat, kind: 'static', boxes: boxes as any, look });
   const rock = (x: number, z: number, s: number) => { W.rocks.push({ x, z, s, r: r.range(0, 6) }); sim.stream.addSolid({ x, z, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); };
-  const pop = (x: number, z: number, n: number, spread: number, opt: { runner?: number; brute?: number } = {}) => {
+  const pop = (x: number, z: number, n: number, spread: number, opt: { runner?: number; brute?: number; armored?: number; crawler?: number } = {}) => {
     for (let i = 0; i < n; i++) {
-      const k = r.next(), type: ZType = k < (opt.brute ?? 0) ? 'brute' : k < (opt.brute ?? 0) + (opt.runner ?? 0.06) ? 'runner' : 'walker';
+      const k = r.next(), b = opt.brute ?? 0, q = b + (opt.runner ?? 0.06), a = q + (opt.armored ?? 0), type: ZType = k < b ? 'brute' : k < q ? 'runner' : k < a ? 'armored' : k < a + (opt.crawler ?? 0) ? 'crawler' : 'walker';
       sim.stream.addPop(x + r.range(-spread, spread), z + r.range(-spread, spread), type);
     }
   };
@@ -294,7 +294,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       if (area(q) > 60 && maybe(q === rooms[0] ? 0.45 : 0.12)) W.lamps.push({ x: mx, y: 1.9, z: mz, kind: 'lantern', yaw: 0 });
     }
     const n: Record<BKind, [number, number]> = { house: [0, 3], cabin: [0, 2], store: [3, 6], police: [8, 11], clinic: [7, 10], warehouse: [5, 9], garage: [2, 4], barn: [1, 4], gas: [2, 4], barracks: [4, 6] };
-    for (let i = n[kind][0] + r.int(n[kind][1] - n[kind][0] + 1); i > 0; i--) { const q = r.pick(rooms); pop((q.x0 + q.x1 + 1) / 4, (q.z0 + q.z1 + 1) / 4, 1, Math.min(q.x1 - q.x0, q.z1 - q.z0) / 5, { runner: kind === 'police' || kind === 'barracks' ? 0.2 : 0.08 }); }
+    for (let i = n[kind][0] + r.int(n[kind][1] - n[kind][0] + 1); i > 0; i--) { const q = r.pick(rooms); pop((q.x0 + q.x1 + 1) / 4, (q.z0 + q.z1 + 1) / 4, 1, Math.min(q.x1 - q.x0, q.z1 - q.z0) / 5, { runner: kind === 'police' || kind === 'barracks' ? 0.2 : 0.08, armored: kind === 'police' || kind === 'barracks' ? 0.18 : 0 }); }
     if (kind === 'house' || kind === 'cabin') houses.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, room: rooms[0], b });
     return { rooms, b };
   }
@@ -372,7 +372,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       fill(dx ? (dx > 0 ? b.x1 : b.x0 - 5) : b.x0, dz ? (dz > 0 ? b.z1 : b.z0 - 5) : b.z0, dx ? (dx > 0 ? b.x1 + 5 : b.x0) : b.x1, dz ? (dz > 0 ? b.z1 + 5 : b.z0) : b.z1, GROUND.lot, false);
       const title = k === 'police' ? 'Отдел полиции [Police station]' : k === 'clinic' ? 'Поликлиника [Clinic]' : k === 'store' ? PLACE.store(name()) : PLACE.garage(name());
       poi(k as PoiKind, title, cx, cz, 16, k !== 'garage');
-      pop(cx, cz, k === 'police' || k === 'clinic' ? 5 : 2, 13);
+      pop(cx, cz, k === 'police' || k === 'clinic' ? 5 : 2, 13, k === 'police' ? { armored: 0.3 } : {});
     } else {
       if (r.next() < 0.4) car(b.x1 + 2, cz + r.range(-2, 2), r.range(-0.1, 0.1));
       if (r.next() < 0.5) { const back = l.f === 'n' ? b.z1 + 2 : b.z0 - 2; fence('x', b.x0, b.x1, back, 'wood', [[cx - 1.5, cx + 1.5]]); }
@@ -430,7 +430,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
         for (let i = 0; i < 4; i++) prop('barrel', x + 12 + r.range(-2, 2), z + 12 + r.range(-2, 2), 0); for (let i = 0; i < 6; i++) prop('crate', x + 8 + r.range(-3, 3), z + 5 + r.range(-2, 3), r.range(0, 1));
         sim.addCar(x + 17, z + 4, 0.2, 0x4d5439, false); sim.addCar(x + 3, z + 15, 1.5, 0x4d5439, false);
         for (const [a, b] of [[-20, -3], [20, 12], [0, -6]]) W.lamps.push({ x: x + a, y: 6, z: z + b, kind: 'street', yaw: 0 });
-        pop(x, z, 26, 19, { runner: 0.2, brute: 0.1 }); break;
+        pop(x, z, 26, 19, { runner: 0.2, brute: 0.1, armored: 0.12 }); break;
       }
       case 'gas': {
         poi('gas', PLACE.gas(name()), x, z, 18); fill(x - 13, z - 10, x + 13, z + 10, GROUND.lot);
@@ -577,7 +577,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       for (let k = 0; k < 6; k++) { const a = x + r.range(-6, 6), b = z + r.range(-6, 6); if (!hits(a, b, 2, 2) && !onRoad(a, b, 2, 2)) rock(a, b, r.range(1.2, 2.6)); }
     }
   }
-  for (let i = 0; i < 95; i++) { const x = OX + r.range(-235, 235), z = OZ + r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3); }
+  for (let i = 0; i < 95; i++) { const x = OX + r.range(-235, 235), z = OZ + r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3, { crawler: 0.12 }); }
 
   // --- start: a quiet house or cabin away from the worst of it (tile 0 only) ---
   if (!home0) return W;

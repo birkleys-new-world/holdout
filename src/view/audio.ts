@@ -71,9 +71,9 @@ export class Audio {
   }
   private click(o: Out | null, f: number, vol: number, delay = 0) { this.nz(o, 0.035, 'bandpass', f, f * 0.7, vol, 3, delay); this.tone(o, 0.03, 'square', f * 0.45, f * 0.2, vol * 0.16, delay); }
   private groan(x: number, z: number, mood: string, kind: string) {
-    if (this.groans > 7) return; const o = this.at(x, z, mood === 'attack' ? 0.62 : 0.4, 0.5); if (!o) return; const c = this.ctx!;
+    if (this.groans > 7) return; const o = this.at(x, z, (mood === 'attack' ? 0.62 : 0.4) * (kind === 'crawler' ? 0.45 : 1), 0.5); if (!o) return; const c = this.ctx!;
     // Slowed down a little, which makes the voices bigger and more ragged. Brutes far more.
-    const pitch = (kind === 'brute' ? 0.6 : kind === 'runner' ? 1.08 : 0.85) * (mood === 'alert' ? 1.06 : 1);
+    const pitch = (kind === 'brute' ? 0.6 : kind === 'runner' ? 1.08 : kind === 'screamer' ? 1.4 : kind === 'crawler' ? 1.2 : kind === 'armored' ? 0.72 : 0.85) * (mood === 'alert' ? 1.06 : 1);
     if (this.play(o, mood === 'attack' ? 'attack' : 'idle', mood === 'idle' ? 0.34 : mood === 'alert' ? 0.5 : 0.55, pitch, 0, 0.1)) { this.groans++; setTimeout(() => this.groans--, 1200); return; }
     this.groans++; const dur = mood === 'attack' ? rnd(0.45, 0.75) : rnd(0.9, 1.9); setTimeout(() => this.groans--, dur * 1000);
     const base = (kind === 'brute' ? 46 : kind === 'runner' ? 135 : 78) * rnd(0.85, 1.2) * (mood === 'attack' ? 1.45 : 1);
@@ -203,6 +203,13 @@ export class Audio {
           case 'click': this.click(o, 2900, 0.45); break;
           case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
           case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;
+          case 'inhale': this.nz(o, 0.95, 'bandpass', 500, 2400, 0.9, 1.6, 0, 0.8); this.play(o, 'idle', 0.35, 1.5); break;
+          case 'scream': { // heard far across town, so it falls off slower than other sounds
+            const s = this.at(this.px + (e.x - this.px) * 0.3, this.pz + (e.z - this.pz) * 0.3, 0.5, 0.9);
+            this.play(s, 'attack', 0.7, 1.9, 0, 0.05); this.play(s, 'attack', 0.5, 2.3, 0.18, 0.05);
+            for (const [f, v] of [[760, 0.1], [1130, 0.075], [1547, 0.05]]) { this.tone(s, 0.35, 'sawtooth', f * 0.7, f * 1.25, v, 0, 0.05); this.tone(s, 1.1, 'sawtooth', f * 1.25, f * 0.75, v, 0.3, 0.03); }
+            this.nz(s, 1.3, 'bandpass', 2600, 1500, 0.5, 2.5, 0.05, 0.1); break;
+          }
           case 'genstart': this.nz(o, 0.28, 'bandpass', 700, 2200, 0.7, 1.4, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'sawtooth', 60 + i * 8, 40, 0.4, 0.22 + i * 0.12); break;
           case 'genstop': for (let i = 0; i < 4; i++) this.tone(o, 0.1, 'sawtooth', 50 - i * 6, 28, 0.4 - i * 0.08, i * (0.1 + i * 0.03)); this.click(o, 700, 0.6); break;
           case 'pour': for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(260, 520), rnd(380, 700), 0.12, 0.1 + i * 0.15 + rnd(0, 0.05), 0.02); this.nz(o, 1.5, 'bandpass', 700, 1100, 0.16, 1.2, 0, 0.2); break;

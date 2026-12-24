@@ -505,9 +505,13 @@ export class Sim {
     this.phase = 'night'; this.phaseT = CYCLE.night(n);
     const kind = this.special, siege = kind === 'siege'; this.told = true; this.boltT = 5;
     const count = Math.round(CYCLE.horde(n) * (siege ? SIEGE.horde : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
-    this.toSpawn = Array.from({ length: count }, (): ZType => r.next() < run ? 'runner' : 'walker');
+    this.toSpawn = Array.from({ length: count }, (): ZType => { const k = r.next(); return k < run ? 'runner' : k < run + CYCLE.crawlers(n) ? 'crawler' : 'walker'; });
     for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
     if (siege) for (let i = 0, b = SIEGE.brutes(n); i < b; i++) this.toSpawn.splice(Math.round((i + 0.5) / b * this.toSpawn.length), 0, 'brute'); // some in every wave, the first included
+    // Screamers and armoured ones take the place of ordinary walkers, spread over the waves.
+    for (const [k, c] of [['screamer', CYCLE.screamers(n)], ['armored', CYCLE.armored(n)]] as [ZType, number][]) for (let i = 0; i < c; i++) {
+      const l = this.toSpawn, j = Math.floor((i + (k === 'armored' ? 0.3 : 0.6)) / c * l.length); for (let q = 0; q < l.length; q++) if (l[(j + q) % l.length] === 'walker') { l[(j + q) % l.length] = k; break; }
+    }
     this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
     this.waveDir = r.range(0, 6.283);
     for (const p of this.players.values()) p.light = true;
@@ -525,7 +529,9 @@ export class Sim {
     for (let i = 0; i < 30 + this.day * 8; i++) {
       const x = r.range(-240, 240), z = r.range(-240, 240);
       if (!this.nav.isOpen(x, z) || this.nearestPlayer(x, z).d < 80) continue;
-      this.stream.addPop(x, z, r.next() < CYCLE.runners(this.day) ? 'runner' : r.next() < 0.01 * this.day ? 'brute' : 'walker');
+      if (r.next() < CYCLE.runners(this.day)) { this.stream.addPop(x, z, 'runner'); continue; }
+      const k = r.next(), n = this.day, a = 0.01 * n, b = a + Math.min(0.14, 0.03 * n), c = b + (n < 3 ? 0 : 0.03), e = c + (n < 4 ? 0 : Math.min(0.08, 0.01 * n));
+      this.stream.addPop(x, z, k < a ? 'brute' : k < b ? 'crawler' : k < c ? 'screamer' : k < e ? 'armored' : 'walker');
     }
     for (const p of this.players.values()) { p.light = false; p.downs = 0; }
     this.emit({ t: 'phase', phase: 'day', day: this.day });

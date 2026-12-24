@@ -199,6 +199,7 @@ export class Builds {
   /** A zombie is standing in something. */
   tread(z: Zombie, dt: number) {
     const b = this.at.get(cellAt(z.x, z.z)), { sim } = this; if (!b) return;
+    if (b.kind === 'wire' && z.type === 'crawler') return; // under it
     if (b.kind === 'wire') this.damage(b, dt * (z.type === 'brute' ? 30 : 6));
     else if (b.kind === 'cans') { if (sim.time - b.rang > 5) { b.rang = sim.time; sim.emit({ t: 'cans', x: b.x, z: b.z }); } }
     else if (b.kind === 'spikes' && (sim.tick + z.id) % 24 === 0) {

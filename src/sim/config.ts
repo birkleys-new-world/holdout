@@ -90,7 +90,7 @@ export const PLAYER = {
   eye: 1.6, eyeCrouch: 0.85, eyeProne: 0.4, gunY: 1.38, gunYCrouch: 0.88, gunYProne: 0.3,
 };
 
-export type ZType = 'walker' | 'runner' | 'brute';
+export type ZType = 'walker' | 'runner' | 'brute' | 'screamer' | 'crawler' | 'armored';
 export const ZOMBIES: Record<ZType, {
   hp: number; head: number; limb: number; speed: [number, number]; scale: number;
   dmg: number; reach: number; structure: number; mass: number; attack: number;
@@ -98,7 +98,15 @@ export const ZOMBIES: Record<ZType, {
   walker: { hp: 125, head: 30, limb: 50,  speed: [0.95, 1.7], scale: 1,    dmg: 11, reach: 1.0,  structure: 13, mass: 75,  attack: 1.0 },
   runner: { hp: 85,  head: 28, limb: 38,  speed: [3.6, 4.4],  scale: 0.96, dmg: 8,  reach: 1.0,  structure: 8,  mass: 62,  attack: 0.7 },
   brute:  { hp: 900, head: 170, limb: 340, speed: [1.25, 1.5], scale: 1.32, dmg: 32, reach: 1.35, structure: 75, mass: 230, attack: 1.35 },
+  screamer: { hp: 75, head: 25, limb: 34, speed: [1.5, 1.9],  scale: 1.04, dmg: 5,  reach: 1.0,  structure: 5,  mass: 58,  attack: 2.0 },
+  crawler:  { hp: 80, head: 28, limb: 40, speed: [2.3, 2.8],  scale: 0.95, dmg: 10, reach: 1.05, structure: 9,  mass: 60,  attack: 0.8 },
+  armored:  { hp: 170, head: 30, limb: 60, speed: [0.95, 1.3], scale: 1.05, dmg: 14, reach: 1.0, structure: 18, mass: 110, attack: 1.05 },
 };
+
+/** The scream: how close it wants you, how far it carries, how near the others must be to go into a frenzy, for how long and how fast, and seconds between screams. */
+export const SCREAM = { sight: 20, stand: 9, carry: 45, frenzy: 22, time: 8, speed: 1.35, every: 15 };
+/** Riot gear on the armoured ones. thru: how much of a hit gets past it; heavy: the same for hits of 100 or more (the hunting rifle); blast: for explosions. */
+export const ARMOR = { helmet: 100, vest: 260, thru: 0.12, heavy: 0.6, blast: 0.5 };
 
 // Rapier collision groups: membership in the high 16 bits, filter in the low 16.
 export const G = { WORLD: 1, PLAYER: 2, ZOMBIE: 4, PROP: 8, DEBRIS: 16, RAGDOLL: 32, NADE: 64, OPAQUE: 128 };
@@ -127,5 +135,8 @@ export const CYCLE = {
   horde: (n: number) => 14 + 9 * (n - 1),
   runners: (n: number) => n < 2 ? 0 : Math.min(0.35, 0.05 + 0.035 * n),
   brutes: (n: number) => n < 3 ? 0 : Math.floor(n / 2),
+  crawlers: (n: number) => n < 2 ? 0 : Math.min(0.14, 0.02 * n), // share of the horde, like runners
+  screamers: (n: number) => n < 3 ? 0 : Math.min(4, 1 + Math.floor((n - 3) / 3)),
+  armored: (n: number) => n < 4 ? 0 : Math.min(9, n - 3),
   warn: 45,        // dusk warning
 };
