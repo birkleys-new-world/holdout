@@ -477,8 +477,8 @@ export class Sim {
     // The gear stays where they fell.
     const items: Item[] = [];
     for (const g of p.guns) if (g) items.push(gunItem(g));
-    for (const i of [p.pack, p.vest, ...p.inv]) if (i) stash(items, i);
-    p.guns = [null, null, null]; p.pack = p.vest = null; p.inv = [];
+    for (const i of [p.pack, p.vest, p.melee, ...p.inv]) if (i) stash(items, i);
+    p.guns = [null, null, null]; p.pack = p.vest = p.melee = null; p.inv = [];
     if (items.length) { const c = this.addContainer('bag', p.x, p.z, p.yaw, items); c.searched = true; this.emit({ t: 'container', c }); }
     this.banner(`${p.name} is gone`, 'Call for help on a radio to bring them back');
   }

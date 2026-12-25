@@ -70,12 +70,6 @@ export const MELEE: Partial<Record<ItemId, { dmg: number; reach: number; cost: n
   machete: { dmg: 55, reach: 1.75, cost: 11, stun: 0.5, brute: true },
   axe: { dmg: 80, reach: 1.85, cost: 17, stun: 0.7, brute: true },
 };
-/** The best melee weapon in a pack, by damage. */
-export const bestMelee = (inv: Item[]) => {
-  let best: ItemId | null = null;
-  for (const i of inv) { const m = MELEE[i.id]; if (m && (!best || m.dmg > MELEE[best]!.dmg)) best = i.id; }
-  return best;
-};
 export const PACKS: Partial<Record<ItemId, number>> = { pack1: 15, pack2: 22, pack3: 32 };
 export const POCKETS = 8; // kg with no backpack
 export const VESTS: Partial<Record<ItemId, { block: number; dura: number }>> = { vest1: { block: 0.3, dura: 120 }, vest2: { block: 0.5, dura: 260 } };
@@ -91,6 +85,11 @@ export const magCap = (id: ItemId) => { const m = ITEMS[id].mag; return m ? ITEM
 export const gunCap = (g: Gun) => g.big ? g.def.big! : g.def.capacity;
 /** Does this item load that gun? */
 export const feeds = (d: WeaponDef, id: ItemId) => id === d.ammo || id === d.bigMag;
+/** The magazine a reload goes for: upgraded ones first unless they are under half full, then whichever holds the most. most: only the count matters (holding R). */
+export function nextMag(inv: Item[], d: WeaponDef, most = false): Item | undefined {
+  const up = (i: Item) => +(!most && i.id === d.bigMag && i.rounds! >= d.big! / 2);
+  return inv.filter(i => feeds(d, i.id)).sort((a, b) => up(b) - up(a) || b.rounds! - a.rounds!)[0];
+}
 /** Put an attachment on. Returns the item that comes off (an older suppressor), null if nothing does, or a reason it won't go on. */
 export function fit(g: Gun, it: Item): Item | null | string {
   const a = it.id as AttId; if (!g.def.rails.includes(a)) return `${ITEMS[a].name} doesn’t fit the ${g.def.name}`;

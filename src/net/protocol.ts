@@ -7,7 +7,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 14;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 15;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -57,7 +57,7 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'takeAll': case 'close': case 'repack': return true;
     case 'stowGun': case 'dropGun': case 'clean': return c.slot === 0 || c.slot === 1 || c.slot === 2;
     case 'strip': return (c.slot === 0 || c.slot === 1 || c.slot === 2) && isAtt(c.a);
-    case 'takeOff': return c.what === 'vest' || c.what === 'pack';
+    case 'takeOff': return c.what === 'vest' || c.what === 'pack' || c.what === 'melee';
     case 'ping': return n(c.x) && n(c.z) && ['go', 'danger', 'loot'].includes(c.kind as PingKind);
     case 'dev': return dev && typeof c.op === 'string';
     case 'pick': return typeof c.id === 'string' && c.id.length < 40 && n(c.k);
@@ -97,7 +97,7 @@ export class Reader {
 
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
-export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
+export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
   'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'carry'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb'] as const;
@@ -124,9 +124,9 @@ const unpackGun = (g: WireGun): Gun => ({ def: weapon(g[0]), mag: g[1], chamber:
 export interface WireItem { u: number; id: ItemId; n: number; r?: number; d?: number; g?: WireGun }
 export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 100) / 100, g: i.gun && packGun(i.gun) });
 export const unpackItem = (w: WireItem): Item => { const i: Item = { uid: w.u, id: w.id, n: w.n }; if (w.r !== undefined) i.rounds = w.r; if (w.d !== undefined) i.dura = w.d; if (w.g) i.gun = unpackGun(w.g); return i; };
-export interface Gear { i: WireItem[]; g: (WireGun | null)[]; p?: WireItem; v?: WireItem }
-export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined });
-export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; }
+export interface Gear { i: WireItem[]; g: (WireGun | null)[]; p?: WireItem; v?: WireItem; /** melee */ m?: WireItem }
+export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined, m: p.melee ? packItem(p.melee) : undefined });
+export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; p.melee = g.m ? unpackItem(g.m) : null; }
 
 /** What everyone may know about a player, sent when it changes. */
 export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; /** who they hold on to */ carry: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }

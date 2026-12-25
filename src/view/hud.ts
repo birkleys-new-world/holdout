@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
 import { canCarry, legsBroken, partner } from '../sim/carry.ts';
 import { CARE, careFor, complaint, INJURY, PART, WOUNDS, worstBreak, type Care } from '../sim/injuries.ts';
-import { bestMelee, CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName } from '../sim/items.ts';
+import { CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName, type ItemId } from '../sim/items.ts';
 import { gunOf, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
@@ -13,7 +13,7 @@ import { TEAM } from './team.ts';
 import { JAM } from '../sim/upkeep.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
-const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round', unseat: 'Pulling the magazine', clear: 'Clearing the jam', reseat: 'Seating magazine' };
+const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round', unseat: 'Pulling the magazine', clear: 'Clearing the jam', reseat: 'Seating magazine', most: 'Seating your fullest magazine' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
 const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -29,6 +29,8 @@ export class Hud {
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
   resize(w: number, h: number) { const r = Math.min(devicePixelRatio, 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
   message(s: string) { this.set('msg', s); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
+  /** What G throws. */
+  throws: ItemId = 'frag';
   /** How far sounds carry to you: less in the rain. */
   deaf = 1;
   banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = Math.max(4, b.length * 0.08); }
@@ -88,8 +90,8 @@ export class Hud {
     this.style('magfill', 'height', `${q * 100}%`); this.style('magfill', 'background', q < 0.3 ? '#c8402f' : '#d8d4c4');
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
     const gen = [...sim.builds.list.values()].find(b => b.on && Math.hypot(b.x - p.x, b.z - p.z) < POWER.apart);
-    const mw = bestMelee(p.inv);
-    this.set('kit', `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>Frag ${countOf(p.inv, 'frag')}</span><span><kbd>U</kbd>Bottle ${countOf(p.inv, 'bottle')}</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
+    const mw = p.melee?.id;
+    this.set('kit', `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>${ITEMS[this.throws].name.replace(' grenade', '').replace('Empty b', 'B')} ${countOf(p.inv, this.throws)}</span><span><kbd>Q</kbd>Items</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';

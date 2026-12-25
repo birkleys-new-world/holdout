@@ -73,6 +73,8 @@ Melee weapons are done. The rest, in order:
 5. Fire that spreads
 6. Multi-storey buildings
 
+Controls added along the way: hold Q for medicine and defences, hold G to choose what G throws (`src/view/wheel.ts`), middle mouse to ping, hold R for the magazine with the most rounds. The melee weapon has its own slot. The inventory page is `src/view/pack.ts`.
+
 Every feature comes with buttons in the dev tools (F1) for trying it at once.
 
 ### Phase 5: world and polish

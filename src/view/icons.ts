@@ -1,0 +1,19 @@
+// Small silhouettes for items, used by the inventory and the wheels.
+import { ITEMS, type Item, type ItemId } from '../sim/items.ts';
+
+/** Small silhouettes, 20 x 20. */
+const ICON: Record<string, string> = {
+  mag: 'M6 2h8l-1 16H7z', shells: 'M3 6h4v11H3zM8 6h4v11H8zM13 6h4v11h-4zM3 3h4v2H3zM8 3h4v2H8zM13 3h4v2h-4z', bandage: 'M3 8a4 4 0 0 1 8-2h6v8h-6a4 4 0 0 1-8-2zm3 2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', medkit: 'M3 5h14v11H3zM9 7v2H7v3h2v2h2v-2h2V9h-2V7z',
+  frag: 'M6 8a4.5 5 0 1 0 8 0V6h-2V3H8v3H6z', plank: 'M1 5h18v4H1zM1 11h18v4H1z', vest: 'M5 2l2 3h6l2-3 2 5v11H3V7z', pack: 'M7 3h6v2h2v13H5V5h2zM7 10v4h6v-4z', long: 'M1 8h13l1-1h4v2h-4v1h-3l-1 2H9l-1 3H6l1-4-5 2H1z', pistol: 'M2 5h16v4H9l-1 7H4l1-7H2z',
+  nails: 'M3 2h4v2H6v12l-1 2-1-2V4H3zM8 2h4v2h-1v12l-1 2-1-2V4H8zM13 2h4v2h-1v12l-1 2-1-2V4h-1z', scrap: 'M2 6l7-4 3 5 6-1-2 10-7 2-2-5-4 1z', cloth: 'M3 4h11l3 3v9H6l-3-3zM6 7v6h8V7z', plate: 'M2 4h16v12H2zM4 6v2h2V6zM14 6v2h2V6zM4 12v2h2v-2zM14 12v2h2v-2z', benchkit: 'M1 5h18v3h-2v9h-2v-5H5v5H3V8H1z', sandbag: 'M2 11h7v5H2zM10 11h8v5h-8zM5 5h9v5H5z',
+  knife: 'M2 17l3-5 9-9 3-1-1 4-8 8-2 3zM2 18h3v1H2z', machete: 'M2 18l2-5L14 2l4 1-1 4L7 16l-3 3z', bat: 'M2 17l9-11 4-4 3 3-4 4L4 19z', axe: 'M4 19l8-13 2 1L6 20zM9 2l5-1 5 5-2 4-3-3-4-1z', bottle: 'M8 1h4v5l2 3v10H6V9l2-3z',
+  splint: 'M4 1h4v18H4zM12 1h4v18h-4zM8 5h4v3H8zM8 12h4v3H8z', pills: 'M5 1h10v4H5zM6 6h8v13H6zM8 10v5h4v-5z',
+  suppressor: 'M1 7h13v6H1zM15 8h4v4h-4z', reddot: 'M3 14h14v3H3zM4 3h12v10H4zM6 5v6h8V5zM9 7h2v2H9z', foregrip: 'M3 3h14v4H3zM7 8h6l-1 10H8z', gunlight: 'M1 7h9v6H1zM11 5h4v10h-4zM16 4l3-1v3l-3 1zM16 9h3v2h-3zM16 13l3 1v3l-3-1z',
+  wire: 'M10 2a8 8 0 1 0 .1 0zM10 5a5 5 0 1 1-.1 0zM9 0h2v4H9zM9 16h2v4H9zM0 9h4v2H0zM16 9h4v2h-4z', spikes: 'M1 14h18v3H1zM2 13l2-9 2 9zM8 13l2-9 2 9zM14 13l2-9 2 9z', cans: 'M0 3h20v1H0zM2 6h5v9H2zM8 8h5v9H8zM14 6h5v9h-5z',
+  fuel: 'M4 5h9l3 3v10H4zM6 2h5v2H6zM7 8l6 7h-2L5 8z', generator: 'M1 3h18v2H1zM2 6h16v4H2zM3 11h7v5H3zM11 11h6v5h-6zM1 17h18v2H1z', flood: 'M2 2h7v6H2zM11 2h7v6h-7zM9 9h2v5l5 5h-3l-3-3-3 3H4l5-5z',
+};
+export const icon = (i: Item) => `<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="${ICON[i.gun ? (i.gun.def.side ? 'pistol' : 'long') : ITEMS[i.id].mag ? 'mag' : i.id === 'r308' || i.id === 'r357' ? 'shells' : i.id.startsWith('vest') ? 'vest' : i.id.startsWith('pack') ? 'pack' : i.id]}"/></svg>`;
+/** An item's icon, by kind of item. */
+export const svg = (id: ItemId) => icon({ uid: 0, id, n: 1 });
+/** The same, without the svg around it. */
+export const iconOf = (id: ItemId) => svg(id).replace(/<\/?svg[^>]*>/g, '');

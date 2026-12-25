@@ -1,43 +1,17 @@
 // Full-screen and side panels: pack and containers, the map, and the dev tools. They only read state and send commands.
+import type { Camera } from 'three';
 import { GRID, WEAPONS, type AttId } from '../sim/config.ts';
-import { benchAt, isPlaceable, RECIPES, type PlaceKind } from '../sim/builds.ts';
-import { CONTAINERS, countOf, ITEMS, itemKg, itemName, magCap, VESTS, weightOf, type Item, type ItemId } from '../sim/items.ts';
-import { capacityOf, type Cmd, type Player } from '../sim/player.ts';
+import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
+import { countOf, ITEMS, type ItemId } from '../sim/items.ts';
+import type { Cmd, Player } from '../sim/player.ts';
 import { SEEN, type Sim } from '../sim/sim.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { lost } from '../sim/rescue.ts';
+import { lootPage, packInfo, packPage, type Over, type PackView } from './pack.ts';
 import { TEAM } from './team.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-/** Small silhouettes, 20 x 20. */
-import { nextRound } from '../sim/upkeep.ts';
-const ICON: Record<string, string> = {
-  mag: 'M6 2h8l-1 16H7z', shells: 'M3 6h4v11H3zM8 6h4v11H8zM13 6h4v11h-4zM3 3h4v2H3zM8 3h4v2H8zM13 3h4v2h-4z', bandage: 'M3 8a4 4 0 0 1 8-2h6v8h-6a4 4 0 0 1-8-2zm3 2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', medkit: 'M3 5h14v11H3zM9 7v2H7v3h2v2h2v-2h2V9h-2V7z',
-  frag: 'M6 8a4.5 5 0 1 0 8 0V6h-2V3H8v3H6z', plank: 'M1 5h18v4H1zM1 11h18v4H1z', vest: 'M5 2l2 3h6l2-3 2 5v11H3V7z', pack: 'M7 3h6v2h2v13H5V5h2zM7 10v4h6v-4z', long: 'M1 8h13l1-1h4v2h-4v1h-3l-1 2H9l-1 3H6l1-4-5 2H1z', pistol: 'M2 5h16v4H9l-1 7H4l1-7H2z',
-  nails: 'M3 2h4v2H6v12l-1 2-1-2V4H3zM8 2h4v2h-1v12l-1 2-1-2V4H8zM13 2h4v2h-1v12l-1 2-1-2V4h-1z', scrap: 'M2 6l7-4 3 5 6-1-2 10-7 2-2-5-4 1z', cloth: 'M3 4h11l3 3v9H6l-3-3zM6 7v6h8V7z', plate: 'M2 4h16v12H2zM4 6v2h2V6zM14 6v2h2V6zM4 12v2h2v-2zM14 12v2h2v-2z', benchkit: 'M1 5h18v3h-2v9h-2v-5H5v5H3V8H1z', sandbag: 'M2 11h7v5H2zM10 11h8v5h-8zM5 5h9v5H5z',
-  knife: 'M2 17l3-5 9-9 3-1-1 4-8 8-2 3zM2 18h3v1H2z', machete: 'M2 18l2-5L14 2l4 1-1 4L7 16l-3 3z', bat: 'M2 17l9-11 4-4 3 3-4 4L4 19z', axe: 'M4 19l8-13 2 1L6 20zM9 2l5-1 5 5-2 4-3-3-4-1z', bottle: 'M8 1h4v5l2 3v10H6V9l2-3z',
-  splint: 'M4 1h4v18H4zM12 1h4v18h-4zM8 5h4v3H8zM8 12h4v3H8z', pills: 'M5 1h10v4H5zM6 6h8v13H6zM8 10v5h4v-5z',
-  suppressor: 'M1 7h13v6H1zM15 8h4v4h-4z', reddot: 'M3 14h14v3H3zM4 3h12v10H4zM6 5v6h8V5zM9 7h2v2H9z', foregrip: 'M3 3h14v4H3zM7 8h6l-1 10H8z', gunlight: 'M1 7h9v6H1zM11 5h4v10h-4zM16 4l3-1v3l-3 1zM16 9h3v2h-3zM16 13l3 1v3l-3-1z',
-  wire: 'M10 2a8 8 0 1 0 .1 0zM10 5a5 5 0 1 1-.1 0zM9 0h2v4H9zM9 16h2v4H9zM0 9h4v2H0zM16 9h4v2h-4z', spikes: 'M1 14h18v3H1zM2 13l2-9 2 9zM8 13l2-9 2 9zM14 13l2-9 2 9z', cans: 'M0 3h20v1H0zM2 6h5v9H2zM8 8h5v9H8zM14 6h5v9h-5z',
-  fuel: 'M4 5h9l3 3v10H4zM6 2h5v2H6zM7 8l6 7h-2L5 8z', generator: 'M1 3h18v2H1zM2 6h16v4H2zM3 11h7v5H3zM11 11h6v5h-6zM1 17h18v2H1z', flood: 'M2 2h7v6H2zM11 2h7v6h-7zM9 9h2v5l5 5h-3l-3-3-3 3H4l5-5z',
-};
-const icon = (i: Item) => `<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="${ICON[i.gun ? (i.gun.def.side ? 'pistol' : 'long') : ITEMS[i.id].mag ? 'mag' : i.id === 'r308' || i.id === 'r357' ? 'shells' : i.id.startsWith('vest') ? 'vest' : i.id.startsWith('pack') ? 'pack' : i.id]}"/></svg>`;
-const ORDER: ItemId[] = ['gun', 'suppressor', 'reddot', 'foregrip', 'gunlight', 'rifleMagX', 'rifleMag', 'akMagX', 'akMag', 'lmgBox', 'smgMagX', 'smgMag', 'pistolMagX', 'pistolMag', 'shells', 'r308', 'r357', 'medkit', 'bandage', 'splint', 'pills', 'frag', 'plank', 'vest2', 'vest1', 'pack3', 'pack2', 'pack1', 'benchkit', 'plate', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood', 'fuel', 'nails', 'scrap', 'cloth'];
-
-function detail(i: Item) {
-  if (i.id === 'suppressor') return `${Math.ceil(i.dura!)}%`;
-  if (i.gun) return i.gun.mag === null ? 'no magazine' : `${i.gun.mag + +i.gun.chamber} loaded${i.gun.dirt >= 50 ? ', dirty' : ''}`;
-  const m = ITEMS[i.id].mag; if (m) return `${i.rounds}/${magCap(i.id)}`;
-  if (VESTS[i.id]) return `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%`;
-  return i.n > 1 ? `×${i.n}` : '';
-}
-const row = (i: Item, act: string) => {
-  const m = ITEMS[i.id].mag, f = m ? i.rounds! / magCap(i.id) : -1;
-  return `<button class="it" data-act="${act}" data-uid="${i.uid}" data-id="${i.id}">${icon(i)}<span>${esc(itemName(i))}${i.gun?.att.length ? ` +${i.gun.att.length}` : ''}</span><em>${detail(i)}</em><small>${itemKg(i).toFixed(1)}</small>${f >= 0 ? `<i style="width:${f * 100}%"></i>` : ''}</button>`;
-};
-const sorted = (l: Item[]) => [...l].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id) || (b.rounds ?? 0) - (a.rounds ?? 0) || a.uid - b.uid);
-
 /** Things you can put up, in the order N goes through them. */
 export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood'] as PlaceKind[]).filter(k => countOf(p.inv, k));
 
@@ -49,16 +23,20 @@ export class Panels {
   constructor(sim: Sim) {
     this.sim = sim; this.fog.width = this.fog.height = SEEN;
     const pack = $('pack');
+    pack.addEventListener('pointerover', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); this.hover = b ? { ...b.dataset } : null; });
+    pack.addEventListener('pointerleave', () => { this.hover = null; });
     pack.addEventListener('pointerdown', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) return;
       e.preventDefault(); const uid = Number(b.dataset.uid), slot = Number(b.dataset.slot), a = b.dataset.act!, right = e.button === 2;
-      if (a === 'clean') this.queue.push({ c: 'clean', slot }); else if (a === 'repack') this.queue.push({ c: 'repack' });
+      if (a === 'tab') { this.view.tab = b.dataset.id as PackView['tab']; this.view.make = false; } else if (a === 'make') this.view.make = !this.view.make;
+      else if (a === 'fit') this.queue.push({ c: 'use', uid, slot });
+      else if (a === 'clean') this.queue.push({ c: 'clean', slot }); else if (a === 'repack') this.queue.push({ c: 'repack' });
       else if (a === 'craft') this.queue.push({ c: 'craft', id: b.dataset.id as ItemId });
-      else if (a === 'mine' && !right && !(this.open && !e.shiftKey) && isPlaceable(b.dataset.id as ItemId)) { this.placing = b.dataset.id as PlaceKind; this.closeAll(); }
+      else if (a === 'mine' && !right && !this.open && isPlaceable(b.dataset.id as ItemId)) { this.placing = b.dataset.id as PlaceKind; this.closeAll(); }
       else if (a === 'take') this.queue.push({ c: 'take', uid }); else if (a === 'all') this.queue.push({ c: 'takeAll' });
       else if (a === 'mine') this.queue.push(right ? { c: 'drop', uid } : { c: this.open && !e.shiftKey ? 'put' : 'use', uid });
       else if (a === 'part') this.queue.push({ c: 'strip', slot, a: b.dataset.id as AttId });
-      else if (a === 'gun') this.queue.push({ c: right ? 'dropGun' : 'stowGun', slot }); else if (a === 'vest' || a === 'pack') this.queue.push({ c: 'takeOff', what: a });
+      else if (a === 'gun') this.queue.push({ c: right ? 'dropGun' : 'stowGun', slot }); else if (a === 'vest' || a === 'pack' || a === 'melee') this.queue.push({ c: 'takeOff', what: a });
     });
     $('devpanel').addEventListener('pointerdown', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]'); if (!b) return;
@@ -66,6 +44,7 @@ export class Panels {
     });
     ($('tp') as HTMLSelectElement).addEventListener('change', e => { const s = e.target as HTMLSelectElement, p = sim.map.pois[+s.value]; if (p) this.queue.push({ c: 'dev', op: 'tp', a: p.x, b: p.z }); s.value = ''; s.blur(); });
     $('mapcv').addEventListener('pointerdown', e => {
+      if (e.button === 1) return; // the middle button pings
       const r = (e.target as HTMLElement).getBoundingClientRect(), x = ((e.clientX - r.left) / r.width - 0.5) * 512, z = ((e.clientY - r.top) / r.height - 0.5) * 512;
       if (e.shiftKey && this.dev) { this.queue.push({ c: 'dev', op: 'tp', a: x, b: z }); return; }
       this.marker = e.button === 2 || (this.marker && Math.hypot(this.marker.x - x, this.marker.z - z) < 9) ? null : { x, z };
@@ -76,7 +55,7 @@ export class Panels {
     $('tp').innerHTML = '<option value="">Teleport to…</option>' + sim.map.pois.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     $('seedno').textContent = String(sim.map.seed);
   }
-  private open = false;
+  private open = false; private view: PackView = { tab: 'all', make: false }; private at = ''; private info = ''; private hover: Over | null = null; private loot = '';
   /** True while the mouse belongs to a panel instead of the gun. */
   get busy() { return this.shown || this.map; }
   closeAll() { const any = this.shown || this.map || this.dev; if (this.shown) this.queue.push({ c: 'close' }); this.pack = this.map = this.dev = false; return any; }
@@ -86,26 +65,28 @@ export class Panels {
     const { sim } = this;
     this.open = p.open >= 0; this.shown = (this.pack || this.open) && p.alive; if (this.open) this.map = false;
     $('pack').classList.toggle('show', this.shown); $('mapwrap').classList.toggle('show', this.map); $('devpanel').classList.toggle('show', this.dev); document.body.classList.toggle('mouse', this.busy || this.dev);
+    document.body.classList.toggle('packed', this.shown); if (!this.shown) { this.at = ''; this.hover = null; }
     if (this.shown) {
-      const b = this.open ? sim.containers[p.open] : null, kg = weightOf(p.inv), cap = capacityOf(p), worn = (k: 'vest' | 'pack', none: string) => { const i = p[k]; return i ? `<button class="it" data-act="${k}" data-uid="${i.uid}">${icon(i)}<span>${itemName(i)}</span><em>${k === 'vest' ? detail(i) : p.mule ? 'No limit' : `${cap} kg`}</em></button>` : `<div class="it none"><span>${none}</span></div>`; };
-      const html = (b ? `<section><h2>${CONTAINERS[b.kind].name}</h2><div class="list">${b.items.length ? sorted(b.items).map(i => row(i, 'take')).join('') : '<p>Empty</p>'}</div>${b.items.length ? '<button class="all" data-act="all">Take everything</button>' : ''}</section>` : '')
-        + `<section><h2>Carried</h2><div class="slots">${p.guns.map((g, s) => g ? `<button class="it${s === p.cur ? ' on' : ''}" data-act="gun" data-slot="${s}">${icon({ uid: 0, id: 'gun', n: 1, gun: g })}<span>${g.def.name}</span><em>${s + 1}</em></button>${g.att.length || g.dirt >= 1 ? `<div class="fits">${g.dirt >= 1 ? `<button data-act="clean" data-slot="${s}" title="Uses 1 cloth"${g.dirt >= 50 ? ' style="color:var(--red)"' : ''}>Clean (${Math.round(g.dirt)}% dirty)</button>` : ''}${g.att.map(a => `<button data-act="part" data-slot="${s}" data-id="${a}" title="Click to take off">${ITEMS[a].name}${a === 'suppressor' ? ` ${Math.ceil(g.can)}%` : ''}</button>`).join('')}</div>` : ''}` : `<div class="it none"><span>${s === 2 ? 'No sidearm' : 'No long gun'}</span><em>${s + 1}</em></div>`).join('')}${worn('vest', 'No armour')}${worn('pack', 'No backpack')}</div>
-        <div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%"></u></i></div><div class="list">${p.inv.length ? sorted(p.inv).map(i => row(i, 'mine')).join('') : '<p>Nothing in your pack</p>'}</div>${nextRound(p.inv) ? '<button class="all" data-act="repack">Repack half-empty magazines (L)</button>' : ''}
-        <p class="hint">${b ? 'Click to put in, Shift-click to use' : 'Click to use, equip or place'}. Right-click to drop.${p.guns.some(g => g?.att.length) ? ' Click a part on a gun to take it off.' : ''}</p></section>` + this.recipes(p);
-      if (html !== this.cache) { this.cache = html; const l = $('pack').querySelectorAll('.list'), top = [...l].map(x => x.scrollTop); $('pack').innerHTML = html; $('pack').querySelectorAll('.list').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); }
+      // At a workbench you come to build; its store is in the window beside it.
+      const box = this.open ? sim.containers[p.open] : null, key = `${p.open}`; if (key !== this.at) { this.at = key; this.view.make = box ? box.kind === 'bench' : !!benchAt(sim, p); }
+      // Rewriting a list would lose how far down it was scrolled.
+      const put = (id: string, html: string) => { const l = $(id).querySelectorAll('.scroll'), top = [...l].map(x => x.scrollTop); $(id).innerHTML = html; $(id).querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); };
+      const html = packPage(sim, p, this.view), loot = lootPage(sim, p);
+      if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot);
+      const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = this.info = info;
     }
     if (this.dev) { $('god').classList.toggle('on', sim.dev.god); $('inf').classList.toggle('on', sim.dev.ammo); document.querySelectorAll<HTMLElement>('[data-op=clock]').forEach(b => b.classList.toggle('on', +b.dataset.a! === sim.dev.clock)); $('weight').classList.toggle('on', sim.dev.weight); $('ghost').classList.toggle('on', sim.dev.ghost); for (const k of ['speed', 'build'] as const) document.querySelectorAll<HTMLElement>(`[data-op=${k}]`).forEach(b => b.classList.toggle('on', +b.dataset.a! === sim.dev[k])); document.querySelectorAll<HTMLElement>('[data-op=special]').forEach(b => b.classList.toggle('on', b.dataset.a === (sim.special ?? 'none') && (sim.told || !!sim.special))); $('devday').textContent = String(sim.day); $('dminus').dataset.a = String(sim.day - 1); $('dplus').dataset.a = String(sim.day + 1); }
     if (this.map && (this.mapT -= dt) <= 0) { this.mapT = 0.1; this.drawMap(p); }
   }
 
-  private recipes(p: Player) {
-    const bench = benchAt(this.sim, p), have = (id: ItemId) => countOf(p.inv, id) + (bench ? countOf(bench.items, id) : 0);
-    const one = (r: typeof RECIPES[number]) => {
-      const cost = (Object.entries(r.cost) as [ItemId, number][]).map(([id, n]) => `<u class="${have(id) < n ? 'no' : ''}">${n} ${id === 'plank' ? (n > 1 ? 'planks' : 'plank') : ITEMS[id].name.toLowerCase().replace(' metal', '')}</u>`).join(', ');
-      return `<button class="it make" data-act="craft" data-id="${r.id}">${icon({ uid: 0, id: r.id, n: 1 })}<span>${ITEMS[r.id].name}<small>${r.note}</small></span><em>${cost}</em></button>`;
-    };
-    const far = RECIPES.filter(r => r.bench), any = RECIPES.filter(r => !r.bench);
-    return `<section class="build"><h2>Build</h2><div class="list">${(bench ? [...far, ...any] : any).map(one).join('')}</div><p class="hint">${bench ? 'Uses what you carry and what is stored in the bench' : 'Stand at a workbench to make plates, traps, sandbags, a generator and lights'}. Hold E on furniture to break it up for materials.</p></section>`;
+  /** Keep the loot window beside the box being searched: on the side away from you when there is room, and clear of the inventory. */
+  placeLoot(p: Player, cam: Camera) {
+    const c = this.shown && this.open ? this.sim.containers[p.open] : null; if (!c) return;
+    const el = $('loot'), at = (x: number, z: number) => { const v = cam.position.clone().set(x, 0.7, z).project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
+    const m = at(c.x, c.z), gap = Math.abs(at(c.x + 0.6, c.z).x - m.x) + 14, w = el.offsetWidth, h = el.offsetHeight, inv = $('packmain').getBoundingClientRect();
+    let right = m.x >= at(p.x, p.z).x - 4; if (right && m.x + gap + w > innerWidth - 8) right = false; if (!right && m.x - gap - w < 8) right = true;
+    const x = right ? m.x + gap : m.x - gap - w; let y = m.y - h / 2; if (x + w > inv.left - 6) y = Math.min(y, inv.top - h - 6); y = Math.max(8, Math.min(y, innerHeight - h - 8));
+    el.classList.toggle('flip', !right); el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; el.style.setProperty('--tip', `${Math.round(Math.max(10, Math.min(h - 22, m.y - y - 6)))}px`);
   }
   /** The map of one tile: the one you are standing in. */
   private paintBase(ti: number, tj: number) {

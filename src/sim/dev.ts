@@ -1,6 +1,6 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
-import { magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
+import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
@@ -12,7 +12,7 @@ import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -24,7 +24,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'horde': for (const z of [...sim.zombies]) if (z.horde) sim.removeZombie(z); sim.startNight(); break;
     case 'spawn': for (let i = 0; i < (b ?? 1); i++) { const s = sim.findSpot(p.x, p.z, 10, 20); if (s) spawnZombie(sim, a as ZType, s.x, s.z, true); } break;
     case 'killAll': for (const z of [...sim.zombies]) damageZombie(sim, z, 0, 9999, new Vector3(0, 0.3, 0), 60, false); sim.toSpawn = []; break;
-    case 'item': for (let i = 0; i < (b ?? 1); i++) { const it = makeItem(a as ItemId); if ((it.id.startsWith('pack') && !p.pack) || (it.id.startsWith('vest') && !p.vest)) pickUp(sim, p, it); else stash(p.inv, it); } break;
+    case 'item': for (let i = 0; i < (b ?? 1); i++) { const it = makeItem(a as ItemId); if ((it.id.startsWith('pack') && !p.pack) || (it.id.startsWith('vest') && !p.vest) || (MELEE[it.id] && !p.melee)) pickUp(sim, p, it); else stash(p.inv, it); } break;
     case 'gun': {
       const g = makeGun(a as GunId), s = g.def.side ? 2 : !p.guns[0] ? 0 : !p.guns[1] ? 1 : p.cur < 2 ? p.cur : 0, old = p.guns[s];
       if (old && old.def.id !== g.def.id) sim.dropItem(gunItem(old), p.x, p.z);
@@ -47,7 +47,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       p.pack = makeItem('pack3'); p.vest = makeItem('vest2');
       p.guns = [makeGun('carbine'), makeGun('shotgun'), makeGun('pistol')]; p.cur = 0; p.reload = null;
       p.inv = []; for (const [id, k] of [['rifleMag', 5], ['pistolMag', 8]] as [ItemId, number][]) for (let i = 0; i < k; i++) p.inv.push(makeItem(id));
-      p.inv.push(makeItem('shells', 25), makeItem('bandage', 5), makeItem('medkit'), makeItem('frag', 3), makeItem('plank', 10), makeItem('plank', 10), makeItem('machete'), makeItem('bottle', 4));
+      p.inv.push(makeItem('shells', 25), makeItem('bandage', 5), makeItem('medkit'), makeItem('frag', 3), makeItem('plank', 10), makeItem('plank', 10), makeItem('bottle', 4)); p.melee = makeItem('machete');
       for (const [id, k] of [['nails', 60], ['scrap', 15], ['cloth', 12], ['fuel', 3], ['flood', 4], ['generator', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
     case 'supplies': // everything to build a base with, wherever it fits
       for (const [id, k, n] of [['plank', 10, 4], ['nails', 60, 2], ['scrap', 15, 2], ['cloth', 12, 1], ['plate', 4, 2], ['benchkit', 1, 1], ['sandbag', 4, 2], ['wire', 4, 1], ['spikes', 4, 1], ['cans', 4, 1], ['generator', 1, 1], ['flood', 4, 1], ['fuel', 3, 1]] as [ItemId, number, number][])
@@ -81,6 +81,13 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'jam': case 'dirt': { // the gun in hand
       const g = gunOf(p); if (!canJam(g)) { sim.emit({ t: 'msg', p: p.id, text: `The ${g.def.name} can’t jam` }); break; }
       if (op === 'dirt') g.dirt = Math.max(0, Math.min(100, n)); else { p.reload = null; if (!g.chamber) g.chamber = true; g.jam = a === 'double' && g.def.feed === 'mag' ? JAM.double : a === 'dud' ? JAM.hidden : JAM.stuck; } break;
+    }
+    case 'stuff': for (const id of Object.keys(ITEMS) as ItemId[]) if (id !== 'gun') stash(p.inv, makeItem(id, Math.min(3, ITEMS[id].stack))); break; // one of everything, for looking at the inventory
+    case 'wheel': // something for every slot of the item and grenade wheels
+      for (const [id, k] of [['bandage', 3], ['medkit', 1], ['splint', 2], ['pills', 2], ['frag', 3], ['bottle', 4], ['benchkit', 1], ['sandbag', 3], ['wire', 3], ['spikes', 3], ['cans', 3], ['generator', 1], ['flood', 2]] as [ItemId, number][]) stash(p.inv, makeItem(id, k)); break;
+    case 'upmags': { // for trying the reload order: upgraded magazines full, over half and nearly empty, and two full ordinary ones
+      const d = gunOf(p).def; if (!d.bigMag) { sim.emit({ t: 'msg', p: p.id, text: `No bigger magazine for the ${d.name}` }); break; }
+      for (const f of [1, 0.55, 0.1]) p.inv.push(makeItem(d.bigMag, 1, Math.ceil(d.big! * f))); p.inv.push(makeItem(d.ammo), makeItem(d.ammo)); break;
     }
     case 'mags': { // part-used magazines for the gun in hand (a pistol's if it takes none), and cloth for cleaning
       const am = gunOf(p).def.ammo, id = ITEMS[am]?.mag ? am : 'pistolMag', c = magCap(id); for (const f of [0.8, 0.6, 0.45, 0.3, 0.2]) p.inv.push(makeItem(id, 1, Math.ceil(c * f))); stash(p.inv, makeItem('cloth', 3)); break;

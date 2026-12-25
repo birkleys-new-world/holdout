@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { GunId } from '../src/sim/config.ts';
 import { countOf, makeGun, makeItem, rareFinds, rollLoot } from '../src/sim/items.ts';
-import { emptyInput, type Cmd, type PlayerInput } from '../src/sim/player.ts';
-import { unpackItem, packItem } from '../src/net/protocol.ts';
+import { emptyInput, pickUp, type Cmd, type PlayerInput } from '../src/sim/player.ts';
+import { packGear, packItem, unpackGear, unpackItem } from '../src/net/protocol.ts';
 import { gunItem } from '../src/sim/items.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Sim } from '../src/sim/sim.ts';
@@ -64,4 +64,20 @@ test('found guns are dirty, a new one is clean, and it all goes over the network
   const dirt: number[] = []; for (let s = 1; s < 60; s++) for (const i of rareFinds(s, 'gunlocker', rollLoot(new Rng(s), 'gunlocker'))) if (i.gun) dirt.push(i.gun.dirt);
   assert.ok(dirt.length > 20 && Math.min(...dirt) >= 10 && Math.max(...dirt) <= 65); assert.equal(makeGun('pistol').dirt, 0);
   const g = makeGun('ak'); g.dirt = 43.21; g.jam = JAM.double; const q = unpackItem(JSON.parse(JSON.stringify(packItem(gunItem(g))))).gun!; assert.deepEqual([q.dirt, q.jam], [43.21, JAM.double]);
+});
+test('reloading loads upgraded magazines first, and holding R loads whichever holds the most', () => {
+  const { p, g, run } = yard('carbine'), big = (n: number) => makeItem('rifleMagX', 1, n), tap = () => { run(1 / 60, { reload: true }); run(3); }, hold = () => { run(0.6, { reload: true }); run(3); };
+  p.inv = [makeItem('rifleMag'), big(60)]; g.mag = 60; g.big = true; tap(); assert.deepEqual([g.big, g.mag], [true, 60], 'a full upgraded one stays in');
+  p.inv = [makeItem('rifleMag'), big(31)]; g.mag = 5; g.big = false; tap(); assert.deepEqual([g.big, g.mag], [true, 31]);
+  p.inv = [makeItem('rifleMag'), big(30)]; g.mag = 5; g.big = false; tap(); assert.deepEqual([g.big, g.mag], [true, 30], 'half full still goes first');
+  p.inv = [makeItem('rifleMag')]; g.mag = 4; g.big = true; tap(); assert.deepEqual([g.big, g.mag], [false, 30], 'the nearly empty one just taken out does not go back in');
+  p.inv = [makeItem('rifleMag', 1, 12), big(50), makeItem('rifleMag')]; g.mag = 30; g.big = false; g.chamber = true; tap(); assert.equal(g.big, false, 'full'); hold(); assert.deepEqual([g.big, g.mag], [true, 50]); assert.equal(p.inv.filter(i => i.rounds === 30).length, 2);
+  p.inv = [makeItem('rifleMag', 1, 12)]; hold(); assert.equal(g.mag, 50, 'nothing better, nothing done');
+  p.inv = [big(35), makeItem('rifleMag')]; g.mag = 0; g.big = false; g.chamber = false; hold(); assert.deepEqual([g.big, g.mag, g.chamber], [true, 34, true]);
+});
+test('the melee weapon has its own slot: it is worn, swapped, taken off and goes over the network', () => {
+  const { sim, p, cmd } = yard('pistol'); assert.equal(p.melee?.id, 'knife'); p.inv = [makeItem('axe')]; const axe = p.inv[0];
+  cmd({ c: 'use', uid: axe.uid }); assert.equal(p.melee!.id, 'axe'); assert.deepEqual(p.inv.map(i => i.id), ['knife']);
+  const q = JSON.parse(JSON.stringify(packGear(p))); cmd({ c: 'takeOff', what: 'melee' }); assert.equal(p.melee, null); assert.equal(p.inv.length, 2); unpackGear(p, q); assert.equal(p.melee!.id, 'axe');
+  p.melee = null; pickUp(sim, p, makeItem('bat')); assert.equal(p.melee!.id, 'bat'); pickUp(sim, p, makeItem('machete')); assert.equal(p.melee!.id, 'bat'); assert.equal(countOf(p.inv, 'machete'), 1);
 });

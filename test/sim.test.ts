@@ -434,7 +434,7 @@ test('zombies smell blood', () => {
 });
 test('a knife takedown from behind kills an unaware zombie silently; bare hands only shove', () => {
   for (const knife of [true, false]) {
-    const { sim, p, run } = setup(open.x, open.z); p.inv = knife ? [makeItem('knife')] : []; p.guns = [null, null, null];
+    const { sim, p, run } = setup(open.x, open.z); p.inv = []; p.melee = knife ? makeItem('knife') : null; p.guns = [null, null, null];
     const z = idle(sim, open.x, open.z + 1.3), other = idle(sim, open.x + 6, open.z + 4);
     run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(p.canTD, knife ? 1 : 0);
     run(0.05, { ax: z.x, ay: 1.2, az: z.z, crouch: true, shove: true }); run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true });
@@ -443,7 +443,7 @@ test('a knife takedown from behind kills an unaware zombie silently; bare hands 
   }
 });
 test('a machete strike on a zombie that sees you hurts it but is no takedown', () => {
-  const { sim, p, run } = setup(open.x, open.z); p.inv = [makeItem('machete')]; p.guns = [null, null, null];
+  const { sim, p, run } = setup(open.x, open.z); p.melee = makeItem('machete'); p.guns = [null, null, null];
   const z = idle(sim, open.x, open.z + 1.4, Math.PI); z.aware = true; const hp = z.hp; z.hp = 1e3;
   run(0.2, { ax: z.x, ay: 1.2, az: z.z }); assert.equal(p.canTD, 0);
   run(0.05, { ax: z.x, ay: 1.2, az: z.z, shove: true }); run(0.2, { ax: z.x, ay: 1.2, az: z.z });
