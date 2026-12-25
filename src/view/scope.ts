@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { pickZombie } from '../sim/ballistics.ts';
 import { GROUPS } from '../sim/config.ts';
+import { level } from '../sim/levels.ts';
 import type { Sim } from '../sim/sim.ts';
 
 /** Guns that have a scope. */
@@ -21,11 +22,16 @@ export function scopeTurn(look: { yaw: number; pitch: number }, mx: number, my: 
 
 /** What the crosshair covers: the zombie part, wall or ground it lands on, as an aim point plus the range to it. */
 export function scopeAim(sim: Sim, o: Vector3, d: Vector3, skip?: Set<number>) {
-  const start = 0.6; // clear of our own body
-  const wall = sim.castRay(o.x + d.x * start, o.y + d.y * start, o.z + d.z * start, d.x, d.y, d.z, REACH, GROUPS.qBullet);
-  let t = wall ? wall.timeOfImpact + start : Infinity;
-  if (d.y < -1e-3) t = Math.min(t, -o.y / d.y); // the ground
-  const z = pickZombie(sim, o, d, Math.min(t, REACH), skip); if (z) t = z.t + 0.05;
+  const p = o.clone(); let t = Infinity, gone = 0, z = null as ReturnType<typeof pickZombie>;
+  for (let n = 0; n < 6 && gone < REACH; n++) { // storey by storey: out of the window and down to the street
+    const start = n ? 0 : 0.6, hop = sim.floors.hop(p, d, REACH - gone), far = hop ? hop.t : REACH - gone; // start: clear of our own body
+    const wall = far > start ? sim.castRay(p.x + d.x * start, p.y + d.y * start, p.z + d.z * start, d.x, d.y, d.z, far - start, GROUPS.qBullet) : null;
+    let s = wall ? wall.timeOfImpact + start : hop && hop.dx !== hop.dx ? hop.t : Infinity;
+    if (d.y < -1e-3 && !level(p.x)) s = Math.min(s, -p.y / d.y); // the ground
+    z = pickZombie(sim, p, d, Math.min(s, far), skip); if (z) s = z.t + 0.05;
+    if (Number.isFinite(s)) { t = gone + s; break; } if (!hop) break;
+    gone += hop.t; p.addScaledVector(d, hop.t); p.x += hop.dx; p.y += hop.dy;
+  }
   const range = Number.isFinite(t) ? t : -1;
   return { point: o.clone().addScaledVector(d, Number.isFinite(t) ? t : REACH), range, zombie: !!z };
 }

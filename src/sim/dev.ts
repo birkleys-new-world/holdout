@@ -12,8 +12,10 @@ import { SPECIALS, specialOf } from './nights.ts';
 import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
+import { flat, level, OFF } from './levels.ts';
+import { cellX, cellZ } from './structures.ts';
 
-export type DevOp = 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -103,6 +105,27 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       const k = sim.tanks.filter(t => !sim.wrecks.blown.has(t.id) && (go ? t.left > 0 && t.car === (a === 'go') : d(t) < 40)).sort((x, y) => d(x) - d(y))[0];
       if (!k) sim.emit({ t: 'msg', p: p.id, text: go ? a === 'go' ? 'No car with fuel left' : 'No gas pump left' : 'No car or pump near here' });
       else if (go) sim.teleport(p, k.x + Math.cos(k.yaw) * 5, k.z - Math.sin(k.yaw) * 5 + (a === 'pump' ? 2 : 0)); else if (a === 'burn' || a === 'smoke') sim.wrecks.light(k, p.id, a === 'smoke'); else sim.wrecks.blow(k, p.x, p.z, p.id); break;
+    }
+    case 'floor': { // 'two' and 'three': to the foot of the stairs in the nearest building that tall; 'up', 'down': a storey; 'crawl', 'stairs': zombies that come for you up there
+      const F = sim.floors, mid = (q: { x0: number; x1: number; z0: number; z1: number }) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z), say = (text: string) => sim.emit({ t: 'msg', p: p.id, text });
+      const at = (s: (typeof F.list)[0]['stairs'][0], a: number, k: number) => { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; sim.teleport(p, (s.axis === 'x' ? u : v) + k * OFF, s.axis === 'x' ? v : u); };
+      const own = F.tallAt(p.x, p.z);
+      if (a === 'two' || a === 'three') { const b = F.list.filter(q => !q.down && q !== own && q.floors === (a === 'two' ? 2 : 3)).sort((x, y) => mid(x) - mid(y))[0]; if (b) at(b.stairs[0], -0.6, 0); else say('No building that tall here'); break; }
+      if (!own || own.down) { say('Go into a building with an upstairs first'); break; }
+      const k = level(p.x);
+      if (a === 'cave') { if (!k || !F.cave(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2, 1.4)) say('Go upstairs first'); break; } // the floor just ahead of you
+      if (a === 'wall') { // knock out four metres of the outside wall below, nearest to you
+        const st = sim.st, low = st.structures[own.sids[Math.max(0, k - 1)]], x = p.x - (k ? OFF : 0), edge = low.cells.filter(c => Math.min(Math.abs(flat(cellX(c)) - own.x0), Math.abs(flat(cellX(c)) - own.x1), Math.abs(cellZ(c) - own.z0), Math.abs(cellZ(c) - own.z1)) < 0.4 && st.cells.get(c)?.some(Boolean));
+        const d = (c: number, u: number, v: number) => Math.hypot(cellX(c) - u, cellZ(c) - v), m = edge.sort((q, w) => d(q, x, p.z) - d(w, x, p.z))[0]; if (m === undefined) break;
+        for (const c of edge) if (d(c, cellX(m), cellZ(m)) < 2.6) for (const q of [...st.cells.get(c)!]) if (q) st.breakBlock(q, 0, 0, false); break;
+      }
+      if (a === 'fall') { F.collapse(sim.st.structures[own.sids[0]]); break; }
+      if (a === 'up' || a === 'down') { const s = own.stairs.find(q => q.k === (a === 'up' ? k : k - 1)); if (!s) say(a === 'up' ? 'You are at the top' : 'You are on the ground floor'); else if (s.gone) say('Those stairs are broken'); else if (a === 'up') at(s, 4, k + 1); else at(s, -0.6, k - 1); break; }
+      for (let i = 0, n = a === 'crawl' ? 3 : 6; i < 60 && n > 0; i++) { // out in the street, a little way off
+        const r = sim.rng.range(0, 6.28), x = (own.x0 + own.x1) / 2 + Math.cos(r) * ((own.x1 - own.x0) / 2 + 4), z = (own.z0 + own.z1) / 2 + Math.sin(r) * ((own.z1 - own.z0) / 2 + 4); if (!sim.nav.isOpen(x, z) || sim.indoors(x, z)) continue;
+        spawnZombie(sim, a === 'crawl' ? 'crawler' : 'walker', x, z, true); n--;
+      }
+      break;
     }
     case 'boom': { const x = p.x + Math.sin(p.yaw) * 9, z = p.z + Math.cos(p.yaw) * 9; sim.explode(x, 0.3, z, a === 'fuel' ? 9 : 6.5, 300, p.id, a === 'fuel'); break; } // 9 m ahead
     case 'molotovs': stash(p.inv, makeItem('molotov', 3)); stash(p.inv, makeItem('molotov', 3)); break;

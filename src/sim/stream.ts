@@ -4,11 +4,12 @@ import { GROUPS, type Mat, type ZType } from './config.ts';
 import type { Sim, PropKind, Prop, Tag } from './sim.ts';
 import { cellAt, type Block, type Door, type Window } from './structures.ts';
 import { spawnZombie } from './zombies.ts';
+import { flat, level, OFF, TOP } from './levels.ts';
 import { steadyMath as Math } from './rng.ts';
 
 export const CHUNK = 32;
 const CK = 1 << 15, CW = 1 << 16;    // chunk keys: (cz + CK) * CW + cx + CK
-const ON = 44, OFF = 60;               // metres from a player to the chunk's edge
+const ON = 44, GONE = 60;              // metres from a player to the chunk's edge
 const WAKE = 46, SLEEP = 72;           // zombies appear and are stored away at these distances
 
 export interface Solid {
@@ -96,8 +97,8 @@ export class Stream {
     this.sim.removeProp(p);
   }
   private edge(c: Chunk) {
-    let best = 1e9;
-    for (const p of this.sim.focus()) best = Math.min(best, Math.hypot(Math.max(0, Math.abs(p.x - c.x) - CHUNK / 2), Math.max(0, Math.abs(p.z - c.z) - CHUNK / 2)));
+    let best = 1e9; const x = flat(c.x);
+    for (const p of this.sim.focus()) best = Math.min(best, Math.hypot(Math.max(0, Math.abs(flat(p.x) - x) - CHUNK / 2), Math.max(0, Math.abs(p.z - c.z) - CHUNK / 2)));
     return best;
   }
   /** all: load everything in range now (start, teleport). Otherwise at most one chunk per tick, to avoid hitches. */
@@ -105,17 +106,17 @@ export class Stream {
     let next: Chunk | null = null, nd = ON;
     const near = new Map<number, Chunk>();
     for (const c of this.live) near.set(c.i, c);
-    for (const p of this.sim.focus()) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const k = chunkAt(p.x + a * CHUNK, p.z + b * CHUNK); if (!near.has(k)) near.set(k, this.get(k)); }
+    for (const p of this.sim.focus()) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const x = flat(p.x) + a * CHUNK, z = p.z + b * CHUNK, k = chunkAt(x, z); if (!near.has(k)) near.set(k, this.get(k)); for (let n = 1; n <= TOP; n++) { const c = this.chunks.get(chunkAt(x + n * OFF, z)); if (c) near.set(c.i, c); } }
     for (const c of [...near.values()].sort((a, b) => a.i - b.i)) { // key order, as the old fixed array had
       const d = this.edge(c);
-      if (c.active) { if (d > OFF) { this.set(c, false); if (!all) return; } }
+      if (c.active) { if (d > GONE) { this.set(c, false); if (!all) return; } }
       else if (d < ON) { if (all) this.set(c, true); else if (d < nd) { nd = d; next = c; } }
     }
     if (next) this.set(next, true);
     if (this.sim.auth && (all || this.sim.tick % 20 === 0)) this.zombies(all);
   }
   /** Distance to the closest player. When all are dead the world around them keeps going. */
-  private near(x: number, z: number) { let b = 1e9; for (const p of this.sim.focus()) b = Math.min(b, Math.hypot(p.x - x, p.z - z)); return b; }
+  private near(x: number, z: number) { let b = 1e9; for (const p of this.sim.focus()) b = Math.min(b, Math.hypot(flat(p.x) - flat(x), p.z - z)); return b; }
   private zombies(all: boolean) {
     const { sim } = this;
     for (let i = sim.zombies.length - 1; i >= 0; i--) {
@@ -128,7 +129,7 @@ export class Stream {
       if (!c.pop.length) continue;
       c.pop = c.pop.filter(p => {
         const d = this.near(p.x, p.z);
-        if (d > WAKE || (!all && d < 12) || sim.zombies.length > 150) return true;
+        if (d > WAKE || (!all && d < 12 && !level(p.x)) || sim.zombies.length > 150) return true;
         const z = spawnZombie(sim, p.type, p.x, p.z, false); if (p.hp) z.hp = p.hp;
         return false;
       });

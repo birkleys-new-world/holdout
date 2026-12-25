@@ -64,15 +64,16 @@ export function stepProjectiles(sim: Sim, dt: number) {
     p.life -= dt;
     p.vel.y -= 9.81 * dt;
     p.vel.multiplyScalar(1 - 0.55 * dt);
-    const start = p.pos.clone();
+    let start = p.pos.clone();
     const speed = p.vel.length();
     let left = speed * dt, alive = p.life > 0;
     const skip = new Set<number>();
     let ignore: RAPIER.Collider | undefined;
     for (let guard = 0; guard < 10 && alive && left > 0.001; guard++) {
       d.copy(p.vel).normalize();
-      const wall = sim.castRay(p.pos.x, p.pos.y, p.pos.z, d.x, d.y, d.z, left, GROUPS.qBullet, ignore);
-      const wt = wall ? wall.timeOfImpact : left;
+      const hop = sim.floors.hop(p.pos, d, left), far = hop ? hop.t : left; // where it leaves this storey: out of a window, up the stairs
+      const wall = sim.castRay(p.pos.x, p.pos.y, p.pos.z, d.x, d.y, d.z, far, GROUPS.qBullet, ignore);
+      const wt = wall ? wall.timeOfImpact : far;
       const zh = pickZombie(sim, p.pos, d, wt, skip, p.lag), mate = pickPlayer(sim, p.pos, d, zh ? zh.t : wt, p.owner);
       if (mate) { // a teammate stops the bullet
         p.pos.addScaledVector(d, mate.t); alive = false;
@@ -86,6 +87,10 @@ export function stepProjectiles(sim: Sim, dt: number) {
         p.pen -= 17; p.damage *= 0.62; p.impulse *= 0.5;
         if (p.pen <= 0) alive = false;
         continue;
+      }
+      if (!wall && hop) {
+        p.pos.addScaledVector(d, far); left -= far; if (hop.dx !== hop.dx) { alive = false; break; } // into a floor or a ceiling
+        sim.emit({ t: 'trace', a: start, b: p.pos.clone() }); p.pos.x += hop.dx; p.pos.y += hop.dy; start = p.pos.clone(); ignore = undefined; continue;
       }
       if (!wall) { p.pos.addScaledVector(d, left); break; }
       p.pos.addScaledVector(d, wt); left -= wt;

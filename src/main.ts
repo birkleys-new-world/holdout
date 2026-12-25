@@ -30,10 +30,14 @@ import { WorldView } from './view/worldview.ts';
 import { StoryView } from './view/story.ts';
 import { partner } from './sim/carry.ts';
 import { effects } from './sim/injuries.ts';
+import { flat, level, OFF, onto, STOREY, TOP } from './sim/levels.ts';
+import { apart, eye as viewer, look, up } from './view/storeys.ts';
 import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const SH = 29;
+/** How far out the wheel goes: further the higher you are. */
+const farthest = () => 29 + Math.max(0, game?.focus.y ?? 0) * 3;
 
 // --- input: held state plus a latch, so a tap shorter than a frame still reaches the simulation -----------
 const held = new Set<string>(), tapped = new Set<string>();
@@ -85,7 +89,7 @@ let locked = false; document.addEventListener('pointerlockchange', () => { if (d
 addEventListener('mousedown', e => { if (e.button === 1 && playing && game) { e.preventDefault(); game.ping(); return; } if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else press('Mouse' + e.button); });
 addEventListener('mouseup', e => held.delete('Mouse' + e.button));
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (game?.wheel.kind) { game.wheel.scroll(Math.sign(e.deltaY)); return; } if (game?.scoped) { game.power = clamp(game.power - Math.sign(e.deltaY), 0, POWERS.length - 1); game.setFov(); return; } if (!(e.target as HTMLElement).closest('#pack, #devpanel')) zoom = clamp(zoom + Math.sign(e.deltaY) * 1.4, 12, 29); }, { passive: true });
+addEventListener('wheel', e => { if (game?.wheel.kind) { game.wheel.scroll(Math.sign(e.deltaY)); return; } if (game?.scoped) { game.power = clamp(game.power - Math.sign(e.deltaY), 0, POWERS.length - 1); game.setFov(); return; } if (!(e.target as HTMLElement).closest('#pack, #devpanel')) { const most = farthest(); zoom = clamp(Math.min(zoom, most) + Math.sign(e.deltaY) * 1.4, 12, most); } }, { passive: true });
 addEventListener('blur', () => { held.clear(); heldG = -1; game?.wheel.cancel(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
 
 const canvas = $('view') as HTMLCanvasElement;
@@ -97,7 +101,7 @@ const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w 
 
 class Game {
   sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); panels: Panels; wheel = new Wheel();
-  sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
+  sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
   /** How much a blow to the head blurs your sight, eased. */
@@ -110,7 +114,7 @@ class Game {
   setScope(on: boolean) {
     if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
     if (on === this.scoped) return;
-    this.scoped = on; document.body.classList.toggle('scoped', on); this.world.keepRoofs = on;
+    this.scoped = on; document.body.classList.toggle('scoped', on);
     if (on) { const p = this.p; this.look.yaw = p.gunYaw; this.look.pitch = clamp(p.gunPitch, -0.85, 0.45); this.drift.yaw = this.drift.pitch = 0; void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
     else if (document.pointerLockElement) document.exitPointerLock();
     this.setFov();
@@ -121,7 +125,7 @@ class Game {
     const p = this.p, h = headOf(p), d = this.drift, k = 1 - Math.exp(-dt * 14), a = this.aim, md = Math.hypot(a.x - p.x, a.z - p.z);
     d.yaw += (clamp(wrap(p.gunYaw - Math.atan2(a.x - p.x, a.z - p.z)), -0.04, 0.04) - d.yaw) * k;
     d.pitch += (clamp(p.gunPitch - Math.atan2(a.y - gunY(p), md), -0.05, 0.05) - d.pitch) * k;
-    const c = this.cam; c.position.set(x + h.x - p.x, h.y, z + h.z - p.z);
+    const c = this.cam; c.position.set(x + h.x - p.x, h.y + viewer.base, z + h.z - p.z);
     c.lookAt(scopeDir(this.look.yaw + d.yaw, this.look.pitch + d.pitch, this.dir).add(c.position)); c.updateMatrixWorld();
     $('srange').textContent = `${this.range < 0 ? '---' : Math.round(this.range) + ' m'}  ${POWERS[this.power]}x`;
   }
@@ -140,8 +144,8 @@ class Game {
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
-    this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
-    this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
+    this.panels = new Panels(sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.resize();
+    this.world.update(0, 0, viewer.x, this.p.z, 0, true);
     audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
   }
@@ -152,7 +156,7 @@ class Game {
   ping() {
     if (!this.rep) return; const ui = this.panels, { sim } = this;
     if (ui.map) { if (ui.over) ui.queue.push({ c: 'ping', x: ui.over.x, z: ui.over.z, kind: 'go' }); return; }
-    const { x, z } = this.aim, near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
+    const { z } = this.aim, x = sim.floors.floorAt(this.aim.x, z) ? this.aim.x : flat(this.aim.x), near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
     ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
   }
   resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
@@ -164,16 +168,16 @@ class Game {
   /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
   private inFlood(x: number, z: number) {
     const range = this.weather.fog > 0.5 ? FOG.far : FLOOD.range * 0.8;
-    for (const { from: f, dir } of this.world.builds.beams) if (dir.w > 0) {
-      const dx = x - f.x, dy = 1 - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
-      if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
+    for (const { from: f, dir, off = 0 } of this.world.builds.beams) if (dir.w > 0) {
+      const dx = flat(x) - f.x, dy = 1 + up(x, z) - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
+      if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x + off, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
     }
     return false;
   }
   /** Is any of a standing body at this spot inside a flashlight beam? */
   private inBeam(x: number, z: number) {
     for (const { from: f, dir } of this.beams) for (const y of [0.4, 1, 1.6]) {
-      const dx = x - f.x, dy = y - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
+      const dx = flat(x) - f.x, dy = y + up(x, z) - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
       if (l < dir.w * 0.85 && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(beamAngle(dir.w) * 0.94 + Math.min(0.3, 0.2 / l))) return true;
     }
     return false;
@@ -181,9 +185,9 @@ class Game {
   /** Line of sight plus field of view, or lit by a floodlight: matches the darkness drawn on screen. */
   visible = (x: number, z: number) => {
     const p = this.eye; if (!p.alive || this.inFlood(x, z)) return true;
-    const h = headOf(p), dx = x - h.x, dz = z - h.z, d = Math.hypot(dx, dz);
+    const h = headOf(p), d = apart(x, z, h.x, h.z);
     if (this.weather.fog > 0.5 && d > FOG.far) return false;
-    if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(x - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
+    if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(flat(x) - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
   };
 
@@ -192,7 +196,7 @@ class Game {
   private place(i: PlayerInput, ray: THREE.Ray) {
     const ui = this.panels, { p } = this, kind = ui.placing; if (!kind) return;
     const it = p.inv.find(q => q.id === kind); if (!it || !p.alive || p.down > 0 || i.ads) { ui.placing = null; i.ads = i.fire = false; return; }
-    const t = -ray.origin.y / ray.direction.y; let dx = ray.origin.x + ray.direction.x * t - p.x, dz = ray.origin.z + ray.direction.z * t - p.z; const l = Math.hypot(dx, dz), m = REACH - 0.1; if (l > m) { dx *= m / l; dz *= m / l; }
+    const t = (level(p.x) * STOREY - ray.origin.y) / ray.direction.y; let dx = ray.origin.x + ray.direction.x * t - flat(p.x), dz = ray.origin.z + ray.direction.z * t - p.z; const l = Math.hypot(dx, dz), m = REACH - 0.1; if (l > m) { dx *= m / l; dz *= m / l; }
     this.turn %= turnsOf(kind); this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
     if (tapped.has('Mouse0') && !p.action) { if (this.spot.why) this.hud.message(this.spot.why); else (i.cmds ??= []).push({ c: 'place', uid: it.uid, x: this.spot.x, z: this.spot.z, turn: this.turn }); }
     i.fire = i.ads = i.reload = false;
@@ -217,10 +221,22 @@ class Game {
     }
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2), this.steady);
     const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
-    const hit = pickZombie(this.sim, o, d, 60, skip), gy = gunY(this.p);
-    this.aim.copy(o).addScaledVector(d, hit ? hit.t + 0.05 : (gy - o.y) / d.y);
+    this.point(o, d, skip);
     i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; this.place(i, ray.ray);
     return i;
+  }
+
+  /** Aim at what a line from the camera meets. The result is in the shooter's own coordinates: below their floor when it is down in the street. */
+  private point(o: THREE.Vector3, d: THREE.Vector3, skip: Set<number>) {
+    const { sim, p } = this, k = level(p.x), F = sim.floors, q = new THREE.Vector3(); let t = 60, rise = 0;
+    const pick = (lv: number, h: number, not: Set<number>) => { const hit = pickZombie(sim, q.set(o.x + lv * OFF, o.y - lv * STOREY - h, o.z), d, t, not); if (hit) { t = hit.t; rise = h; } };
+    for (let lv = 0; lv <= TOP; lv++) pick(lv, 0, skip);
+    for (const z of sim.zombies) if (!skip.has(z.id) && F.h(z.x, z.z)) { const not = new Set(sim.zombies.map(a => a.id)); not.delete(z.id); pick(level(z.x), F.h(z.x, z.z), not); } // on the steps
+    if (t === 60) {
+      const y = gunY(p); t = (up(p.x, p.z) + y - o.y) / d.y; rise = up(p.x, p.z) - k * STOREY;
+      const u = o.x + d.x * t, v = o.z + d.z * t; if (k && !F.ground.has(cellAt(u + k * OFF, v)) && F.brink(p.x, p.z, u - flat(p.x), v - p.z)) { t = (1 - o.y) / d.y; rise = 0; } // out over the edge: whatever is down there
+    } else t += 0.05;
+    this.aim.copy(o).addScaledVector(d, t); this.aim.x += k * OFF; this.aim.y -= k * STOREY + rise;
   }
 
   frame(dt: number, run: boolean) {
@@ -241,20 +257,20 @@ class Game {
             const k = weapon(e.weapon as GunId).shake * (e.quiet ? 0.75 : 1), q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(Math.hypot(e.x - eye.x, e.z - eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
+          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
       }
     }
     const a = this.acc / TICK, eye = this.eye, own = eye === p, off = own && rep ? rep.err : { x: 0, z: 0, yaw: 0 };
-    const x = eye.px + (eye.x - eye.px) * a + off.x, z = eye.pz + (eye.z - eye.pz) * a + off.z;
-    audio.px = x; audio.pz = z; audio.engine(run ? sim.builds.list.values() : []);
+    const ex = eye.px + (eye.x - eye.px) * a + off.x, x = flat(ex), z = eye.pz + (eye.z - eye.pz) * a + off.z; look(sim.floors, ex, z, eye.high, this.scoped);
+    audio.px = ex; audio.pz = z; audio.engine(run ? sim.builds.list.values() : []);
     // A jump this far is a teleport: move the camera and load everything at once.
-    const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, 0, z);
+    const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, viewer.base, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
-    this.weather.update(run ? dt : 0, this.focus.x, this.focus.z, this.fx, far, sim.indoors(x, z)); this.world.power = this.weather.power; this.hud.deaf = 1 - (1 - STORM.noise) * this.weather.storm; audio.weather(run ? this.weather.storm : 0, sim.indoors(x, z));
-    this.world.update(sim.time, dt, x, z, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
+    this.weather.update(run ? dt : 0, this.focus.x, this.focus.z, this.fx, far, sim.indoors(ex, z)); this.world.power = this.weather.power; this.hud.deaf = 1 - (1 - STORM.noise) * this.weather.storm; audio.weather(run ? this.weather.storm : 0, sim.indoors(ex, z));
+    this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
     this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
@@ -267,17 +283,17 @@ class Game {
 
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
     const lead = own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
-    const lx = clamp((this.aim.x - x) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
-    this.focus.x += (x + lx - this.focus.x) * k; this.focus.z += (z + lz - this.focus.z) * k;
-    const s = this.fx.shake ** 2 * 0.42, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = zoom;
-    this.cam.position.set(this.focus.x, Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
+    const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
+    this.focus.x += (x + lx - this.focus.x) * k; this.focus.z += (z + lz - this.focus.z) * k; this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
+    const s = this.fx.shake ** 2 * 0.42, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest());
+    this.cam.position.set(this.focus.x, fy + Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
     const q = this.punch, zs = dist / 22; q.t += dt; // same size on screen at any zoom
     const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * zs, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * zs, roll = Math.sin(q.t * 71) * q.jitter * 0.045;
     const settle = Math.exp(-dt * 11); q.x *= settle; q.z *= settle; q.jitter *= Math.exp(-dt * 9);
     // Body sway: the camera rides a little on your weight shift, your footfalls and your lean.
     const body = own && p.alive && !p.down, lean = body ? p.lean : 0, me = this.me;
     const bx = body ? (me.shiftX * 0.5 - Math.cos(p.yaw) * lean * 0.45) * zs : 0, bz = body ? (me.shiftZ * 0.5 + Math.sin(p.yaw) * lean * 0.45) * zs : 0;
-    this.cam.position.set(this.focus.x + jx + bx + sh(), Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * zs : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
+    this.cam.position.set(this.focus.x + jx + bx + sh(), fy + Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * zs : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
     this.cam.rotation.set(-el + 0.02, 0, sh() * 0.015 + roll + lean * 0.02); this.cam.updateMatrixWorld();
     if (this.scoped && !this.canScope()) this.setScope(false);
     if (this.scoped) this.scopeCam(dt, x, z);
@@ -285,7 +301,7 @@ class Game {
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } // it comes in waves: sight blurs as the dark closes in, then clears gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
     this.pipe.shock(this.fx.blast.waves, this.fx.glare, this.cam);
-    this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
+    this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
@@ -298,8 +314,9 @@ class Game {
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
     s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + W.flash * 3.2;
     this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + W.flash * 2.6;
-    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); f.near = 24 + 8 * k; f.far = 60 + 40 * k; if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
-    const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = SH * 2 / 2048, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
+    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
+    if (want !== this.span) { this.span = want; const c = s.shadow.camera; c.left = c.bottom = -want; c.right = c.top = want; c.updateProjectionMatrix(); } if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
+    const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / 2048, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
     s.position.set(x + dx, 26 - Math.abs(dx) * 0.35, z - dz); s.target.position.set(x, 0, z);
   }
 }

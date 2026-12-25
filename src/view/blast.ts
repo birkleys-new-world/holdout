@@ -1,11 +1,13 @@
 // Explosions: a boiling fireball that burns out into black smoke, and a shockwave over the ground. Drawn only; the rules are in sim.ts.
 import * as THREE from 'three';
+import { flat } from '../sim/levels.ts';
+import { up } from './storeys.ts';
 
 const MOST = 420, RINGS = 6;
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
-interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; t: number; life: number; heat: number; seed: number; spin: number; /** carried off by the wind rather than slowed by the air */ drift: boolean }
+interface Puff { /** height of the floor under it */ base: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; grow: number; t: number; life: number; heat: number; seed: number; spin: number; /** carried off by the wind rather than slowed by the air */ drift: boolean }
 /** A pressure wave running outwards. It also bends the picture (see post.ts). r: how far it gets, k: strength. */
-export interface Wave { x: number; z: number; t: number; dur: number; r: number; k: number }
+export interface Wave { x: number; y: number; z: number; t: number; dur: number; r: number; k: number }
 export const waveAt = (w: Wave) => w.r * (1 - (1 - w.t / w.dur) ** 2.2);
 
 export class BlastView {
@@ -47,7 +49,7 @@ export class BlastView {
   }
   private puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, heat: number, wait = 0, drift = false) {
     if (this.puffs.length >= MOST) this.puffs.shift();
-    this.puffs.push({ x, y, z, vx, vy, vz, size, grow, t: -wait, life, heat, seed: Math.random(), spin: rnd(-0.5, 0.5), drift });
+    const f = up(x, z); this.puffs.push({ x: flat(x), y: y + f, z, base: f, vx, vy, vz, size, grow, t: -wait, life, heat, seed: Math.random(), spin: rnd(-0.5, 0.5), drift });
   }
   /** A billow of black smoke from something about to go up. */
   billow(x: number, y: number, z: number, k: number) { this.puff(x, y, z, rnd(0.9, 2), rnd(1.3, 2.2) + k * 0.6, rnd(-2.2, -1), rnd(0.7, 1), rnd(1.6, 2.3) + k * 0.8, rnd(2.4, 3.6), -1, 0, true); }
@@ -57,7 +59,7 @@ export class BlastView {
     for (let i = 0; i < 5; i++) this.puff(x + rnd(-0.4, 0.4) * k, y + rnd(0.2, 0.8), z + rnd(-0.4, 0.4) * k, rnd(-1, 1), rnd(1, 3), rnd(-1, 1), 1.6 * k, 7 * k, rnd(0.45, 0.7), 1.25); // the white-hot heart
     for (let i = 0, n = fuel ? 22 : 13; i < n; i++) { const a = i / n * 6.283 + rnd(-0.2, 0.2), v = rnd(4, 11) * k; this.puff(x, y + rnd(0, 0.5), z, Math.cos(a) * v, rnd(0.6, 5), Math.sin(a) * v, rnd(0.8, 1.4) * k, rnd(2.2, 3.4) * k, rnd(0.9, fuel ? 2 : 1.4), rnd(0.9, 1.25)); }
     for (let i = 0, n = fuel ? 14 : 6; i < n; i++) { const w = i * 0.045; this.puff(x + rnd(-0.6, 0.6) * k, y + 0.5, z + rnd(-0.6, 0.6) * k, rnd(-0.8, 0.8), rnd(3, 6.5) * Math.sqrt(k), rnd(-0.8, 0.8), rnd(0.9, 1.6) * k, rnd(1.1, 1.8) * k, rnd(1.8, fuel ? 4.2 : 2.6), fuel ? rnd(0.8, 1.2) : 0.5, w); } // the column
-    this.waves.push({ x, z, t: 0, dur: 0.42 * Math.sqrt(k), r: 11 * k, k: Math.min(1.4, k) }); if (this.waves.length > RINGS) this.waves.shift();
+    this.waves.push({ x: flat(x), y: up(x, z), z, t: 0, dur: 0.42 * Math.sqrt(k), r: 11 * k, k: Math.min(1.4, k) }); if (this.waves.length > RINGS) this.waves.shift();
   }
   update(dt: number, cam: THREE.Camera) {
     let n = 0; const e = cam.matrixWorld.elements;
@@ -65,11 +67,11 @@ export class BlastView {
     for (const p of this.puffs) {
       if (p.t < 0) continue;
       const d = p.drift ? 1 : Math.exp(-dt * 3.4); p.vx = p.vx * d + 0.25 * dt; p.vz *= d; p.vy = p.vy * Math.exp(-dt * 1.7) + 0.9 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.size += p.grow * dt * Math.exp(-p.t * (p.drift ? 0.7 : 1.9));
-      const i = n++ * 4; this.at[i] = p.x; this.at[i + 1] = Math.max(p.size * 0.28, p.y); this.at[i + 2] = p.z; this.at[i + 3] = p.size;
+      const i = n++ * 4; this.at[i] = p.x; this.at[i + 1] = Math.max(p.base + p.size * 0.28, p.y); this.at[i + 2] = p.z; this.at[i + 3] = p.size;
       this.look[i] = p.t / p.life; this.look[i + 1] = p.heat; this.look[i + 2] = p.seed; this.look[i + 3] = p.seed * 6.283 + p.spin * p.t;
     }
     this.geo.instanceCount = n; if (n) { this.geo.attributes.iAt.needsUpdate = this.geo.attributes.iLook.needsUpdate = true; this.mat.uniforms.uR.value.set(e[0], e[1], e[2]); this.mat.uniforms.uU.value.set(e[4], e[5], e[6]); }
     for (const w of this.waves) w.t += dt; this.waves = this.waves.filter(w => w.t < w.dur);
-    this.rings.forEach((g, i) => { const w = this.waves[i]; g.scale.setScalar(w ? Math.max(0.01, waveAt(w)) : 0.001); if (w) g.position.set(w.x, 0.05, w.z); g.material.uniforms.uK.value = w ? 0.17 * w.k * (1 - w.t / w.dur) ** 1.4 : 0; });
+    this.rings.forEach((g, i) => { const w = this.waves[i]; g.scale.setScalar(w ? Math.max(0.01, waveAt(w)) : 0.001); if (w) g.position.set(w.x, w.y + 0.05, w.z); g.material.uniforms.uK.value = w ? 0.17 * w.k * (1 - w.t / w.dur) ** 1.4 : 0; });
   }
 }

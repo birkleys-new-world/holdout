@@ -4,8 +4,9 @@ import { Vector3 } from 'three';
 import { ATTACH, BOUND, GROUPS, HANDS, PLAYER, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
-import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, WOUNDS, worstBreak, type Care } from './injuries.ts';
+import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
 import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
+import { level, OFF, onto, STOREY } from './levels.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
@@ -80,6 +81,8 @@ export interface Player {
   /** lean: how far the head is out to the side, in metres, + to the right. prone: 0 standing, 1 lying flat. yawVel: turning speed.
    *  steady: 0..1, grows while you hold still. stumble, fallen: seconds left staggering, or on the ground after a fall. kg: everything carried. */
   lean: number; prone: number; yawVel: number; steady: number; stumble: number; fallen: number; kg: number;
+  /** Falling: metres above the floor below, and how fast. aimY: how high the cursor points. */
+  high: number; highV: number; aimY: number;
 }
 
 export function createPlayer(sim: Sim, id: number, x: number, z: number): Player {
@@ -94,7 +97,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
     recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
-    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, mule: false,
+    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, high: 0, highV: 0, aimY: 1.3, mule: false,
   };
 }
 
@@ -294,6 +297,10 @@ function shoot(sim: Sim, p: Player) {
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
   // Start the trace at the shoulder, not the muzzle, or a zombie pressed against you could not be hit.
   const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = d.barrel + h.long - 0.15, from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
+  if (p.gunPitch < -0.1) { // down out of an upstairs window: over the sill, on the same line
+    const o = sim.floors.out(p.x, m.y, p.z, Math.sin(p.gunYaw), Math.cos(p.gunYaw)), l = o ? Math.hypot(o.x - m.x, o.z - m.z) : 0;
+    if (o && Math.hypot(o.x - p.x, o.z - p.z) > Math.hypot(m.x - p.x, m.z - p.z)) { from.set(o.x, Math.max(0.05, m.y + l * Math.tan(p.gunPitch)), o.z); if (sim.auth && o.w.glass) sim.st.breakGlass(o.w, Math.sin(p.yaw), Math.cos(p.yaw)); }
+  }
   const shot: Shot = { p: p.id, weapon: d.id, from: [from.x, from.y, from.z], yaw: p.gunYaw, pitch: p.gunPitch, spread: d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread, seed: r.int(2 ** 31) };
   if (!sim.replaying) launch(sim, shot, p.lag);
   sim.emit({ t: 'shot', p: p.id, weapon: d.id, x: m.x, y: m.y, z: m.z, dx: Math.sin(p.gunYaw), dy: Math.sin(p.gunPitch), dz: Math.cos(p.gunYaw), shot, ...(quiet ? { quiet } : {}) });
@@ -365,7 +372,7 @@ function tryVault(sim: Sim, p: Player, dx: number, dz: number) {
     const axis = sim.st.vaultAxis(c);
     const sx = axis === 'z' ? Math.sign(cellX(c) - p.x) : 0, sz = axis === 'x' ? Math.sign(cellZ(c) - p.z) : 0;
     const x1 = sx ? cellX(c) + sx * 0.6 : p.x, z1 = sz ? cellZ(c) + sz * 0.6 : p.z;
-    if (!sim.nav.isOpen(x1, z1)) continue;
+    if (!sim.nav.isOpen(x1, z1) && !(level(x1) && !sim.floors.ground.has(cellAt(x1, z1)))) continue; // from upstairs, out into thin air
     const w = sim.st.windowAt.get(c);
     if (w?.glass && sim.auth) decide(sim, () => { sim.st.breakGlass(w, dx, dz); sim.hurtPlayer(p, 6, 0.35, 0, 0, 'glass'); });
     if (p.down || !p.alive) return;
@@ -376,10 +383,15 @@ function tryVault(sim: Sim, p: Player, dx: number, dz: number) {
   }
 }
 
+/** How hard to throw upwards, and for how long it flies: higher for an upstairs window, longer when it falls to the street. */
+function arc(p: Player, vy: number) {
+  const d = p.aimY - PLAYER.gunY, y = d > 1.2 || d < -1.9 ? p.aimY : 0; if (y > 0) vy = Math.max(vy, Math.sqrt(2 * 9.81 * Math.max(0.1, y - 0.9)));
+  return { vy, air: (vy + Math.sqrt(Math.max(0, vy * vy + 2 * 9.81 * (1.5 - y)))) / 9.81 };
+}
 /** Throw a bottle to land near the cursor. */
-function toss(sim: Sim, p: Player, wait: number, vy: number, far: number, k: number, lit = false) {
+function toss(sim: Sim, p: Player, wait: number, vy0: number, far: number, k: number, lit = false) {
   p.throwT = wait; p.reload = null; p.action = null;
-  const dist = clamp(p.aimDist, 2, far), air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * k / air, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
+  const { vy, air } = arc(p, vy0), dist = clamp(p.aimDist, 2, far), v = dist * k / air, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], air, lit));
 }
 export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[], bottle = 0, lit = false) {
@@ -395,7 +407,7 @@ export function throwNade(sim: Sim, id: number, owner: number, x: number, y: num
 export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: boolean }): Zombie | null {
   for (const z of sim.zombies) {
     if (z.aware || z.climb || ((z.type === 'brute' || z.mask & HELMET) && !m.brute)) continue;
-    const dx = z.x - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
+    const dx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d > m.reach + 0.2 || Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 0.9) continue;
     const behind = Math.abs(wrap(Math.atan2(-dx, -dz) - z.yaw)) > 1.75;
     if (behind || z.crawl) return z;
@@ -406,10 +418,19 @@ export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: b
 function strikeTarget(sim: Sim, p: Player, reach: number) {
   let best: Zombie | null = null, bd = reach + 0.25;
   for (const z of sim.zombies) {
-    const dx = z.x - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
+    const dx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d < bd && Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) < 0.9) { bd = d; best = z; }
   }
   return best;
+}
+/** Nobody to hit: a pane of glass in front of you will do. */
+function smash(sim: Sim, p: Player, reach: number) {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+  for (let d = 0.3; d < reach; d += 0.1) {
+    const q = cellAt(p.x + s * d, p.z + c * d), w = sim.st.windowAt.get(q);
+    if (w?.glass) { sim.st.breakGlass(w, s, c); return; }
+    if (sim.st.obstacle(q) === 'wall') return;
+  }
 }
 function decide(sim: Sim, f: () => void) { if (!sim.auth) return; const q = sim.quiet; sim.quiet = 0; f(); sim.quiet = q; }
 
@@ -424,10 +445,37 @@ export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, 
   sim.quiet = sim.headless ? p.id : 0;
   if (p.air > 0) { // under the parachute: only look around
     p.air = Math.max(0, p.air - dt); p.vx = p.vz = p.speed = 0; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(inp.ax - p.x, inp.az - p.z) - p.yaw), -3 * dt, 3 * dt)); p.gunYaw = p.yaw; p.last = { ...inp };
-  } else if (p.down > 0) crawl(sim, p, inp, dt);
+  } else if (p.high > 0) drop(sim, p, inp, dt);
+  else if (p.down > 0) crawl(sim, p, inp, dt);
   else act(sim, p, inp, dt);
+  tread(sim, p);
   sim.quiet = 0;
 }
+/** Move somebody to another storey at the same spot. */
+export function shift(sim: Sim, p: Player, x: number) { const d = x - p.x; p.x = x; p.px += d; p.muzzle.x += d; p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, true); }
+/** Stairs carry you to the next storey; stepping off the edge of one drops you. */
+function tread(sim: Sim, p: Player) {
+  if (p.climb || p.high > 0 || p.carry < 0) return;
+  const x = sim.floors.step(p.x, p.z); if (x !== p.x) return shift(sim, p, x);
+  if (!level(p.x) || sim.floors.ground.has(cellAt(p.x, p.z))) return;
+  let h = 0; do { shift(sim, p, p.x - OFF); h += STOREY; } while (level(p.x) && !sim.floors.ground.has(cellAt(p.x, p.z)));
+  const s = sim.nav.isOpen(p.x, p.z) ? p : sim.openNear(p.x, p.z); if (s !== p) { p.x = s.x; p.z = s.z; sim.place(p); }
+  p.high = h; p.highV = 0; p.vx = p.vz = 0; p.reload = null; p.action = null; p.open = -1; if (p.carry) { if (sim.auth) decide(sim, () => letGo(sim, p)); else p.carry = 0; }
+}
+/** On the way down. How hard you land depends on how far you fell. */
+function drop(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
+  p.highV -= 9.81 * dt; p.high += p.highV * dt; p.speed = p.vx = p.vz = 0; p.ads = 0; p.lean = 0; p.grabbed = 0; p.interact = null; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(onto(inp.ax, p.x) - p.x, inp.az - p.z) - p.yaw), -3 * dt, 3 * dt)); p.gunYaw = p.yaw; p.last = { ...inp };
+  if (p.high > 0) return;
+  const v = -p.highV, dmg = FALL.k * Math.pow(Math.max(0, v - FALL.free), 1.45); p.high = p.highV = 0; if (!p.down) p.fallen = v > FALL.hard ? 1.5 : 0.45;
+  snd(sim, p, 'thud'); sim.noise(p.x, p.z, v > FALL.hard ? 16 : 10);
+  if (dmg > 1) decide(sim, () => {
+    if (sim.dev.god) return; sim.hurtPlayer(p, dmg, 0, 0, 0, 'wLegL'); if (!p.alive) return;
+    if (wound(p, 'wLegR', dmg) && !p.down) say(sim, p, 'Your right leg is broken: it needs a splint');
+    if (!p.down) say(sim, p, v > FALL.hard ? 'That was a long way down' : 'You landed hard');
+  });
+}
+/** Landing: speeds below free do nothing (m/s); past hard, from two floors up, you go down flat. */
+const FALL = { free: 4.5, hard: 8.5, k: 3.3 };
 /** Down, bleeding out, dragging yourself along. */
 function crawl(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.helped = Math.max(0, p.helped - dt); p.pain = Math.max(0, p.pain - dt * 0.8); p.grabbed = 0; p.interact = null; p.useT = p.reloadT = 0;
@@ -472,7 +520,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
 
   // Aim: the body turns towards the cursor with inertia. It speeds up into a turn and slows out of it,
   // at a rate set by the gun, your load and your stance.
-  const dx = inp.ax - p.x, dz = inp.az - p.z;
+  const ax = onto(inp.ax, p.x), dx = ax - p.x, dz = inp.az - p.z; p.aimY = inp.ay;
   p.aimDist = Math.hypot(dx, dz);
   p.aimYaw = p.aimDist > 0.15 ? Math.atan2(dx, dz) : p.yaw;
   const ha = handling(g), brl = g.def.barrel + ha.long;
@@ -562,7 +610,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   const ox = p.x - cs * (0.1 + p.lean), oz = p.z + sn * (0.1 + p.lean); // the gun rides on the right side, and leans out with you
   p.muzzle.set(ox + sn * brl, gy, oz + cs * brl);
-  const mdx = inp.ax - p.muzzle.x, mdz = inp.az - p.muzzle.z, md = Math.hypot(mdx, mdz);
+  const mdx = ax - p.muzzle.x, mdz = inp.az - p.muzzle.z, md = Math.hypot(mdx, mdz);
   const far = p.aimDist > g.def.barrel + 0.5;
   // Wait for the body to come round before converging on the cursor.
   const converge = far && Math.abs(err) < 0.5 ? clamp(wrap(Math.atan2(mdx, mdz) - p.aimYaw), -0.2, 0.2) : 0;
@@ -578,11 +626,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const drag = p.yawVel * (0.012 + (1.06 - g.def.weight) * 0.12) * (1 + heavy * 0.5);
   p.recoilPitch *= Math.exp(-7 * dt); p.recoilYaw *= Math.exp(-8 * dt); p.bloom *= Math.exp(-4.5 * dt);
   p.gunYaw = p.yaw - drag + converge + p.recoilYaw + swX * sway;
-  p.gunPitch = (far ? clamp(Math.atan2(inp.ay - gy, md), -0.9, 0.5) : 0) + p.recoilPitch + swY * sway * 0.6 - Math.abs(drag) * 0.15;
+  p.gunPitch = (far ? clamp(Math.atan2(inp.ay - gy, md), -1.1, 0.75) : 0) + p.recoilPitch + swY * sway * 0.6 - Math.abs(drag) * 0.15;
   p.spread = g.def.spread * (2.6 - (2.6 - ha.spread) * p.ads) * (1 - 0.25 * p.crouch) * (1 - 0.35 * p.prone) + p.speed * 0.011 * (1 - 0.4 * p.ads) + p.bloom + p.pain * 0.03 + ill.arm * INJURY.arm.spread + shaky(p) * INJURY.snap.spread + (oneArm ? CARRY.spread : 0) + (1 - p.steady) * 0.003;
   // A long barrel needs room: up against a wall the muzzle is forced up.
   const wall = sim.castRay(ox, gy, oz, sn, 0, cs, brl, GROUPS.qBullet);
-  p.blocked = approach(p.blocked, wall ? 1 : 0, dt * 7);
+  p.blocked = approach(p.blocked, wall && !(p.gunPitch < -0.1 && sim.floors.out(p.x, gy, p.z, sn, cs)) ? 1 : 0, dt * 7);
 
   // Switching
   if (inp.slot >= 0 && inp.slot !== L.slot && inp.slot < 3 && inp.slot !== p.cur && !p.climb) {
@@ -639,8 +687,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     snd(sim, p, 'shove');
     decide(sim, () => {
       const td = takedownTarget(sim, p, mel), z = td ?? strikeTarget(sim, p, mel.reach);
-      if (!z) return;
-      const d = Math.hypot(z.x - p.x, z.z - p.z) + 0.01, dir = new Vector3((z.x - p.x) / d, 0, (z.z - p.z) / d);
+      if (!z) { smash(sim, p, mel.reach); return; }
+      const zx = onto(z.x, p.x), d = Math.hypot(zx - p.x, z.z - p.z) + 0.01, dir = new Vector3((zx - p.x) / d, 0, (z.z - p.z) / d);
       sim.shooter = p.id;
       if (td) {
         // Silent: no noise for the others to hear. A heavy blade takes the head clean off.
@@ -663,18 +711,19 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     snd(sim, p, 'shove');
     let n = 0;
     for (const z of sim.zombies) {
-      const zx = z.x - p.x, zz = z.z - p.z, d = Math.hypot(zx, zz) + 0.01;
+      const zx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, zz = z.z - p.z, d = Math.hypot(zx, zz) + 0.01;
       if (d > 1.65 || Math.abs(wrap(Math.atan2(zx, zz) - p.yaw)) > 1.1) continue;
       if (sim.auth) staggerZombie(z, z.type === 'brute' ? 0.2 : 1.1, zx / d * 360, zz / d * 360);
       if (++n >= 5) break;
     }
+    if (!n) decide(sim, () => smash(sim, p, 0.95));
   }
   // Grenade: thrown on a ballistic arc that lands near the cursor.
   if (hit('nade') && !p.climb && !fallen) {
     if (!countOf(p.inv, 'frag')) say(sim, p, 'No grenades left');
     else if (p.throwT <= 0) {
       consume(p.inv, 'frag'); p.throwT = 0.7; p.reload = null; p.action = null;
-      const dist = clamp(p.aimDist, 2, 17), vy = 4.2, air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * 0.86 / air;
+      const { vy, air } = arc(p, 4.2), dist = clamp(p.aimDist, 2, 17), v = dist * 0.86 / air;
       decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3]));
       snd(sim, p, 'pin');
     }

@@ -7,7 +7,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 17;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 19;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -44,7 +44,7 @@ export function unpackInput(w: WireInput, dev: boolean): PlayerInput | null {
   FLAGS.forEach((k, b) => { i[k] = !!(f & (1 << b)); });
   i.lean = (f & LEAN_R ? 1 : 0) - (f & LEAN_L ? 1 : 0);
   i.mx = num(w[2], 1); i.mz = num(w[3], 1); const l = Math.hypot(i.mx, i.mz); if (l > 1.001) { i.mx /= l; i.mz /= l; }
-  i.ax = num(w[4], 1000); i.ay = num(w[5], 100); i.az = num(w[6], 1000); i.slot = num(w[7], 3) | 0; i.n = num(w[0], 1e9) | 0;
+  i.ax = num(w[4], 1e5); i.ay = num(w[5], 100); i.az = num(w[6], 1e5); i.slot = num(w[7], 3) | 0; i.n = num(w[0], 1e9) | 0;
   if (Array.isArray(w[9])) { const c = w[9].slice(0, 12).filter(x => validCmd(x, dev)); if (c.length) i.cmds = c; }
   return i;
 }
@@ -98,9 +98,9 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
-export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire'] as const;
+export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
 type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
@@ -144,15 +144,15 @@ export function unpackPublic(p: Player, o: Public) {
 }
 
 // --- zombies ---
-export interface ZState { id: number; type: ZType; crawl: boolean; climbing: boolean; burning: boolean; x: number; z: number; yaw: number; phase: number; gait: number; raise: number; attackT: number; stagger: number; flinch: number; fdx: number; fdz: number; twist: number; mask: number; climb: number; hp: number }
+export interface ZState { id: number; type: ZType; crawl: boolean; climbing: boolean; burning: boolean; x: number; z: number; high: number; yaw: number; phase: number; gait: number; raise: number; attackT: number; stagger: number; flinch: number; fdx: number; fdz: number; twist: number; mask: number; climb: number; hp: number }
 const TYPES: ZType[] = ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored'], TAU = Math.PI * 2;
 export function writeZombie(w: Writer, z: Sim['zombies'][number], full: number) {
-  w.u32(z.id); w.u8(TYPES.indexOf(z.type) | (z.crawl ? 8 : 0) | (z.climb ? 16 : 0) | (z.fire > 0 ? 32 : 0)); w.i16(z.x * 128); w.i16(z.z * 128); w.i16(z.yaw * 10000); w.unit(((z.phase % TAU) + TAU) % TAU / TAU);
+  w.u32(z.id); w.u8(TYPES.indexOf(z.type) | (z.crawl ? 8 : 0) | (z.climb ? 16 : 0) | (z.fire > 0 ? 32 : 0)); w.f32(z.x); w.f32(z.z); w.u8(Math.min(255, Math.round(z.high * 32))); w.i16(z.yaw * 10000); w.unit(((z.phase % TAU) + TAU) % TAU / TAU);
   w.unit(z.gait / 2); w.unit(z.raise); w.unit(z.attackT / 2); w.unit(z.staggerAmt); w.unit(z.flinchAmt); w.i8(Math.round(z.fdx * 100)); w.i8(Math.round(z.fdz * 100)); w.i8(Math.round(z.twist * 60)); w.u16(z.mask); w.unit(z.climb?.t ?? 0); w.unit(z.hp / full);
 }
 export function readZombie(r: Reader): ZState {
   const id = r.u32(), f = r.u8();
-  return { id, type: TYPES[f & 7], crawl: !!(f & 8), climbing: !!(f & 16), burning: !!(f & 32), x: r.i16() / 128, z: r.i16() / 128, yaw: r.i16() / 10000, phase: r.unit() * TAU, gait: r.unit() * 2, raise: r.unit(), attackT: r.unit() * 2, stagger: r.unit(), flinch: r.unit(),
+  return { id, type: TYPES[f & 7], crawl: !!(f & 8), climbing: !!(f & 16), burning: !!(f & 32), x: r.f32(), z: r.f32(), high: r.u8() / 32, yaw: r.i16() / 10000, phase: r.unit() * TAU, gait: r.unit() * 2, raise: r.unit(), attackT: r.unit() * 2, stagger: r.unit(), flinch: r.unit(),
     fdx: r.i8() / 100, fdz: r.i8() / 100, twist: r.i8() / 60, mask: r.u16(), climb: r.unit(), hp: r.unit() };
 }
 
@@ -165,12 +165,12 @@ export type WireProp = [id: number, kind: string, x: number, y: number, z: numbe
 /** The clock, the horde and other things there is one of. */
 export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; dev: Sim['dev']; special: Sim['special']; told: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
 export interface Tail {
-  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[];
+  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

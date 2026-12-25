@@ -1,5 +1,5 @@
 import { FOG, STORM } from './nights.ts';
-import { gunOf, headOf } from './player.ts';
+import { gunOf, headOf, type Player } from './player.ts';
 import { hasAtt } from './items.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
@@ -8,6 +8,7 @@ import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
 import type { Sim } from './sim.ts';
+import { flat, level, OFF, onto, STOREY } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 
 export interface Zombie {
@@ -26,19 +27,22 @@ export interface Zombie {
   stagger: number; staggerAmt: number;
   /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
   flinch: number; flinchAmt: number; fdx: number; fdz: number; twist: number; phase: number; gait: number; raise: number;
-  climb: { t: number; x0: number; z0: number; x1: number; z1: number } | null;
+  /** wall: it is going up the outside of a building, this high. */
+  climb: { t: number; x0: number; z0: number; x1: number; z1: number; wall?: number } | null;
+  /** How far up that wall it is, and the upstairs window it means to get in by (-1: none). */
+  high: number; ledge: number; /** falling, this fast (m/s) */ fall: number;
   wanderYaw: number; wanderT: number; stuck: number; groanT: number;
   body: RAPIER.RigidBody; col: RAPIER.Collider; pose: Pose; poseTick: number;
   /** The last half second, so a shot can be judged against what the shooter saw. Servers only. */
   hist: PastZombie[];
 }
 /** The fields that shape a zombie's pose. */
-export type PoseState = Pick<Zombie, 'id' | 'type' | 'scale' | 'x' | 'z' | 'yaw' | 'phase' | 'gait' | 'raise' | 'attackT' | 'staggerAmt' | 'flinchAmt' | 'fdx' | 'fdz' | 'twist' | 'crawl' | 'mask'> & { climb: { t: number } | null };
+export type PoseState = Pick<Zombie, 'id' | 'type' | 'scale' | 'x' | 'z' | 'yaw' | 'phase' | 'gait' | 'raise' | 'attackT' | 'staggerAmt' | 'flinchAmt' | 'fdx' | 'fdz' | 'twist' | 'crawl' | 'mask' | 'high'> & { climb: { t: number } | null };
 export type PastZombie = PoseState & { tick: number };
 function remember(sim: Sim, z: Zombie) {
   const h = z.hist[sim.tick & 31] ??= { id: z.id, type: z.type, scale: z.scale } as PastZombie;
   h.tick = sim.tick; h.x = z.x; h.z = z.z; h.yaw = z.yaw; h.phase = z.phase; h.gait = z.gait; h.raise = z.raise; h.attackT = z.attackT; h.staggerAmt = z.staggerAmt;
-  h.flinchAmt = z.flinchAmt; h.fdx = z.fdx; h.fdz = z.fdz; h.twist = z.twist; h.crawl = z.crawl; h.mask = z.mask; h.climb = z.climb ? { t: z.climb.t } : null;
+  h.flinchAmt = z.flinchAmt; h.fdx = z.fdx; h.fdz = z.fdz; h.twist = z.twist; h.high = z.high; h.crawl = z.crawl; h.mask = z.mask; h.climb = z.climb ? { t: z.climb.t } : null;
 }
 
 /** Size and clothes follow from the id, so they never need sending. */
@@ -55,7 +59,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
     aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
-    stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null,
+    stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
   if (type === 'crawler') goLow(zb);
@@ -73,8 +77,9 @@ export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: numb
   poseZombie(out, x, zz, yaw, {
     flinchZ: (z.fdx * s + z.fdz * c) * f, flinchX: (z.fdx * c - z.fdz * s) * f, twist: z.twist * f,
     id: z.id, scale: z.scale, phase: z.phase, gait: z.gait, raise: z.raise,
-    attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb ? z.climb.t : 0, mask: z.mask, low: z.type === 'crawler', scream: z.type === 'screamer',
+    attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb && !z.high ? z.climb.t : 0, mask: z.mask, low: z.type === 'crawler', scream: z.type === 'screamer',
   });
+  if (z.high) for (const p of out.p) p.y += z.high; // on its way up a wall
   return out;
 }
 
@@ -197,10 +202,22 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const def = ZOMBIES[z.type], r = sim.rng;
   z.px = z.x; z.pz = z.z; z.pyaw = z.yaw;
   const t = z.body.translation(), lv = z.body.linvel();
-  if (!z.climb) { z.x = t.x; z.z = t.z; }
+  if (!z.climb) {
+    z.x = t.x; z.z = t.z; const x = sim.floors.step(z.x, z.z);
+    if (x !== z.x) { z.px += x - z.x; z.x = x; z.body.setTranslation({ x, y: 0.9, z: z.z }, true); } // over the top of the stairs, either way
+  }
+  if (!z.climb && !z.fall && z.ledge < 0 && level(z.x) && !sim.floors.ground.has(cellAt(z.x, z.z))) { // the floor went from under it
+    let n = 0; do n++; while (level(z.x) - n > 0 && !sim.floors.ground.has(cellAt(z.x - n * OFF, z.z)));
+    z.x -= n * OFF; z.px -= n * OFF; const s = sim.nav.isOpen(z.x, z.z) ? z : sim.openNear(z.x, z.z); z.x = s.x; z.z = s.z; z.high = n * STOREY; z.fall = 0.01;
+  }
+  if (z.fall) {
+    z.fall += 9.81 * dt; z.high = Math.max(0, z.high - z.fall * dt); z.vel = 0; z.attackT = 0; z.body.setTranslation({ x: z.x, y: 0.9, z: z.z }, true); z.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    if (!z.high) { z.hp = Math.max(1, z.hp - Math.max(0, z.fall - 4) * 12); z.stagger = Math.max(z.stagger, 1.4); z.fall = 0; sim.emit({ t: 'sound', id: 'thud', x: z.x, z: z.z }); }
+    return;
+  }
   z.staggerAmt = approach(z.staggerAmt, z.stagger > 0 ? Math.min(1, z.stagger * 1.6) : 0, dt * 6);
   z.flinch = Math.max(0, z.flinch - dt * 2.2); z.flinchAmt = approach(z.flinchAmt, z.flinch, dt * (z.flinch > z.flinchAmt ? 14 : 4));
-  const { p, d } = sim.prey(z.x, z.z), fast = z.type === 'runner' && sim.phase === 'night'; // runners only run after dark
+  const { p, d } = sim.prey(z.x, z.z), tx = p ? onto(p.x, z.x) : 0, fast = z.type === 'runner' && sim.phase === 'night'; // runners only run after dark
 
   z.groanT -= dt;
   if (z.groanT <= 0) {
@@ -210,6 +227,13 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 
   if (z.climb) {
     const c = z.climb;
+    if (c.wall) {
+      c.t = Math.min(1, c.t + dt / (c.wall / CLIMB)); const k = Math.min(1, c.t * 6); z.high = c.wall * c.t; z.raise = approach(z.raise, 1, dt * 3); z.gait = 1; z.phase += dt * 5;
+      z.x = c.x0 + (flat(c.x1) - c.x0) * k; z.z = c.z0 + (c.z1 - c.z0) * k;
+      if (c.t >= 1) { z.climb = null; z.high = 0; z.x = z.px = c.x1; z.pz = z.z; z.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true); z.body.setTranslation({ x: z.x, y: 0.9, z: z.z }, true); z.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+      else z.body.setNextKinematicTranslation({ x: z.x, y: 0.9, z: z.z });
+      return;
+    }
     c.t += dt / (fast ? 0.65 : 1.35);
     const k = Math.min(1, c.t), s = k * k * (3 - 2 * k);
     z.x = c.x0 + (c.x1 - c.x0) * s; z.z = c.z0 + (c.z1 - c.z0) * s;
@@ -225,7 +249,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if ((sim.tick + z.id) % 12 === 0) {
     z.sees = false;
     if (p) {
-      const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
+      const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
       const bright = p.light || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false;
@@ -250,7 +274,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         z.aware = true; z.sus = 0; z.ht = 0; sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'alert' }); z.groanT = r.range(3, 7);
         // Its cry brings the others: the close ones know where you are, the rest come to look.
         if (p) for (const o of sim.zombies) if (o !== z && !o.aware) {
-          const od = Math.hypot(o.x - z.x, o.z - z.z);
+          const od = sim.floors.gap(o.x, o.z, z.x, z.z);
           if (od < 6) { o.aware = true; o.lost = 0; } else if (od < 14) { o.alert = Math.max(o.alert, 10); o.hx = p.x; o.hz = p.z; o.ht = 10; }
         }
       }
@@ -281,18 +305,18 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     const hitAt = def.attack * 0.45;
     z.attackT += dt;
     if (z.target === 'scream') {
-      if (p) turn(Math.atan2(p.x - z.x, p.z - z.z), 4);
+      if (p) turn(Math.atan2(tx - z.x, p.z - z.z), 4);
       if (!z.struck && z.attackT > def.attack * 0.5) { z.struck = true; scream(sim, z); }
       setV(0, 0, 8);
     } else if (z.target === 'player' && p) {
-      turn(Math.atan2(p.x - z.x, p.z - z.z), 4);
+      turn(Math.atan2(tx - z.x, p.z - z.z), 4);
       if (!z.struck && z.attackT > hitAt) {
         z.struck = true;
-        const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw));
+        const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw));
         if (d < reach + 0.3 && ang < 0.9 && !p.climb) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
           const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
-          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (p.x - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
+          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
           sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
         }
@@ -318,10 +342,11 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     return;
   }
 
-  if (z.type === 'screamer' && z.aware && z.sees && p && d < SCREAM.stand) { turn(Math.atan2(p.x - z.x, p.z - z.z), 4); setV(0, 0, 5); return; }
+  if (z.type === 'screamer' && z.aware && z.sees && p && d < SCREAM.stand) { turn(Math.atan2(tx - z.x, p.z - z.z), 4); setV(0, 0, 5); return; }
 
   // Steering
   let gx = 0, gz = 0, go = false, speed = z.speed;
+  if (z.type === 'crawler') { const w = scaleWall(sim, z, p); if (w === true) { setV(0, 0, 9); return; } if (w) { gx = w.x - z.x; gz = w.z - z.z; go = true; } }
   const c = cellAt(z.x, z.z);
   const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
   // With nobody in sight, a running generator or a burning lamp is the next best thing.
@@ -334,13 +359,13 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     }
   }
   if (go) { /* off to break it */ }
-  else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = p.x - z.x; gz = p.z - z.z; go = true; }
+  else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = tx - z.x; gz = p.z - z.z; go = true; }
   else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2) { z.ht = 0; z.wanderT = r.range(1, 3); } // got there: nothing, look around
   else if (!z.aware && z.ht > 0 && sim.nav.clearLine(z.x, z.z, z.hx, z.hz)) { gx = z.hx - z.x; gz = z.hz - z.z; go = true; speed *= 0.75; } // go and see what that was
   else if (field?.valid && c >= 0) {
     const n = sim.nav.next(field, c);
     if (n >= 0) {
-      const ob = sim.st.obstacle(n), nx = cellX(n), nz = cellZ(n);
+      const ob = sim.st.obstacle(n), nx = onto(cellX(n), z.x), nz = cellZ(n);
       gx = nx - z.x; gz = nz - z.z; go = true;
       if (ob !== 'free') {
         const close = Math.hypot(gx, gz) < (z.type === 'brute' ? 0.95 : 0.78);
@@ -349,11 +374,11 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       } else {
         // Look one cell further ahead for smoother lines.
         const n2 = sim.nav.next(field, n);
-        if (n2 >= 0 && sim.st.obstacle(n2) === 'free') { gx = cellX(n2) - z.x; gz = cellZ(n2) - z.z; }
+        if (n2 >= 0 && sim.st.obstacle(n2) === 'free') { gx = onto(cellX(n2), z.x) - z.x; gz = cellZ(n2) - z.z; }
       }
     }
   }
-  if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = p.x - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
+  if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = tx - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
   if (!go && !z.aware) { // Wander
     z.wanderT -= dt;
     if (z.type === 'crawler' && z.alert <= 0) z.wanderYaw = 99; // lies in wait
@@ -395,10 +420,37 @@ function scream(sim: Sim, z: Zombie) {
   const k = 1 - (1 - STORM.noise) * sim.force('storm');
   sim.emit({ t: 'sound', id: 'scream', x: z.x, z: z.z });
   for (const o of sim.zombies) if (o !== z) {
-    const d = Math.hypot(o.x - z.x, o.z - z.z);
+    const d = sim.floors.gap(o.x, o.z, z.x, z.z);
     if (d < SCREAM.carry * k) { o.aware = true; o.lost = 0; o.sus = 0; }
     if (d < SCREAM.frenzy * k) o.rage = SCREAM.time;
   }
+}
+
+/** Metres a second up a wall. */
+const CLIMB = 0.9;
+/** Crawlers don't need the stairs: with somebody upstairs, they go up the outside wall and in at a window. Boards have to be broken from out there.
+ *  Returns true while busy with that, or the foot of the wall to make for. */
+function scaleWall(sim: Sim, z: Zombie, p: Player | null): true | { x: number; z: number } | null {
+  const { st, floors } = sim;
+  if (level(z.x) && !floors.floorAt(z.x, z.z) && !floors.lane.has(cellAt(z.x, z.z))) { // hanging on outside
+    z.high = 0.6; const c = z.ledge, ob = c >= 0 ? st.obstacle(c) : 'wall'; if (c >= 0) z.yaw = Math.atan2(cellX(c) - z.x, cellZ(c) - z.z);
+    if (ob === 'boards') { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = c; z.bashProp = -1; return true; }
+    if (ob === 'vault' && startClimb(sim, z, c)) { if (z.climb) { z.ledge = -1; z.high = 0; } return true; }
+    z.x = z.px = flat(z.x); z.ledge = -1; z.high = 0; z.stagger = 1; z.body.setTranslation({ x: z.x, y: 0.9, z: z.z }, true); return true; // nothing to hold on to
+  }
+  const k = p ? level(p.x) : 0; if (!p || !z.aware || !k || level(z.x)) return null;
+  const b = floors.tallAt(p.x, p.z); if (!b || floors.tallAt(z.x, z.z) === b) return null;
+  let best: { x: number; z: number; c: number } | null = null, bd = 14;
+  for (const w of floors.windows(b)) {
+    if (level(w.x) !== k) continue; const fx = flat(w.x); if (Math.abs(fx - z.x) > bd || Math.abs(w.z - z.z) > bd) continue;
+    const u = w.axis === 'z' ? fx + Math.sign(fx - (b.x0 + b.x1) / 2) * 0.6 : fx, v = w.axis === 'x' ? w.z + Math.sign(w.z - (b.z0 + b.z1) / 2) * 0.6 : w.z, d = Math.hypot(u - z.x, v - z.z);
+    if (d >= bd || !sim.nav.isOpen(u, v) || sim.zombies.some(o => o !== z && (o.climb?.wall || level(o.x) === k) && Math.hypot(flat(o.x) - u, o.z - v) < 0.7) || (d > 0.4 && !sim.nav.clearLine(z.x, z.z, u, v))) continue;
+    bd = d; best = { x: u, z: v, c: w.cells[1] ?? w.cells[0] };
+  }
+  if (!best) return null;
+  if (bd > 0.3) return best;
+  z.climb = { t: 0, x0: z.x, z0: z.z, x1: best.x + k * OFF, z1: best.z, wall: k * STOREY }; z.ledge = best.c; z.yaw = Math.atan2(flat(cellX(best.c)) - best.x, cellZ(best.c) - best.z);
+  z.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); sim.emit({ t: 'bash', x: z.x, z: z.z, mat: 'wood' }); return true;
 }
 
 function startClimb(sim: Sim, z: Zombie, cell: number) {

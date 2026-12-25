@@ -19,7 +19,7 @@ export interface Door {
   plates: number; // how many of those carry a metal plate
   wear: number;
 }
-export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean }
+export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean; /** it is really the floor of the storey above (floors.ts) */ slab?: boolean }
 export interface Structure { id: number; cells: number[]; tint: number; roof: Roof | null; ring: number; dirty: boolean }
 export type WallSpec = Map<number, { mat: Mat; x: boolean; z: boolean; rows: boolean[]; ext?: boolean }>;
 export const MAX_BOARDS = 4;
@@ -329,7 +329,8 @@ export class Structures {
     this.dropBlock(b); this.lastBreak = b;
     const str = this.structures[b.sid];
     if (!str.dirty) { str.dirty = true; this.dirty.push(str); }
-    if (str.roof && !str.roof.gone && --str.ring < str.roof.total * 0.62) { str.roof.gone = true; this.sim.emit({ t: 'roof', s: str }); }
+    if (str.roof && !str.roof.gone && --str.ring < str.roof.total * 0.62) { str.roof.gone = true; this.sim.emit({ t: 'roof', s: str }); this.sim.floors.collapse(str); }
+    if (this.sim.auth) this.sim.floors.strain(str);
     const r = this.sim.rng;
     if (this.sim.headless) { /* clients throw their own rubble */ } else if (collapse) {
       this.sim.spawnDebris(b.x, b.y, b.z, b.hx * 0.96, b.hy * 0.96, b.hz * 0.96, b.mat, r.range(-0.4, 0.4), 0, r.range(-0.4, 0.4));

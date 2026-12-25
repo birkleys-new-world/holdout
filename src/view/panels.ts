@@ -1,4 +1,6 @@
 // Full-screen and side panels: pack and containers, the map, and the dev tools. They only read state and send commands.
+import { flat } from '../sim/levels.ts';
+import { up } from './storeys.ts';
 import type { Camera } from 'three';
 import { GRID, WEAPONS, type AttId } from '../sim/config.ts';
 import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
@@ -82,7 +84,7 @@ export class Panels {
   /** Keep the loot window beside the box being searched: on the side away from you when there is room, and clear of the inventory. */
   placeLoot(p: Player, cam: Camera) {
     const c = this.shown && this.open ? this.sim.containers[p.open] : null; if (!c) return;
-    const el = $('loot'), at = (x: number, z: number) => { const v = cam.position.clone().set(x, 0.7, z).project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
+    const el = $('loot'), at = (x: number, z: number) => { const v = cam.position.clone().set(flat(x), 0.7 + up(x, z), z).project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
     const m = at(c.x, c.z), gap = Math.abs(at(c.x + 0.6, c.z).x - m.x) + 14, w = el.offsetWidth, h = el.offsetHeight, inv = $('packmain').getBoundingClientRect();
     let right = m.x >= at(p.x, p.z).x - 4; if (right && m.x + gap + w > innerWidth - 8) right = false; if (!right && m.x - gap - w < 8) right = true;
     const x = right ? m.x + gap : m.x - gap - w; let y = m.y - h / 2; if (x + w > inv.left - 6) y = Math.min(y, inv.top - h - 6); y = Math.max(8, Math.min(y, innerHeight - h - 8));
@@ -101,12 +103,12 @@ export class Panels {
   private drawMap(p: Player) {
     const cv = $('mapcv') as HTMLCanvasElement, S = Math.round(cv.clientWidth * Math.min(devicePixelRatio, 2)), g = cv.getContext('2d')!, { sim } = this;
     if (cv.width !== S) cv.width = cv.height = S;
-    const ti = tileOf(p.x), tj = tileOf(p.z); if (!sim.pages.has(ti, tj)) return;
+    const ti = tileOf(flat(p.x)), tj = tileOf(p.z); if (!sim.pages.has(ti, tj)) return;
     if (this.baseAt !== tileKey(ti, tj) || !this.base) { this.base = this.paintBase(ti, tj); this.baseAt = tileKey(ti, tj); }
     const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); const fog = sim.fog.get(tileKey(ti, tj)); for (let i = 0; i < SEEN * SEEN; i++) im.data[i * 4 + 3] = fog?.[i] ? 255 : 0; f.putImageData(im, 0, 0);
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = true; g.filter = `blur(${S / 160}px)`; g.drawImage(this.fog, 0, 0, S, S); g.filter = 'none';
     g.globalCompositeOperation = 'source-in'; g.drawImage(this.base, 0, 0, S, S); g.globalCompositeOperation = 'source-over';
-    const k = S / 512, X = (v: number) => (v + 256) * k;
+    const k = S / 512, X = (v: number) => (flat(v) + 256) * k;
     g.setTransform(1, 0, 0, 1, -ti * TILE * k, -tj * TILE * k); // X() maps tile 0; shift the canvas to the tile shown
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const label = (t: string, x: number, z: number, size: number, col: string) => { g.font = `600 ${size * S / 800}px Bahnschrift, "Roboto Condensed", sans-serif`; g.lineWidth = 4 * S / 800; g.strokeStyle = 'rgba(16,17,13,.85)'; g.strokeText(t, X(x), X(z)); g.fillStyle = col; g.fillText(t, X(x), X(z)); };

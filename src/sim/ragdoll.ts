@@ -13,11 +13,11 @@ const MAX_LIVE = 22, MAX_CORPSES = 150;
 export function spawnRagdoll(sim: Sim, pose: Pose, mask: number, scale: number, type: ZType, look: number,
   vel: Vector3, hit: number, impulse: Vector3, gib = false) {
   const bodies: (RAPIER.RigidBody | null)[] = [];
-  const r = sim.rng;
+  const r = sim.rng, up = sim.floors.h(pose.p[P.pelvis].x, pose.p[P.pelvis].z); // on the stairs: the body lies on the steps
   for (let i = 0; i < PARTS; i++) {
     if (!(mask & (1 << i))) { bodies.push(null); continue; }
     const p = pose.p[i], q = pose.q[i], h = HALF_EXT[i];
-    const b = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, Math.max(p.y, 0.08), p.z)
+    const b = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, Math.max(p.y, 0.08) + up, p.z)
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setLinvel(vel.x, vel.y, vel.z)
       .setAngvel({ x: r.range(-1, 1), y: r.range(-1, 1), z: r.range(-1, 1) })
       .setLinearDamping(0.15).setAngularDamping(2.2).setCcdEnabled(i < 3));

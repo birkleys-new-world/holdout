@@ -1,5 +1,6 @@
 // Recorded sounds (CC0: the Free Firearm Sound Library and packs from OpenGameArt), with a few still synthesised.
 // Positional: volume, pan and muffling come from where it happened.
+import { flat, level, onto, STOREY } from '../sim/levels.ts';
 import type { SimEvent } from '../sim/sim.ts';
 
 /** Footsteps for each GROUND type. */
@@ -49,9 +50,11 @@ export class Audio {
     const w = c.createBufferSource(); w.buffer = this.noise; w.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260; const g = c.createGain(); g.gain.value = 0.045;
     const lfo = c.createOscillator(); lfo.frequency.value = 0.09; const lg = c.createGain(); lg.gain.value = 0.025; lfo.connect(lg); lg.connect(g.gain); lfo.start(); w.connect(f); f.connect(g); g.connect(this.master); w.start();
   }
+  /** Metres to a sound, storeys counted. */
+  private far(x: number, z: number) { return Math.hypot(flat(x) - flat(this.px), z - this.pz, (level(x) - level(this.px)) * STOREY); }
   private at(x: number, z: number, vol: number, wet = 0.3): Out | null {
     const c = this.ctx; if (!c || c.state !== 'running') return null;
-    const dx = x - this.px, d = Math.hypot(dx, z - this.pz), g = vol / (1 + (d / 6) ** 1.7);
+    const dx = flat(x) - flat(this.px), d = this.far(x, z), g = vol / (1 + (d / 6) ** 1.7);
     if (g < 0.004) return null;
     const node = c.createGain(); node.gain.value = g;
     const pan = c.createStereoPanner(); pan.pan.value = Math.max(-0.85, Math.min(0.85, dx / 12));
@@ -117,7 +120,7 @@ export class Audio {
   /** The nearest running generator: a single-cylinder engine, muffled by walls and distance. Call every frame. */
   engine(builds: Iterable<{ kind: string; on: boolean; x: number; z: number; fuel: number }>) {
     const c = this.ctx; if (!c || c.state !== 'running') return; const now = c.currentTime; if (now - this.motorT < 0.08) return; this.motorT = now;
-    let best: { x: number; z: number; fuel: number } | null = null, bd = 60; for (const b of builds) if (b.on) { const d = Math.hypot(b.x - this.px, b.z - this.pz); if (d < bd) { bd = d; best = b; } }
+    let best: { x: number; z: number; fuel: number } | null = null, bd = 60; for (const b of builds) if (b.on) { const d = this.far(b.x, b.z); if (d < bd) { bd = d; best = b; } }
     if (!best && !this.motor) return;
     if (!this.motor) {
       const out = c.createGain(), pan = c.createStereoPanner(), lp = c.createBiquadFilter(), chug = c.createGain(); out.gain.value = 0; lp.type = 'lowpass'; chug.gain.value = 0.55; chug.connect(lp); lp.connect(pan); pan.connect(out); out.connect(this.master);
@@ -128,7 +131,7 @@ export class Audio {
     }
     const m = this.motor; if (!best) { m.out.gain.setTargetAtTime(0, now, 0.18); return; }
     const wall = bd > 1.5 && this.occluded(best.x, best.z), cough = best.fuel <= 20 && Math.random() < 0.3 ? 0.25 : 1;
-    m.out.gain.setTargetAtTime(0.2 / (1 + (bd / 7) ** 1.6) * (wall ? 0.6 : 1) * cough, now, 0.1); m.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (best.x - this.px) / 12)), now, 0.1); m.lp.frequency.setTargetAtTime((wall ? 420 : 2400) / (1 + bd * 0.04), now, 0.1);
+    m.out.gain.setTargetAtTime(0.2 / (1 + (bd / 7) ** 1.6) * (wall ? 0.6 : 1) * cough, now, 0.1); m.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (flat(best.x) - flat(this.px)) / 12)), now, 0.1); m.lp.frequency.setTargetAtTime((wall ? 420 : 2400) / (1 + bd * 0.04), now, 0.1);
   }
   private hissing: { out: GainNode; pan: StereoPannerNode; f: BiquadFilterNode; o: OscillatorNode; w: GainNode } | null = null; private knock = 0;
   /** Cars and pumps about to blow: steam forcing its way out, rising to a whistle, over metal that knocks faster and faster. Call every frame. */
@@ -139,9 +142,9 @@ export class Audio {
       f.type = 'bandpass'; f.Q.value = 1.6; o.type = 'triangle'; w.gain.value = 0; out.gain.value = 0; s.connect(f); f.connect(pan); o.connect(w); w.connect(pan); pan.connect(out); out.connect(this.master); s.start(); o.start(); this.hissing = { out, pan, f, o, w };
     }
     const h = this.hissing; let near: { x: number; z: number; k: number } | null = null, best = 0;
-    for (const g of list) { const v = (0.45 + 0.55 * g.k) / (1 + (Math.hypot(g.x - this.px, g.z - this.pz) / 9) ** 1.6); if (v > best) { best = v; near = g; } }
+    for (const g of list) { const v = (0.45 + 0.55 * g.k) / (1 + (this.far(g.x, g.z) / 9) ** 1.6); if (v > best) { best = v; near = g; } }
     h.out.gain.setTargetAtTime(near ? best * 0.34 : 0, now, near ? 0.12 : 0.03); if (!near) return;
-    const k = near.k; h.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (near.x - this.px) / 12)), now, 0.1);
+    const k = near.k; h.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (flat(near.x) - flat(this.px)) / 12)), now, 0.1);
     h.f.frequency.setTargetAtTime(1300 + 3400 * k, now, 0.1); h.o.frequency.setTargetAtTime(620 + 1250 * k * k, now, 0.1); h.w.gain.setTargetAtTime(0.02 + 0.12 * k * k, now, 0.1);
     if (now > this.knock) { this.knock = now + 0.5 - 0.38 * k + rnd(0, 0.08); const o = this.at(near.x, near.z, 0.5, 0.3); this.nz(o, 0.09, 'bandpass', rnd(380, 620), 240, 0.8, 4); this.tone(o, 0.16, 'triangle', rnd(170, 240), 95, 0.35); }
   }
@@ -149,7 +152,7 @@ export class Audio {
   /** The roar and crackle of whatever is on fire. Call every frame. */
   blaze(glows: { x: number; z: number; k: number }[]) {
     const c = this.ctx; if (!c || c.state !== 'running') return; let v = 0, side = 0, near: { x: number; z: number; k: number } | null = null, best = 0;
-    for (const g of glows) if (g.k > 0.02) { const w = g.k / (1 + (Math.hypot(g.x - this.px, g.z - this.pz) / 6) ** 1.6); v += w; side += w * (g.x - this.px) / 12; if (w > best) { best = w; near = g; } }
+    for (const g of glows) if (g.k > 0.02) { const w = g.k / (1 + (this.far(g.x, g.z) / 6) ** 1.6); v += w; side += w * (flat(g.x) - flat(this.px)) / 12; if (w > best) { best = w; near = g; } }
     if (!v && !this.blazing) return;
     if (!this.blazing) {
       const s = c.createBufferSource(), lp = c.createBiquadFilter(), hp = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.55;
@@ -215,7 +218,7 @@ export class Audio {
       case 'groan': this.groan(e.x, e.z, e.mood, e.kind); break;
       case 'hurt': { const o = this.at(this.px, this.pz, 0.6, 0.1); if (this.play(o, 'hurt', 0.55)) { this.nz(o, 0.12, 'lowpass', 900, 180, 0.7); break; } this.nz(o, 0.12, 'lowpass', 900, 180, 1); this.tone(o, 0.22, 'sawtooth', 190, 105, 0.2, 0.03, 0.02); break; }
       case 'bolt': { // thunder follows the flash
-        const o = this.at(this.px, this.pz, 0.42, 0.9), d = Math.hypot(e.x - this.px, e.z - this.pz), lag = d / 90, near = Math.max(0, 1 - d / 90);
+        const o = this.at(this.px, this.pz, 0.42, 0.9), d = this.far(e.x, e.z), lag = d / 90, near = Math.max(0, 1 - d / 90);
         this.nz(o, 0.35, 'lowpass', 2600, 300, 0.7 * near, 0.6, lag, 0.01); this.nz(o, 3.4, 'lowpass', 420, 45, 1, 0.6, lag + 0.05, 0.25);
         for (let i = 0; i < 3; i++) this.nz(o, 1.4, 'lowpass', rnd(160, 320), 50, rnd(0.4, 0.8), 0.7, lag + 0.4 + i * rnd(0.4, 0.7), 0.2); break;
       }
@@ -231,6 +234,7 @@ export class Audio {
           case 'shell': if (this.play(o, 'shell', 0.8)) break; this.nz(o, 0.06, 'bandpass', 1300, 800, 0.7, 2); this.click(o, 1700, 1.1, 0.07); break;
           case 'dusk': this.siren(o); break;
           case 'howl': if (this.play(o, 'idle', 0.35, 0.5)) { for (let i = 1; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.15, 0.3), rnd(0.45, 0.65), i * 0.3); break; } for (let i = 0; i < 3; i++) this.tone(o, 2.6, 'sawtooth', rnd(85, 130), rnd(60, 80), 0.1, i * 0.35, 0.9); this.nz(o, 2.8, 'bandpass', 700, 380, 0.5, 3, 0, 0.9); break;
+          case 'creak': for (let i = 0; i < 4; i++) this.nz(o, rnd(0.12, 0.26), 'bandpass', rnd(260, 420), rnd(480, 760), 0.9, 9, i * 0.17 + rnd(0, 0.06), 0.04); this.nz(o, 0.9, 'lowpass', 160, 60, 0.8, 0.8, 0.1, 0.2); break;
           case 'thud': this.tone(o, 0.5, 'sine', 70, 28, 2); this.nz(o, 0.5, 'lowpass', 800, 90, 1.6); break;
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
           case 'dry': if (this.play(o, 'dry', 0.5, 1.3)) break; this.click(o, 2500, 0.8); break;
@@ -245,7 +249,7 @@ export class Audio {
           case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;
           case 'inhale': this.nz(o, 0.95, 'bandpass', 500, 2400, 0.9, 1.6, 0, 0.8); this.play(o, 'idle', 0.35, 1.5); break;
           case 'scream': { // heard far across town, so it falls off slower than other sounds
-            const s = this.at(this.px + (e.x - this.px) * 0.3, this.pz + (e.z - this.pz) * 0.3, 0.5, 0.9);
+            const s = this.at(this.px + (onto(e.x, this.px) - this.px) * 0.3, this.pz + (e.z - this.pz) * 0.3, 0.5, 0.9);
             this.play(s, 'attack', 0.7, 1.9, 0, 0.05); this.play(s, 'attack', 0.5, 2.3, 0.18, 0.05);
             for (const [f, v] of [[760, 0.1], [1130, 0.075], [1547, 0.05]]) { this.tone(s, 0.35, 'sawtooth', f * 0.7, f * 1.25, v, 0, 0.05); this.tone(s, 1.1, 'sawtooth', f * 1.25, f * 0.75, v, 0.3, 0.03); }
             this.nz(s, 1.3, 'bandpass', 2600, 1500, 0.5, 2.5, 0.05, 0.1); break;

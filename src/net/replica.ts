@@ -9,6 +9,7 @@ import { uidsFrom } from '../sim/items.ts';
 import { tow } from '../sim/carry.ts';
 import { throwNade, updatePlayer, type Player, type PlayerInput } from '../sim/player.ts';
 import { spawnRagdoll, updateCorpses } from '../sim/ragdoll.ts';
+import { flat, level, OFF, onto } from '../sim/levels.ts';
 import { wrap } from '../sim/rng.ts';
 import { Pose } from '../sim/rig.ts';
 import { Sim } from '../sim/sim.ts';
@@ -45,12 +46,12 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of f.tiles ?? []) this.tile(i, j, c);
     this.mismatch = f.check !== fingerprint(sim);
-    for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) s.roof.gone = true; } }
+    for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) { s.roof.gone = true; sim.floors.collapse(s); } } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true;
     applyStoryWire(sim, f.story);
-    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.fire.scorch(f.ash);
+    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
@@ -103,6 +104,7 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
+    if (o.l) sim.floors.lose(o.l);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
@@ -134,7 +136,7 @@ export class Replica {
   /** old: from while the tab was in the background. Only its lasting effects count. */
   private event(e: any, old = false) {
     if (old && !['blockBreak', 'blockFix', 'ragdoll', 'over'].includes(e.t)) return;
-    const { sim } = this, near = (x: number, z: number) => Math.hypot(x - sim.view!.x, z - sim.view!.z) < 45;
+    const { sim } = this, near = (x: number, z: number) => Math.hypot(flat(x) - flat(sim.view!.x), z - sim.view!.z) < 45;
     switch (e.t) {
       case 'blockBreak': { const b = sim.st.blocks[e.b]; if (b?.alive) sim.st.breakBlock(b, e.dx, e.dz, !!e.c); return; }
       case 'blockFix': sim.st.mend(e.c); return;
@@ -166,7 +168,7 @@ export class Replica {
     return q ?? this.me;
   }
   nextWatch() { const ids = [...this.sim.players.values()].filter(p => p.alive && !p.away).map(p => p.id); if (ids.length) this.watch = ids[(ids.indexOf(this.eye.id) + 1) % ids.length]; }
-  private look() { const e = this.eye, v = this.sim.view!; const far = Math.hypot(v.x - e.x, v.z - e.z) > 40; v.x = e.x; v.z = e.z; return far; }
+  private look() { const e = this.eye, v = this.sim.view!; const far = Math.hypot(flat(v.x) - flat(e.x), v.z - e.z) > 40; v.x = e.x; v.z = e.z; return far; }
 
   /** One 60 Hz step. */
   step(input: PlayerInput) {
@@ -199,7 +201,7 @@ export class Replica {
     sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock);
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
-    sim.world.step(); updateCorpses(sim);
+    sim.world.step(); sim.floors.update(dt); updateCorpses(sim);
   }
 
   /** Where the server had us at the moment on screen, and whether someone is helping us along. */
@@ -209,14 +211,16 @@ export class Replica {
   private glide() {
     const { sim } = this, s = this.snaps; while (s.length > 2 && s[1].tick <= this.clock) { for (const [id, v] of s[0].props) this.propAt.set(id, v); s.shift(); }
     const a = s[0], b = s[1] ?? a, k = b === a ? 0 : Math.max(0, Math.min(1, (this.clock - a.tick) / (b.tick - a.tick))), mix = (x: number, y: number) => x + (y - x) * k;
-    this.at = Math.hypot(b.at[0] - a.at[0], b.at[1] - a.at[1]) > 4 ? b.at : [mix(a.at[0], b.at[0]), mix(a.at[1], b.at[1])];
+    const ax = onto(a.at[0], b.at[0]);
+    this.at = Math.hypot(b.at[0] - ax, b.at[1] - a.at[1]) > 4 ? b.at : [mix(ax, b.at[0]), mix(a.at[1], b.at[1])];
     for (const [id, t] of this.dead) if (t < this.clock) this.dead.delete(id);
 
     for (const [id, from] of a.z) {
       if (this.dead.has(id)) continue;
       const to = b.z.get(id) ?? from; let z = this.byId.get(id);
       if (!z) z = this.add(from); else { z.px = z.x; z.pz = z.z; z.pyaw = z.yaw; }
-      z.x = mix(from.x, to.x); z.z = mix(from.z, to.z); z.yaw = wrap(from.yaw + wrap(to.yaw - from.yaw) * k); z.phase = from.phase + wrap(to.phase - from.phase) * k;
+      const x0 = onto(from.x, to.x); if (level(z.px) !== level(to.x)) z.px = onto(z.px, to.x); // changed storey on the stairs
+      z.x = mix(x0, to.x); z.high = mix(from.high, to.high); z.z = mix(from.z, to.z); z.yaw = wrap(from.yaw + wrap(to.yaw - from.yaw) * k); z.phase = from.phase + wrap(to.phase - from.phase) * k;
       z.gait = mix(from.gait, to.gait); z.raise = mix(from.raise, to.raise); z.attackT = to.attackT < from.attackT ? from.attackT : mix(from.attackT, to.attackT); z.staggerAmt = mix(from.stagger, to.stagger); z.flinchAmt = mix(from.flinch, to.flinch);
       z.fdx = mix(from.fdx, to.fdx); z.fdz = mix(from.fdz, to.fdz); z.twist = mix(from.twist, to.twist); z.mask &= from.mask; z.hp = from.hp * ZOMBIES[z.type].hp;
       z.fire = from.burning ? 1 : 0;
@@ -228,8 +232,8 @@ export class Replica {
 
     for (const q of sim.players.values()) {
       if (q === this.me) continue; const from = a.mates.get(q.id), to = b.mates.get(q.id) ?? from; if (!from || !to) continue;
-      const jump = Math.hypot(to[0] - from[0], to[1] - from[1]) > 4, v = from.map((x, i) => jump ? to[i] : ANGLE.has(i) ? wrap(x + wrap(to[i] - x) * k) : x + (to[i] - x) * k);
-      q.px = q.x; q.pz = q.z; q.pyaw = q.yaw; MATE_NUM.forEach((f, i) => { q[f] = v[i]; });
+      const old = from[0]; from[0] = onto(old, to[0]); const jump = Math.hypot(to[0] - from[0], to[1] - from[1]) > 4, v = from.map((x, i) => jump ? to[i] : ANGLE.has(i) ? wrap(x + wrap(to[i] - x) * k) : x + (to[i] - x) * k);
+      from[0] = old; q.px = onto(q.x, to[0]); q.pz = q.z; q.pyaw = q.yaw; MATE_NUM.forEach((f, i) => { q[f] = v[i]; });
       let o = this.apart.get(q.id);
       if (this.me.carry === q.id) { o = { x: q.px - q.x, z: q.pz - q.z }; if (Math.hypot(o.x, o.z) < 4) this.apart.set(q.id, o); else o = undefined; } // stays where we have them
       else if (o) { const f = Math.exp(-TICK * 6); o.x *= f; o.z *= f; if (Math.hypot(o.x, o.z) < 0.01) this.apart.delete(q.id); }
@@ -239,7 +243,7 @@ export class Replica {
     }
     for (const p of sim.props) {
       const from = a.props.get(p.id) ?? this.propAt.get(p.id), to = b.props.get(p.id) ?? from; if (!from || !to || (from === to && !a.props.has(p.id))) continue;
-      const g = from[3] * to[3] + from[4] * to[4] + from[5] * to[5] + from[6] * to[6] < 0 ? -1 : 1, v = from.map((x, i) => mix(x, i > 2 ? to[i] * g : to[i]));
+      const fell = Math.abs(from[0] - to[0]) > OFF / 2, g = from[3] * to[3] + from[4] * to[4] + from[5] * to[5] + from[6] * to[6] < 0 ? -1 : 1, v = from.map((x, i) => fell ? to[i] : mix(x, i > 2 ? to[i] * g : to[i]));
       const l = Math.hypot(v[3], v[4], v[5], v[6]) || 1;
       p.body.setNextKinematicTranslation({ x: v[0], y: v[1], z: v[2] }); p.body.setNextKinematicRotation({ x: v[3] / l, y: v[4] / l, z: v[5] / l, w: v[6] / l });
     }
@@ -247,7 +251,7 @@ export class Replica {
   private add(s: ZState): Zombie {
     const { sim } = this, rad = s.type === 'brute' ? 0.36 : 0.25, body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(s.x, 0.9, s.z));
     const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setCollisionGroups(GROUPS.zombie), body);
-    const z = { id: s.id, type: s.type, alive: true, horde: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
+    const z = { id: s.id, type: s.type, alive: true, horde: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
     sim.zombies.push(z); this.byId.set(s.id, z); return z;
   }
   private remove(z: Zombie) { this.byId.delete(z.id); this.sim.removeZombie(z); }

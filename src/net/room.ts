@@ -4,6 +4,7 @@ import { storyWire } from '../sim/story.ts';
 import { ZOMBIES } from '../sim/config.ts';
 import { emptyInput, type Player, type PlayerInput } from '../sim/player.ts';
 import { Sim, type SimEvent } from '../sim/sim.ts';
+import { flat } from '../sim/levels.ts';
 import { sanitizeLook } from '../sim/cosmetics.ts';
 import { brief, cleanName, fingerprint, MATE_NUM, MAX_PLAYERS, ME_NUM, NEAR, packBusy, packGear, packItem, packPublic, PROTOCOL, SNAP_EVERY, unpackInput, Writer, writeZombie, type Full, type Head, type Tail, type ToClient, type ToServer, type WireBox, type WireDoor, type WireProp, type WireWindow } from './protocol.ts';
 
@@ -92,7 +93,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear(); sim.fire.moved.clear();
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = 0;
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -157,7 +158,7 @@ export class Room {
     const tick = this.sim!.tick, own = e.own, wire: any = e.t === 'blockBreak' ? { t: e.t, b: e.b.id, c: e.collapse ? 1 : 0, dx: e.dx, dz: e.dz } : { ...e, own: undefined };
     for (const s of seats) {
       if (own === s.id || ((e.t === 'msg' || e.t === 'hurt') && e.p !== s.id)) continue;
-      if (!ALWAYS.has(e.t) && 'x' in e && (e as any).p !== 0) { const v = this.eye(s), z = 'z' in e && e.t !== 'ragdoll' ? e.z : v.z; if (Math.hypot(e.x - v.x, z - v.z) > (e.t === 'explosion' || e.t === 'shot' || e.t === 'sound' ? 120 : NEAR)) continue; }
+      if (!ALWAYS.has(e.t) && 'x' in e && (e as any).p !== 0) { const v = this.eye(s), z = 'z' in e && e.t !== 'ragdoll' ? e.z : v.z; if (Math.hypot(flat(e.x) - flat(v.x), z - v.z) > (e.t === 'explosion' || e.t === 'shot' || e.t === 'sound' ? 120 : NEAR)) continue; }
       (s.out.ev ??= []).push([tick, wire]);
       if (s.out.ev.length > 3000) s.out.ev.splice(0, 1000);
     }
@@ -172,9 +173,9 @@ export class Room {
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
-    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u' | 't' | 'f', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
+    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u' | 't' | 'f' | 'l', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
     put('t', this.fresh.splice(0)); put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
-    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire());
+    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire()); put('l', sim!.floors.moved.splice(0));
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
@@ -187,7 +188,7 @@ export class Room {
       tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
-      u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), ash: sim.fire.ash,
+      u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), l: [...sim.floors.fallen], ash: sim.fire.ash,
       fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
       tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
@@ -200,12 +201,12 @@ export class Room {
     w.u8((p.alive ? 1 : 0) | (p.winded ? 2 : 0) | (p.light ? 4 : 0));
     const mates = [...sim.players.values()].filter(q => q !== p);
     w.u8(mates.length); for (const q of mates) { w.u8(q.id); for (const k of MATE_NUM) w.f32(q[k]); w.f32(q.reload?.t ?? 0); w.f32(q.action?.t ?? 0); w.f32(q.climb?.t ?? 0); }
-    const near = sim.zombies.filter(z => Math.abs(z.x - eye.x) < NEAR && Math.abs(z.z - eye.z) < NEAR);
+    const near = sim.zombies.filter(z => Math.abs(flat(z.x) - flat(eye.x)) < NEAR && Math.abs(z.z - eye.z) < NEAR);
     w.u16(near.length); for (const z of near) writeZombie(w, z, ZOMBIES[z.type].hp);
     // Furniture: introduce it when it comes near, then send only what moves.
     const moved: [number, number[]][] = [], here = new Set<number>();
     for (const b of sim.props) {
-      const t = b.body.translation(); if (Math.abs(t.x - eye.x) > NEAR || Math.abs(t.z - eye.z) > NEAR) continue;
+      const t = b.body.translation(); if (Math.abs(flat(t.x) - flat(eye.x)) > NEAR || Math.abs(t.z - eye.z) > NEAR) continue;
       here.add(b.id); const old = s.props.get(b.id); if (old && b.body.isSleeping() && old[0] === 's') continue;
       const q = b.body.rotation(), v = [t.x, t.y, t.z, q.x, q.y, q.z, q.w], key = (b.body.isSleeping() ? 's' : 'm') + v.map(n => Math.round(n * 200)).join();
       if (!old) (o.p ??= []).push([b.id, b.kind, ...v] as WireProp); else if (old.slice(1) !== key.slice(1)) moved.push([b.id, v]);

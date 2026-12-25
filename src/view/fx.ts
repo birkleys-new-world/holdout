@@ -2,16 +2,20 @@
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/sim.ts';
 import { BlastView } from './blast.ts';
+import { flat } from '../sim/levels.ts';
+import { flat as ground, level, OFF, STOREY } from '../sim/levels.ts';
+import { apart, ceiling, eye, lift, shown, up } from './storeys.ts';
+const floorAt = (x: number, z: number) => !eye.floors || eye.floors.floorAt(x, z);
 import { splatTexture } from './textures.ts';
 
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), n3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 
 class Particles {
-  n: number; head = 0; pos: Float32Array; vel: Float32Array; data: Float32Array; col: Float32Array; life: Float32Array; max: Float32Array; phys: Float32Array; geo = new THREE.BufferGeometry(); mat: THREE.ShaderMaterial;
+  n: number; head = 0; pos: Float32Array; vel: Float32Array; data: Float32Array; col: Float32Array; life: Float32Array; max: Float32Array; base: Float32Array; phys: Float32Array; geo = new THREE.BufferGeometry(); mat: THREE.ShaderMaterial;
   constructor(scene: THREE.Scene, n: number, additive: boolean) {
     this.n = n;
-    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.data = new Float32Array(n * 2); this.col = new Float32Array(n * 3); this.life = new Float32Array(n); this.max = new Float32Array(n).fill(1); this.phys = new Float32Array(n * 4);
+    this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.data = new Float32Array(n * 2); this.col = new Float32Array(n * 3); this.life = new Float32Array(n); this.max = new Float32Array(n).fill(1); this.base = new Float32Array(n); this.phys = new Float32Array(n * 4);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('aData', new THREE.BufferAttribute(this.data, 2)); this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3));
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { uS: { value: 800 } },
@@ -22,8 +26,8 @@ class Particles {
   }
   /** grow: size change per second. drag: velocity damping. g: gravity multiplier. */
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, c: THREE.Color | number, alpha = 1, g = 1, drag = 1, grow = 0, boost = 1) {
-    const i = this.head; this.head = (i + 1) % this.n;
-    this.pos.set([x, y, z], i * 3); this.vel.set([vx, vy, vz], i * 3); this.data.set([size, alpha], i * 2);
+    const i = this.head; this.head = (i + 1) % this.n; const f = up(x, z); this.base[i] = f;
+    this.pos.set([flat(x), y + f, z], i * 3); this.vel.set([vx, vy, vz], i * 3); this.data.set([size, alpha], i * 2);
     col.set(c as any).multiplyScalar(boost); this.col.set([col.r, col.g, col.b], i * 3);
     this.life[i] = this.max[i] = life; this.phys.set([g, drag, grow, alpha], i * 4);
   }
@@ -34,7 +38,7 @@ class Particles {
       const a = i * 3, b = i * 4, d = Math.exp(-this.phys[b + 1] * dt);
       this.vel[a] *= d; this.vel[a + 1] = this.vel[a + 1] * d - 9.81 * this.phys[b] * dt; this.vel[a + 2] *= d;
       this.pos[a] += this.vel[a] * dt; this.pos[a + 1] += this.vel[a + 1] * dt; this.pos[a + 2] += this.vel[a + 2] * dt;
-      if (this.pos[a + 1] < 0.02) { this.pos[a + 1] = 0.02; this.vel[a] *= 0.4; this.vel[a + 2] *= 0.4; this.vel[a + 1] *= -0.25; }
+      if (this.pos[a + 1] < this.base[i] + 0.02) { this.pos[a + 1] = this.base[i] + 0.02; this.vel[a] *= 0.4; this.vel[a + 2] *= 0.4; this.vel[a + 1] *= -0.25; }
       this.data[i * 2] += this.phys[b + 2] * dt; this.data[i * 2 + 1] = this.life[i] <= 0 ? 0 : this.phys[b + 3] * Math.min(1, this.life[i] / this.max[i] * 1.6);
     }
     for (const k of ['position', 'aData', 'aCol']) this.geo.attributes[k].needsUpdate = true;
@@ -44,22 +48,28 @@ class Particles {
 /** Ring buffer of instanced decals. */
 class Decals {
   m: THREE.InstancedMesh; head = 0; n: number;
-  constructor(scene: THREE.Scene, n: number, geo: THREE.BufferGeometry, mat: THREE.Material) { this.n = n; this.m = new THREE.InstancedMesh(geo, mat, n); this.m.frustumCulled = false; this.m.receiveShadow = true; this.m.setColorAt(0, col.set(1, 1, 1)); this.m.count = 0; scene.add(this.m); }
+  constructor(scene: THREE.Scene, n: number, geo: THREE.BufferGeometry, mat: THREE.Material) { this.n = n; mat.clippingPlanes = [ceiling]; this.m = new THREE.InstancedMesh(geo, mat, n); this.m.frustumCulled = false; this.m.receiveShadow = true; this.m.setColorAt(0, col.set(1, 1, 1)); this.m.count = 0; scene.add(this.m); }
   add(mat: THREE.Matrix4, c?: THREE.Color) { const i = this.head; this.head = (i + 1) % this.n; this.m.count = Math.max(this.m.count, i + 1); this.m.setMatrixAt(i, mat); this.m.setColorAt(i, c ?? col.set(1, 1, 1)); this.m.instanceMatrix.needsUpdate = this.m.instanceColor!.needsUpdate = true; return i; }
+  /** Wipe the marks off a square of floor that isn't there any more. */
+  wipe(x: number, z: number, y: number, r: number) { const a = this.m.instanceMatrix.array; for (let i = 0; i < this.m.count; i++) if (Math.abs(a[i * 16 + 12] - x) < r && Math.abs(a[i * 16 + 14] - z) < r && Math.abs(a[i * 16 + 13] - y) < 0.1) this.hide(i); }
   hide(i: number) { this.m.setMatrixAt(i, m4.makeScale(0, 0, 0)); this.m.instanceMatrix.needsUpdate = true; }
 }
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; wx: number; wy: number; on: boolean; s: number; seen: number }
+interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; wx: number; wy: number; on: boolean; s: number; seen: number; vis: boolean }
 class Bits { // casings and glass: tiny bouncing solids
   m: THREE.InstancedMesh; a: Bit[] = []; head = 0; n: number; bounce?: (b: Bit) => void;
   constructor(scene: THREE.Scene, n: number, g: THREE.BufferGeometry, mat: THREE.Material) { this.n = n; this.m = new THREE.InstancedMesh(g, mat, n); this.m.frustumCulled = false; this.m.count = 0; this.m.castShadow = false; scene.add(this.m); }
-  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, s = 1) { const i = this.head; this.head = (i + 1) % this.n; this.a[i] = { x, y, z, vx, vy, vz, rx: rnd(0, 6), ry: rnd(0, 6), wx: rnd(-25, 25), wy: rnd(-25, 25), on: true, s, seen: 0 }; this.m.count = Math.max(this.m.count, i + 1); }
+  add(x: number, y: number, z: number, vx: number, vy: number, vz: number, s = 1) { const i = this.head; this.head = (i + 1) % this.n; this.a[i] = { x, y, z, vx, vy, vz, rx: rnd(0, 6), ry: rnd(0, 6), wx: rnd(-25, 25), wy: rnd(-25, 25), on: true, s, seen: 0, vis: true }; this.m.count = Math.max(this.m.count, i + 1); }
   update(dt: number) {
     const e = new THREE.Euler(); let any = false;
     this.a.forEach((b, i) => {
-      if (!b.on) return; any = true;
+      if (!b.on) { // at rest: out of sight with its floor, and gone from under it if that came down
+        if (level(b.x) && !floorAt(b.x, b.z)) { b.on = true; b.vy = 0; } else { const v = !level(b.x) || shown(b.x, b.z); if (v === b.vis) return; b.vis = v; any = true; this.m.setMatrixAt(i, v ? m4.compose(lift(p3.set(b.x, b.y, b.z)), q.setFromEuler(e.set(b.rx, b.ry, 0)), s3.setScalar(b.s)) : m4.makeScale(0, 0, 0)); return; }
+      }
+      any = true; b.vis = true;
       b.vy -= 9.81 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.rx += b.wx * dt; b.ry += b.wy * dt;
+      if (b.y < 0.012 && level(b.x) && !floorAt(b.x, b.z)) { b.x -= OFF; b.y += STOREY; } // over the edge, or out of the window
       if (b.y < 0.012) { b.y = 0.012; if (b.seen++ === 0) this.bounce?.(b); if (Math.abs(b.vy) < 0.6) { b.on = false; b.rx = Math.PI / 2; } b.vy *= -0.38; b.vx *= 0.55; b.vz *= 0.55; b.wx *= 0.5; b.wy *= 0.5; }
-      this.m.setMatrixAt(i, m4.compose(p3.set(b.x, b.y, b.z), q.setFromEuler(e.set(b.rx, b.ry, 0)), s3.setScalar(b.s)));
+      this.m.setMatrixAt(i, m4.compose(lift(p3.set(b.x, b.y, b.z)), q.setFromEuler(e.set(b.rx, b.ry, 0)), s3.setScalar(b.s)));
     });
     if (any) this.m.instanceMatrix.needsUpdate = true;
   }
@@ -93,12 +103,12 @@ export class Fx {
     this.tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.02, 0.02, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.1, 0.9), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }), 90); this.tracers.frustumCulled = false; this.tracers.count = 0; scene.add(this.tracers);
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffffff, 0, 20, 1.7); scene.add(l); this.lights.push({ l, t: 0, d: 1, p: 0 }); }
   }
-  private flash(slot: number, x: number, y: number, z: number, color: number, power: number, dur: number) { const f = this.lights[slot]; f.l.position.set(x, y, z); f.l.color.set(color); f.t = dur; f.d = dur; f.p = power; }
+  private flash(slot: number, x: number, y: number, z: number, color: number, power: number, dur: number) { const f = this.lights[slot]; f.l.position.set(x, y, z); lift(f.l.position); f.l.color.set(color); f.t = dur; f.d = dur; f.p = power; }
   private splat(x: number, z: number, size: number) {
     const d = this.blood[(Math.random() * 3) | 0];
-    d.add(m4.compose(p3.set(x, 0.008, z), q.setFromAxisAngle(UP, rnd(0, 6.28)), s3.set(size * rnd(0.8, 1.2), 1, size * rnd(0.8, 1.2))), col.setScalar(rnd(0.6, 1.15)));
+    d.add(m4.compose(lift(p3.set(x, 0.008, z)), q.setFromAxisAngle(UP, rnd(0, 6.28)), s3.set(size * rnd(0.8, 1.2), 1, size * rnd(0.8, 1.2))), col.setScalar(rnd(0.6, 1.15)));
   }
-  addShake(v: number, x: number, z: number, px: number, pz: number, most = 1) { this.shake = Math.min(Math.max(most, this.shake), this.shake + v / (1 + Math.hypot(x - px, z - pz) * 0.18)); }
+  addShake(v: number, x: number, z: number, px: number, pz: number, most = 1) { this.shake = Math.min(Math.max(most, this.shake), this.shake + v / (1 + apart(x, z, px, pz) * 0.18)); }
 
   onEvent(e: SimEvent, px: number, pz: number) {
     const { soft, hot } = this;
@@ -112,13 +122,13 @@ export class Fx {
         for (let i = 0; i < (big ? 10 : 4); i++) { const v = rnd(5, 15); hot.add(e.x, e.y, e.z, e.dx * v + rnd(-2, 2), rnd(-0.6, 1.8), e.dz * v + rnd(-2, 2), 0.035, rnd(0.05, 0.16), 0xffb050, 1, 0.4, 2, 0, 4); }
         break;
       }
-      case 'trace': if (e.a.distanceToSquared(this.lastMuzzle) < 1.3) e.a.copy(this.lastMuzzle); if (this.tr.length < 90) this.tr.push({ a: e.a, b: e.b, t: 0.05 }); break;
+      case 'trace': if (e.a.distanceToSquared(this.lastMuzzle) < 1.3) e.a.copy(this.lastMuzzle); if (this.tr.length < 90) this.tr.push({ a: lift(e.a.clone()), b: lift(e.b.clone()), t: 0.05 }); break;
       case 'impact': {
         const c = DUST[e.mat];
         for (let i = 0; i < 6; i++) soft.add(e.x, e.y, e.z, e.nx * rnd(0.4, 2.2) + rnd(-0.6, 0.6), e.ny * 1.5 + rnd(0, 1), e.nz * rnd(0.4, 2.2) + rnd(-0.6, 0.6), rnd(0.07, 0.14), rnd(0.4, 1), c, 0.4, 0.05, 2.6, 0.4);
         for (let i = 0; i < 4; i++) soft.add(e.x, e.y, e.z, e.nx * rnd(1, 4) + rnd(-1.4, 1.4), rnd(0, 2.6), e.nz * rnd(1, 4) + rnd(-1.4, 1.4), rnd(0.02, 0.045), rnd(0.4, 0.8), c, 1, 1, 0.4);
         if (e.mat === 'metal' || e.mat === 'concrete' || e.mat === 'brick') for (let i = 0; i < (e.mat === 'metal' ? 9 : 3); i++) hot.add(e.x, e.y, e.z, e.nx * rnd(1, 6) + rnd(-2.5, 2.5), rnd(0, 3), e.nz * rnd(1, 6) + rnd(-2.5, 2.5), 0.035, rnd(0.1, 0.35), 0xffc070, 1, 1, 0.8, 0, 4);
-        if (e.block >= 0) { q.setFromUnitVectors(Z, n3.set(e.nx, e.ny, e.nz)); const i = this.holes.add(m4.compose(p3.set(e.x + e.nx * 0.004, e.y, e.z + e.nz * 0.004), q, s3.setScalar(rnd(0.8, 1.5)))); this.holeBlock[i] = e.block; }
+        if (e.block >= 0) { q.setFromUnitVectors(Z, n3.set(e.nx, e.ny, e.nz)); const i = this.holes.add(m4.compose(lift(p3.set(e.x + e.nx * 0.004, e.y, e.z + e.nz * 0.004)), q, s3.setScalar(rnd(0.8, 1.5)))); this.holeBlock[i] = e.block; }
         break;
       }
       case 'blockBreak': {
@@ -128,6 +138,11 @@ export class Fx {
         break;
       }
       case 'container': if (e.c.kind === 'airdrop') this.smokes.push({ x: e.c.x, z: e.c.z, t: 90, red: true }); break;
+      case 'floor': {
+        for (const d of [...this.blood, this.pools, this.scorch]) d.wipe(ground(e.x), e.z, level(e.x) * STOREY, 0.6);
+        for (let i = 0; i < 5; i++) soft.add(e.x + rnd(-0.5, 0.5), 0.05, e.z + rnd(-0.5, 0.5), rnd(-0.9, 0.9), rnd(0, 0.7), rnd(-0.9, 0.9), rnd(0.25, 0.5), rnd(0.9, 2.2), DUST.wood, 0.32, -0.01, 1.8, 0.6);
+        this.addShake(0.12, e.x, e.z, px, pz); break;
+      }
       case 'collapse': this.addShake(Math.min(0.6, e.n * 0.03), e.x, e.z, px, pz); break;
       case 'break': for (let i = 0; i < 14 * e.size; i++) soft.add(e.x + rnd(-0.4, 0.4), e.y + rnd(-0.3, 0.3), e.z + rnd(-0.4, 0.4), rnd(-1.6, 1.6), rnd(0, 1.8), rnd(-1.6, 1.6), rnd(0.06, 0.25), rnd(0.5, 1.4), DUST[e.mat], 0.4, 0.15, 2, 0.4); break;
       case 'bash': for (let i = 0; i < 6; i++) soft.add(e.x + rnd(-0.25, 0.25), rnd(0.8, 1.6), e.z + rnd(-0.25, 0.25), rnd(-1, 1), rnd(0, 1), rnd(-1, 1), rnd(0.05, 0.14), rnd(0.4, 0.9), DUST[e.mat], 0.45, 0.3, 2, 0.3); break;
@@ -143,10 +158,10 @@ export class Fx {
       case 'kill': { const i = this.pools.add(m4.makeScale(0, 0, 0), col.setScalar(rnd(0.75, 1.1))); this.growing = this.growing.filter(g => g.i !== i); this.growing.push({ i, t: 0, x: e.x + rnd(-0.3, 0.3), z: e.z + rnd(-0.3, 0.3), r: rnd(0, 6.28), s: e.type === 'brute' ? 2.6 : rnd(1.1, 1.8) }); break; }
       case 'casing': { const s = Math.sin(e.yaw), c = Math.cos(e.yaw), v = rnd(1.6, 2.6); (e.shell ? this.shells : this.casings).add(e.x, e.y, e.z, -c * v + s * rnd(-0.5, 0.3), rnd(1.4, 2.4), s * v + c * rnd(-0.5, 0.3), 1.15); break; }
       case 'explosion': {
-        const big = e.r / 6.5, fuel = !!e.fuel, k = big * (fuel ? 1.3 : 1), far = Math.hypot(e.x - px, e.z - pz);
+        const big = e.r / 6.5, fuel = !!e.fuel, k = big * (fuel ? 1.3 : 1), far = apart(e.x, e.z, px, pz);
         this.flash(1, e.x, 1.8, e.z, 0xffb060, 520 * k, 0.26); this.flash(2, e.x, 2.4, e.z, 0xff7020, 170 * k, fuel ? 1.7 : 0.9); // the flash, then the glow of the fireball
         this.addShake(2.2 * k, e.x, e.z, px, pz, 1.3); this.glare = Math.max(this.glare, Math.min(1, k) * Math.max(0, 1 - far / 26)); this.blast.boom(e.x, e.y, e.z, big, fuel);
-        this.scorch.add(m4.compose(p3.set(e.x, 0.006, e.z), q.setFromAxisAngle(UP, rnd(0, 6)), s3.setScalar(rnd(6, 7.5) * k)));
+        this.scorch.add(m4.compose(lift(p3.set(e.x, 0.006, e.z)), q.setFromAxisAngle(UP, rnd(0, 6)), s3.setScalar(rnd(6, 7.5) * k)));
         for (let i = 0; i < 80 * Math.min(1.5, k); i++) { const a = rnd(0, 6.28), v = rnd(7, 26); hot.add(e.x, e.y + 0.2, e.z, Math.cos(a) * v, rnd(1, 14), Math.sin(a) * v, rnd(0.04, 0.09), rnd(0.35, 1.3), 0xffa040, 1, 1, 0.9, 0, 5); }
         for (let i = 0; i < 56; i++) { const a = i / 56 * 6.28 + rnd(-0.06, 0.06), v = rnd(13, 19) * Math.sqrt(k); soft.add(e.x + Math.cos(a), 0.15, e.z + Math.sin(a), Math.cos(a) * v, rnd(0.1, 0.9), Math.sin(a) * v, rnd(0.5, 0.9), rnd(0.9, 1.9), i % 2 ? 0x4a443b : 0x353029, 0.3, -0.01, 2.7, 1.1); } // dust driven out along the ground
         for (let i = 0; i < 26; i++) { const a = rnd(0, 6.28), v = rnd(2, 8); soft.add(e.x, 0.2, e.z, Math.cos(a) * v, rnd(4, 11), Math.sin(a) * v, rnd(0.05, 0.13), rnd(0.8, 1.6), 0x16130f, 1, 1, 0.3); } // clods of earth
@@ -176,7 +191,7 @@ export class Fx {
   update(dt: number, cam: THREE.Camera) {
     this.blast.update(dt, cam); this.glare *= Math.exp(-dt * 9); if (this.glare < 0.004) this.glare = 0;
     for (const c of this.chunks) {
-      c.t -= dt; c.vy -= 9.81 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; if (c.y < 0.08) { c.y = 0.08; c.vy *= -0.35; c.vx *= 0.5; c.vz *= 0.5; }
+      c.t -= dt; c.vy -= 9.81 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; if (c.y < 0.08 && level(c.x) && !floorAt(c.x, c.z)) { c.x -= OFF; c.y += STOREY; } if (c.y < 0.08) { c.y = 0.08; c.vy *= -0.35; c.vx *= 0.5; c.vz *= 0.5; }
       if (Math.random() < dt * 55) this.hot.add(c.x, c.y, c.z, rnd(-0.3, 0.3), rnd(0.2, 0.8), rnd(-0.3, 0.3), rnd(0.2, 0.36), rnd(0.15, 0.35), 0xff8428, 0.8, -0.05, 1, -0.3, 1.6);
       if (Math.random() < dt * 34) this.soft.add(c.x, c.y, c.z, rnd(-0.15, 0.25), rnd(0.2, 0.6), rnd(-0.15, 0.15), rnd(0.16, 0.3), rnd(0.8, 1.7), 0x141210, 0.4, -0.02, 0.8, 0.4);
     }
@@ -184,7 +199,7 @@ export class Fx {
     for (const s of this.smokes) { s.t -= dt; if (Math.random() < dt * 9) this.soft.add(s.x + rnd(-0.5, 0.5), 0.2, s.z + rnd(-0.5, 0.5), rnd(-0.1, 0.3), rnd(0.4, 0.9), rnd(-0.2, 0.2), 0.3, rnd(1.4, 2.6), s.red ? 0x8a2018 : 0x1d1b19, (s.red ? 0.4 : 0.2) * Math.min(1, s.t / 4), -0.02, 0.6, 0.5); }
     this.smokes = this.smokes.filter(s => s.t > 0);
     this.soft.update(dt); this.hot.update(dt); this.casings.update(dt); this.shells.update(dt); this.shards.update(dt);
-    for (const g of this.growing) { g.t += dt; const k = g.s * (1 - Math.exp(-g.t * 0.7)); this.pools.m.setMatrixAt(g.i, m4.compose(p3.set(g.x, 0.007, g.z), q.setFromAxisAngle(UP, g.r), s3.set(k, 1, k))); }
+    for (const g of this.growing) { g.t += dt; const k = g.s * (1 - Math.exp(-g.t * 0.7)); this.pools.m.setMatrixAt(g.i, m4.compose(lift(p3.set(g.x, 0.007, g.z)), q.setFromAxisAngle(UP, g.r), s3.set(k, 1, k))); }
     if (this.growing.length) this.pools.m.instanceMatrix.needsUpdate = true;
     this.growing = this.growing.filter(g => g.t < 5);
     this.tr.forEach((t, i) => { t.t -= dt; const l = t.a.distanceTo(t.b); n3.copy(t.b).sub(t.a).normalize(); const w = Math.max(0, t.t / 0.05); this.tracers.setMatrixAt(i, m4.compose(p3.copy(t.a).add(t.b).multiplyScalar(0.5), q.setFromUnitVectors(Z, n3), s3.set(w, w, l))); });

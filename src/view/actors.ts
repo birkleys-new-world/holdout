@@ -11,6 +11,8 @@ import { ALL_PARTS, HELMET, jointWorld, P, PARTS, VEST, Pose, setJoint, setRoot 
 import { TEAM } from './team.ts';
 import { gunOf, gunY, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
+import { flat as ground, level, STOREY } from '../sim/levels.ts';
+import { shown, up as floorY } from './storeys.ts';
 import { poseAt } from '../sim/zombies.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { dress as dressGun, gunModels, type GunModel, chuteGeo } from './models.ts';
@@ -85,20 +87,21 @@ export class HordeView {
       this.meshes.set(k, m); this.skin.set(k, a); this.pants.set(k, b); this.misc.set(k, c); scene.add(m);
     }
   }
-  private put(pose: Pose, mask: number, scale: number, look: Look, fade: number, wide: number, extraBlood = 0) {
+  private put(pose: Pose, mask: number, scale: number, look: Look, fade: number, wide: number, extraBlood = 0, solid = false) {
+    const hip = pose.p[P.pelvis], ox = ground(hip.x) - hip.x, oy = solid ? level(hip.x) * STOREY : floorY(hip.x, hip.z), at = (m: THREE.Matrix4) => { m.elements[12] += ox; m.elements[13] += oy; return m; };
     for (let i = 0; i < PARTS; i++) {
       if (!(mask & (1 << i))) continue;
       const k = SLOT[i][0], m = this.meshes.get(k)!, n = m.count;
       if (n >= m.instanceMatrix.count) continue;
       m.count = n + 1;
-      m.setMatrixAt(n, m4.compose(pose.p[i], pose.q[i], s3.set(scale * wide, scale, scale * wide)));
+      m.setMatrixAt(n, at(m4.compose(pose.p[i], pose.q[i], s3.set(scale * wide, scale, scale * wide))));
       m.setColorAt(n, look.cloth);
       this.skin.get(k)!.setXYZ(n, look.skin.r, look.skin.g, look.skin.b); this.pants.get(k)!.setXYZ(n, look.pants.r, look.pants.g, look.pants.b);
       this.misc.get(k)!.setXY(n, Math.min(1, look.blood + extraBlood), fade);
     }
     if (mask > ALL_PARTS) for (const [b, i, k] of WORN) if (mask & b && mask & (1 << i)) {
       const m = this.meshes.get(k)!, n = m.count; if (n >= m.instanceMatrix.count) continue; m.count = n + 1;
-      m.setMatrixAt(n, m4.compose(pose.p[i], pose.q[i], s3.set(scale * wide, scale, scale * wide))); m.setColorAt(n, GEAR.cloth);
+      m.setMatrixAt(n, at(m4.compose(pose.p[i], pose.q[i], s3.set(scale * wide, scale, scale * wide)))); m.setColorAt(n, GEAR.cloth);
       this.skin.get(k)!.setXYZ(n, GEAR.skin.r, GEAR.skin.g, GEAR.skin.b); this.pants.get(k)!.setXYZ(n, GEAR.pants.r, GEAR.pants.g, GEAR.pants.b); this.misc.get(k)!.setXY(n, look.blood * 0.5, fade);
     }
   }
@@ -108,7 +111,7 @@ export class HordeView {
     const ids = new Set<number>();
     for (const z of sim.zombies) {
       ids.add(z.id);
-      if (Math.abs(z.x - fx) > 34 || Math.abs(z.z - fz) > 34) { this.fade.set(z.id, 0); continue; }
+      if (Math.abs(ground(z.x) - fx) > 34 || Math.abs(z.z - fz) > 34) { this.fade.set(z.id, 0); continue; }
       const x = z.px + (z.x - z.px) * alpha, zz = z.pz + (z.z - z.pz) * alpha, yaw = z.pyaw + wrap(z.yaw - z.pyaw) * alpha;
       let f = this.fade.get(z.id) ?? 0;
       f = clamp(f + (visible(x, zz) ? dt * 9 : -dt * 4), 0, 1); this.fade.set(z.id, f);
@@ -116,7 +119,7 @@ export class HordeView {
       this.put(poseAt(z, this.pose, x, zz, yaw), z.mask, z.scale, lookOf(z.look, z.type), f, WIDE[z.type], 1 - z.hp / ZOMBIES[z.type].hp > 0.3 ? 0.15 : 0);
     }
     for (const id of this.fade.keys()) if (!ids.has(id)) this.fade.delete(id);
-    for (const c of sim.corpses) if (Math.abs(c.pose.p[1].x - fx) < 34 && Math.abs(c.pose.p[1].z - fz) < 34) this.put(c.pose, c.mask, c.scale, lookOf(c.look, c.type), 1, WIDE[c.type], 0.12);
+    for (const c of sim.corpses) if (Math.abs(ground(c.pose.p[1].x) - fx) < 34 && Math.abs(c.pose.p[1].z - fz) < 34 && shown(c.pose.p[1].x, c.pose.p[1].z)) this.put(c.pose, c.mask, c.scale, lookOf(c.look, c.type), 1, WIDE[c.type], 0.12, true);
     for (const [k, m] of this.meshes) { m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = this.skin.get(k)!.needsUpdate = this.pants.get(k)!.needsUpdate = this.misc.get(k)!.needsUpdate = true; }
   }
 }
@@ -207,8 +210,8 @@ export class PlayerView {
 
   /** off: a correction from the server that is still being smoothed away. */
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
-    const x0 = p.px + (p.x - p.px) * alpha + off.x, z0 = p.pz + (p.z - p.pz) * alpha + off.z, yaw = p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
-    this.group.position.y = p.air * 1.5; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
+    const gx = p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = p.pz + (p.z - p.pz) * alpha + off.z, yaw = p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
+    const rise = floorY(gx, z0) + p.high; this.group.position.y = p.air * 1.5 + rise; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
     const { pose } = this, sn = Math.sin(p.phase), cs = Math.cos(p.phase), g = clamp(p.speed / 3, 0, 1.5), cr = p.crouch, run = 1 - p.ready, pr = flat ? 0 : p.prone;
     const up = p.climb ? Math.sin(Math.min(1, p.climb.t / p.climb.dur) * Math.PI) : 0;
     // The legs follow the direction of travel, the torso follows the gun.
@@ -218,7 +221,7 @@ export class PlayerView {
     const legYaw = p.carry < 0 && this.sit > 0.05 && mate ? Math.atan2(x0 - mate.x, z0 - mate.z) : yaw + hipYaw * (1 - cr * 0.5) * (1 - pr);
     // On your feet, each foot stays planted until its turn to step; the hips ride on whatever the legs can reach.
     const towed = !!mate && p.carry < 0 && legsBroken(p) > 1, tows = !!mate && p.carry > 0 && legsBroken(mate) > 1; // on the ground behind someone, or pulling someone
-    const mx = mate ? mate.px + (mate.x - mate.px) * alpha : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
+    const mx = mate ? ground(mate.px + (mate.x - mate.px) * alpha) : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
     this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); const sit = this.sit;
     const upright = !flat && p.air <= 0 && !p.climb && pr < 0.02 && sit < 0.05, base = Math.min(0.92, 0.95 - cr * 0.34 - (tows ? 0.2 : 0));
     let x = x0, z = z0, hipY: number;
@@ -319,7 +322,7 @@ export class PlayerView {
 
     this.light.intensity = !idle && !p.away && p.light ? (hasAtt(gun, 'gunlight') ? 430 : 250) : 0; // never toggle visibility: that recompiles every shader mid-fight
     const shine = hasAtt(gun, 'gunlight') ? ATTACH.gunlight.range : BEAM.range; this.light.distance = shine; this.light.angle = beamAngle(shine);
-    this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
+    this.muzzle.y += rise; this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
     V.set(0, -0.13, 1).applyQuaternion(this.gunQ); this.light.target.position.copy(this.muzzle).addScaledVector(V, 10);
     V.normalize(); this.beam.from.copy(this.light.position); this.beam.dir.set(V.x, V.y, V.z, this.light.intensity > 0 ? shine : 0);
     this.flashT -= dt; this.flash.visible = this.flashT > 0;

@@ -1,3 +1,5 @@
+import { flat, level, OFF } from '../sim/levels.ts';
+import { apart, up } from './storeys.ts';
 import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
@@ -42,13 +44,13 @@ export class Hud {
     else if (e.t === 'kill') { if (e.p === p.id) this.marker = 0.22; }
     else if (e.t === 'ping') this.marks.push({ p: e.p, x: e.x, z: e.z, kind: e.kind, t: 9 });
     else if (e.t === 'cans') {
-      const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 60 || !p.alive) return;
-      this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message(d < 4 ? 'Your cans are rattling right here' : `Your cans are rattling to the ${COMPASS[(Math.round(Math.atan2(e.x - p.x, e.z - p.z) / (Math.PI / 4)) + 8) % 8]}`);
+      const d = apart(e.x, e.z, p.x, p.z); if (d > 60 || !p.alive) return;
+      this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message(d < 4 ? 'Your cans are rattling right here' : `Your cans are rattling to the ${COMPASS[(Math.round(Math.atan2(flat(e.x) - flat(p.x), e.z - p.z) / (Math.PI / 4)) + 8) % 8]}`);
     } else if (e.t === 'sound' && e.id === 'scream') {
-      const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 60 || !p.alive) return;
+      const d = apart(e.x, e.z, p.x, p.z); if (d > 60 || !p.alive) return;
       this.pings.push({ x: e.x, z: e.z, t: 1, loud: 2.6 }); this.message('A screamer is calling the others');
     } else if ((e.t === 'groan' || e.t === 'bash' || e.t === 'glass') && this.pings.length < 24) {
-      const d = Math.hypot(e.x - p.x, e.z - p.z), range = (e.t === 'groan' ? 15 : 26) * this.deaf; // you hear what you can't see
+      const d = apart(e.x, e.z, p.x, p.z), range = (e.t === 'groan' ? 15 : 26) * this.deaf; // you hear what you can't see
       if (d < range && !visible(e.x, e.z)) this.pings.push({ x: e.x, z: e.z, t: 1, loud: e.t === 'groan' ? 1 : 1.7 });
     }
   }
@@ -63,7 +65,7 @@ export class Hud {
     const mine = p.alive ? '' : 'hidden'; this.style('body', 'visibility', mine); this.style('weapon', 'visibility', mine);
     if (p.down > 0) { this.style('hp', 'width', `${Math.min(100, p.down / 45 * 100).toFixed(0)}%`); this.style('hp', 'background', '#d4513d'); }
     this.set('team', [...sim.players.values()].filter(q => q !== p).map(q => {
-      const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : q.fire > 0 ? ['on fire', 1] : [`${q.bleed ? 'bleeding · ' : worstBreak(q) ? `broken ${PART[worstBreak(q)!].short} · ` : ''}${Math.round(Math.hypot(q.x - eye.x, q.z - eye.z))} m`];
+      const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : q.fire > 0 ? ['on fire', 1] : [`${q.bleed ? 'bleeding · ' : worstBreak(q) ? `broken ${PART[worstBreak(q)!].short} · ` : ''}${Math.round(apart(q.x, q.z, eye.x, eye.z))} m`];
       return `<div class="c${q.id}"><b>${esc(q.name)}</b><span class="${note[1] ? 'bad' : ''}">${note[0]}</span><i><u style="width:${q.down > 0 ? Math.min(100, q.down / 45 * 100) : Math.max(0, q.hp)}%"></u></i></div>`;
     }).join(''));
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
@@ -122,7 +124,8 @@ export class Hud {
     const prog = p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
 
     g.clearRect(0, 0, w, h);
-    const scr = (x: number, y: number, z: number) => { v.set(x, y, z).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; };
+    const scr = (x: number, y: number, z: number) => { v.set(flat(x), y + up(x, z), z).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; };
+    const rise = up(p.x, p.z) + p.high, own = (x: number, y: number, z: number) => { v.set(x - level(p.x) * OFF, y + rise, z).project(cam); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h]; }; // as measured from where we stand
     for (const s of this.pings) {
       s.t -= dt * 0.9; if (s.t <= 0) continue; const [x, y] = scr(s.x, 0.8, s.z), r = (1 - s.t) * 34 * s.loud + 5;
       g.strokeStyle = `rgba(226,214,184,${s.t * 0.55})`; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, r, 0, 6.29); g.stroke(); g.beginPath(); g.arc(x, y, r * 0.5, 0, 6.29); g.stroke();
@@ -132,13 +135,13 @@ export class Hud {
     const write = (t: string, x: number, y: number, c: string, size = 14) => { g.font = `600 ${size}px Bahnschrift, "Roboto Condensed", sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(10,11,8,.75)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
     // An arrow at the edge of the screen with the distance.
     const point = (m: { x: number; z: number }, c: string, name = '') => {
-      const dx = m.x - eye.x, dz = m.z - eye.z, dd = Math.hypot(dx, dz); if (dd < 6) return;
+      const dx = flat(m.x) - flat(eye.x), dz = m.z - eye.z, dd = Math.hypot(dx, dz); if (dd < 6) return;
       const a = Math.atan2(dz, dx), R = Math.min(w, h) * 0.36, x = w / 2 + Math.cos(a) * R * Math.min(1.5, w / h), y = h / 2 + Math.sin(a) * R;
       g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = c; g.beginPath(); g.moveTo(11, 0); g.lineTo(-5, 6); g.lineTo(-2, 0); g.lineTo(-5, -6); g.closePath(); g.fill(); g.restore();
       write(`${name ? name + ' ' : ''}${Math.round(dd)} m`, x - Math.cos(a) * 24, y - Math.sin(a) * 18 + 5, c, 13);
     };
     for (const q of sim.players.values()) {
-      if (q === p || !q.alive) continue; const c = TEAM[q.id]?.ink ?? '#fff', [x, y] = scr(q.x, (q.down > 0 ? 0.6 : 1.9) + q.air * 1.5, q.z);
+      if (q === p || !q.alive) continue; const c = TEAM[q.id]?.ink ?? '#fff', [x, y] = scr(q.x, (q.down > 0 ? 0.6 : 1.9) + q.air * 1.5 + q.high, q.z);
       if (!onScreen(x, y)) { if (q !== eye) point(q, q.down > 0 && sim.time % 1 < 0.5 ? '#ff5a44' : c, q.name); continue; }
       write(q.name, x, y - 12, c); if (q.down > 0) write(q.helped ? 'Being helped' : `Down: ${Math.ceil(q.down)}`, x, y - 28, '#ff6a52');
     }
@@ -146,13 +149,13 @@ export class Hud {
       m.t -= dt; const c = TEAM[m.p]?.ink ?? '#fff', [x, y] = scr(m.x, 0.1, m.z); if (!onScreen(x, y)) { point(m, c, m.kind === 'danger' ? '!' : ''); continue; }
       const k = m.t % 1.2 / 1.2; g.globalAlpha = Math.min(1, m.t); g.strokeStyle = m.kind === 'danger' ? '#ff5a44' : c; g.lineWidth = 2.5; g.beginPath(); g.ellipse(x, y, 9 + (1 - k) * 16, (9 + (1 - k) * 16) * 0.87, 0, 0, 6.29); g.stroke();
       g.fillStyle = g.strokeStyle; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 6, y - 13); g.lineTo(x + 6, y - 13); g.closePath(); g.fill();
-      write(`${m.kind === 'danger' ? 'Danger' : m.kind === 'loot' ? 'Loot' : 'Here'}, ${Math.round(Math.hypot(m.x - eye.x, m.z - eye.z))} m`, x, y - 20, m.kind === 'danger' ? '#ff8a74' : c, 13); g.globalAlpha = 1;
+      write(`${m.kind === 'danger' ? 'Danger' : m.kind === 'loot' ? 'Loot' : 'Here'}, ${Math.round(apart(m.x, m.z, eye.x, eye.z))} m`, x, y - 20, m.kind === 'danger' ? '#ff8a74' : c, 13); g.globalAlpha = 1;
     }
     this.marks = this.marks.filter(m => m.t > 0);
-    if (out.length && !call && !sim.over && sim.radios.length) point(sim.radios.reduce((a, b) => Math.hypot(b.x - eye.x, b.z - eye.z) < Math.hypot(a.x - eye.x, a.z - eye.z) ? b : a), '#ffffff', 'Radio');
+    if (out.length && !call && !sim.over && sim.radios.length) point(sim.radios.reduce((a, b) => apart(b.x, b.z, eye.x, eye.z) < apart(a.x, a.z, eye.x, eye.z) ? b : a), '#ffffff', 'Radio');
     if (call?.alone) point(sim.radios[call.r], '#ffffff', 'Radio');
     if (!playing || !p.alive || p.down > 0 || p.air > 0) return;
-    const [cx, cy] = scr(p.x, 1, p.z);
+    const [cx, cy] = own(p.x, 1, p.z);
     for (const k of this.hits) { k.t -= dt * 1.3; const a = Math.atan2(Math.cos(k.a) * 0.87, Math.sin(k.a)); g.strokeStyle = `rgba(200,50,35,${Math.max(0, k.t)})`; g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, 92, a - 0.4, a + 0.4); g.stroke(); }
     this.hits = this.hits.filter(k => k.t > 0);
 
@@ -163,7 +166,7 @@ export class Hud {
     // Crosshair: the ring is the real shot cone at that range; the dot is where the barrel points now.
     const dist = Math.max(0.5, Math.hypot(p.last.ax - p.muzzle.x, p.last.az - p.muzzle.z)), sp = d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread;
     const gy = p.muzzle.y, ax = p.muzzle.x + Math.sin(p.gunYaw) * dist, az = p.muzzle.z + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
-    const [bx, by] = scr(ax, ay, az), [ex, ey] = scr(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
+    const [bx, by] = own(ax, ay, az), [ex, ey] = own(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
     const r = Math.max(5, Math.hypot(ex - bx, ey - by)), ok = p.blocked < 0.5 && p.ready > 0.85 && !p.reload && !p.action && p.swap <= 0;
     if (!document.body.classList.contains('scoped')) { // the scope has its own reticle
       g.strokeStyle = ok ? 'rgba(235,230,214,.85)' : 'rgba(235,230,214,.28)'; g.lineWidth = 1.5;

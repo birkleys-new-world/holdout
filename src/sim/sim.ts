@@ -22,6 +22,8 @@ import { placeSide } from './side.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Builds, type Built } from './builds.ts';
 import { Fire } from './fire.ts';
+import { Floors } from './floors.ts';
+import { EDGE, flat, levelOf, OFF } from './levels.ts';
 import { Wrecks } from './wrecks.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
@@ -71,7 +73,7 @@ export type SimEvent =
   | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
   | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
-  | { t: 'wrecked'; id: number }
+  | { t: 'wrecked'; id: number } | { t: 'floor'; x: number; z: number }
   | { t: 'explosion'; x: number; y: number; z: number; r: number; /** petrol went up */ fuel?: boolean }
   | { t: 'sound'; id: string; x: number; z: number; p?: number }
   | { t: 'step'; x: number; z: number; loud: number; p: number }
@@ -101,7 +103,7 @@ export class Sim {
   kcc: RAPIER.KinematicCharacterController;
   rng: Rng;
   tick = 0; time = 0;
-  st: Structures; nav: Nav; builds: Builds; fire: Fire; wrecks: Wrecks;
+  st: Structures; nav: Nav; builds: Builds; fire: Fire; wrecks: Wrecks; /** upper storeys and stairs */ floors: Floors;
   tags = new Map<number, Tag>();
   players = new Map<number, Player>();
   zombies: Zombie[] = [];
@@ -168,7 +170,7 @@ export class Sim {
     this.kcc = this.world.createCharacterController(0.02);
     this.kcc.setApplyImpulsesToDynamicBodies(true);
     this.kcc.setCharacterMass(85);
-    this.builds = new Builds(this); this.fire = new Fire(this); this.wrecks = new Wrecks(this);
+    this.floors = new Floors(this); this.builds = new Builds(this); this.fire = new Fire(this); this.wrecks = new Wrecks(this);
     this.st = new Structures(this);
     this.nav = new Nav(this.st);
     this.stream = new Stream(this);
@@ -180,7 +182,7 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
-    if (this.endless) placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1);
+    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); }
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
@@ -204,14 +206,17 @@ export class Sim {
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
     placeSide(this, i, j, tilePois, t.c, t.c1);
+    this.raise(t, m.buildings);
     return t;
   }
+  /** Upstairs last, so that nothing on the ground depends on it. */
+  private raise(t: { c: number; c1: number }, l: WorldMap['buildings']) { this.floors.raise(l, this.seed); t.c1 = this.containers.length; for (let id = t.c; id < t.c1; id++) this.touched.delete(id); }
   /** The nearest missing tile within reach of a player, if any. */
   wantTile(): [number, number] | null {
     let best: [number, number] | null = null, bd = REACH;
     for (const p of this.focus()) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-      const i = tileOf(p.x) + a, j = tileOf(p.z) + b; if (this.pages.has(i, j)) continue;
-      const d = Math.max(Math.abs(p.x - i * TILE), Math.abs(p.z - j * TILE)) - TILE / 2;
+      const x = flat(p.x), i = tileOf(x) + a, j = tileOf(p.z) + b; if (this.pages.has(i, j) || Math.abs(i * TILE) > EDGE) continue;
+      const d = Math.max(Math.abs(x - i * TILE), Math.abs(p.z - j * TILE)) - TILE / 2;
       if (d < bd) { bd = d; best = [i, j]; }
     }
     return best;
@@ -220,7 +225,7 @@ export class Sim {
   grow() { if (!this.endless) return null; const t = this.wantTile(); return t ? this.addTile(t[0], t[1]) : null; }
   /** A container placed by map generation (as opposed to dropped, built or air-dropped in play). */
   worldBox(id: number) { return this.tiles.some(t => id >= t.c && id < t.c1); }
-  groundAt(c: number) { return this.pages.at(c); }
+  groundAt(c: number) { return levelOf(c) ? this.floors.ground.get(c) ?? 1 : this.pages.at(c); }
   emit(e: SimEvent) {
     if (this.replaying) return;
     if (this.headless) {
@@ -254,7 +259,7 @@ export class Sim {
   private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
   teleport(p: Player, x: number, z: number) {
     const s = this.openNear(x, z);
-    p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1;
+    p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1; p.high = p.highV = 0;
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
     this.settle(p);
   }
@@ -267,18 +272,19 @@ export class Sim {
   }
   nearestPlayer(x: number, z: number) {
     let best: Player | null = null, bd = 1e9;
-    for (const p of this.players.values()) if (p.alive) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    for (const p of this.players.values()) if (p.alive) { const d = this.floors.gap(p.x, p.z, x, z); if (d < bd) { bd = d; best = p; } }
     return { p: best as Player | null, d: bd };
   }
   /** Who a zombie goes for: the nearest, but it prefers people who are still standing. */
   prey(x: number, z: number) {
     let best: Player | null = null, bs = 1e9, d = 1e9; if (this.dev.ghost) return { p: best as Player | null, d };
-    for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = Math.hypot(p.x - x, p.z - z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
+    for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = this.floors.gap(p.x, p.z, x, z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
     return { p: best as Player | null, d };
   }
   indoors(x: number, z: number) { const g = this.groundAt(cellAt(x, z)); return g >= 4 && g <= 6; }
   /** Open ground in a ring around a point, reachable on foot, outdoors. */
   findSpot(cx: number, cz: number, min: number, max: number, dir?: number, f?: Field) {
+    cx = flat(cx);
     for (let i = 0; i < 40; i++) {
       const a = dir === undefined ? this.rng.range(0, 6.283) : dir + this.rng.range(-0.35, 0.35) * (1 + i * 0.12), R = this.rng.range(min, max);
       const x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R;
@@ -299,6 +305,7 @@ export class Sim {
   canSee(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz);
     if (d < 0.3) return true;
+    if (d > OFF / 2) return this.floors.sees(ax, ay, az, bx, by, bz);
     const r = this.ray;
     r.origin.x = ax; r.origin.y = ay; r.origin.z = az; r.dir.x = dx / d; r.dir.y = dy / d; r.dir.z = dz / d;
     return this.world.castRay(r, d - 0.05, true, undefined, GROUPS.qSight) === null;
@@ -309,7 +316,7 @@ export class Sim {
     if (!this.auth) return;
     radius *= 1 - (1 - STORM.noise) * this.force('storm'); // rain drowns it out
     let heard = false;
-    for (const zb of this.zombies) if (Math.hypot(zb.x - x, zb.z - z) < radius) {
+    for (const zb of this.zombies) if (this.floors.gap(zb.x, zb.z, x, z) < radius) {
       heard = true;
       if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
     }
@@ -353,7 +360,7 @@ export class Sim {
     for (const p of this.players.values()) if (p.open === c.id) p.open = -1;
   }
   dropItem(item: Item, x: number, z: number, auto = -1) {
-    if (!this.auth) return;
+    if (!this.auth) return; while (!this.floors.floorAt(x, z)) x -= OFF; // over an edge
     this.ground.push({ id: this.nextId++, item, x: x + this.rng.range(-0.25, 0.25), z: z + this.rng.range(-0.25, 0.25), yaw: this.rng.range(0, 6.28), auto });
     if (this.ground.length > 250) this.ground.shift();
   }
@@ -373,12 +380,13 @@ export class Sim {
   }
   spawnDebris(x: number, y: number, z: number, hx: number, hy: number, hz: number, mat: Mat, vx: number, vy: number, vz: number, yaw = 0) {
     if (this.headless) { this.emit({ t: 'debris', x, a: [x, y, z, hx, hy, hz, mat, vx, vy, vz, yaw] }); return; }
-    if (this.view && Math.hypot(this.view.x - x, this.view.z - z) > 45) return;
-    if (this.debris.length >= MAX_DEBRIS) this.world.removeRigidBody(this.debris.shift()!.body);
-    const r = this.rng;
-    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(vx, vy, vz)
-      .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) })
-      .setAngvel({ x: r.range(-5, 5), y: r.range(-5, 5), z: r.range(-5, 5) }).setAngularDamping(0.6).setLinearDamping(0.1));
+    if (this.view && Math.hypot(flat(this.view.x) - flat(x), this.view.z - z) > 45) return;
+    const r = this.rng, spin = { x: r.range(-5, 5), y: r.range(-5, 5), z: r.range(-5, 5) }, turn = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+    // At the limit the oldest piece becomes the new one: taking a body out makes the physics engine go through every wall on the map.
+    const old = this.debris.length >= MAX_DEBRIS ? this.debris.shift()!.body : null;
+    if (old) { this.world.removeCollider(old.collider(0), false); old.setTranslation({ x, y, z }, true); old.setRotation(turn, true); old.setLinvel({ x: vx, y: vy, z: vz }, true); old.setAngvel(spin, true); }
+    const body = old ?? this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(vx, vy, vz)
+      .setRotation(turn).setAngvel(spin).setAngularDamping(0.6).setLinearDamping(0.1));
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx * 0.95, hy * 0.95, hz * 0.95).setDensity(MATERIALS[mat].density)
       .setFriction(0.8).setRestitution(0.1).setCollisionGroups(GROUPS.debris), body);
     this.debris.push({ id: this.nextId++, body, hx, hy, hz, mat, seed: r.next() });
@@ -516,7 +524,7 @@ export class Sim {
   }
   private centre() {
     let x = 0, z = 0, n = 0;
-    for (const p of this.players.values()) if (p.alive) { x += p.x; z += p.z; n++; }
+    for (const p of this.players.values()) if (p.alive) { x += flat(p.x); z += p.z; n++; }
     return n ? { x: x / n, z: z / n } : null;
   }
   banner(big: string, small: string) { this.emit({ t: 'banner', big, small }); }
@@ -625,12 +633,12 @@ export class Sim {
 
   /** Uncover the map around a player and note new places. */
   explore(p: { x: number; z: number }) {
-    const R = this.light > 0.4 ? 4 : 3, cx = Math.floor(p.x / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
+    const R = this.light > 0.4 ? 4 : 3, px = flat(p.x), cx = Math.floor(px / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
     for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) {
       const a = cx + x, b = cz + z, i = Math.floor(a / SEEN), j = Math.floor(b / SEEN);
       this.fogPage(i, j)[(b - j * SEEN) * SEEN + a - i * SEEN] = 1;
     }
-    for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - p.x, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
+    for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - px, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 
   /** A molotov breaks on the first thing it hits. */
@@ -685,6 +693,6 @@ export class Sim {
     if (this.call) updateCall(this, dt);
     this.director(dt);
     this.world.step();
-    updateCorpses(this);
+    this.floors.update(dt); updateCorpses(this);
   }
 }

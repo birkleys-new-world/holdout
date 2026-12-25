@@ -1,7 +1,8 @@
 // Helping a friend with a broken leg: an arm round you and off you go, or a slow drag when both legs are gone. The one on good legs leads.
 import { GROUPS, PLAYER } from './config.ts';
 import { INJURY } from './injuries.ts';
-import { emptyInput, travel, type Player, type PlayerInput } from './player.ts';
+import { level, onto } from './levels.ts';
+import { emptyInput, shift, travel, type Player, type PlayerInput } from './player.ts';
 import type { Sim } from './sim.ts';
 
 /** assist, drag: the pair's top speed in m/s. side, rope: how far apart they are, walking and dragging. slack: further than this and they are pulled past what holds them back. gone: a teleport, which ends it.
@@ -28,7 +29,7 @@ export function updateCarry(sim: Sim, dt: number) {
   for (const p of sim.players.values()) if (p.carry) {
     const q = partner(sim, p); if (!q || q.carry !== (p.carry > 0 ? -p.id : p.id)) { p.carry = 0; continue; }
     if (p.carry < 0) continue;
-    if (!fit(p) || p.away || !fit(q) || legsBroken(p) || !legsBroken(q) || Math.hypot(p.x - q.x, p.z - q.z) > CARRY.gone) letGo(sim, p); else tow(sim, p, q, dt);
+    if (!fit(p) || p.away || !fit(q) || legsBroken(p) || !legsBroken(q) || sim.floors.gap(p.x, p.z, q.x, q.z) > CARRY.gone) letGo(sim, p); else tow(sim, p, q, dt);
   }
 }
 /** Where a helper has walked lately, by who they are bringing along. */
@@ -37,7 +38,8 @@ const trails = new WeakMap<Player, { by: number; x: number; z: number; t: { x: n
  *  and when something holds them back they are pulled past it, so nobody is left behind. This never waits for q's own input: their connection may be slow.
  *  In co-op the helper's browser runs it too, so that on their screen the friend stays at their side. */
 export function tow(sim: Sim, h: Player, q: Player, dt: number) {
-  let w = trails.get(q); if (!w || w.by !== h.id || Math.hypot(w.x - h.x, w.z - h.z) > 3) trails.set(q, w = { by: h.id, x: h.x, z: h.z, t: [{ x: q.x, z: q.z }] });
+  let w = trails.get(q); if (level(q.x) !== level(h.x)) { shift(sim, q, onto(q.x, h.x)); if (w) { w.x = onto(w.x, h.x); for (const s of w.t) s.x = onto(s.x, h.x); } } // up or down the stairs with them
+  if (!w || w.by !== h.id || Math.hypot(w.x - h.x, w.z - h.z) > 3) trails.set(q, w = { by: h.id, x: h.x, z: h.z, t: [{ x: q.x, z: q.z }] });
   const hx = (h.x - w.x) / dt, hz = (h.z - w.z) / dt, t = w.t, end = t[t.length - 1]; w.x = h.x; w.z = h.z;
   if (Math.hypot(h.x - end.x, h.z - end.z) > 0.2) { t.push({ x: h.x, z: h.z }); if (t.length > 24) t.shift(); }
   const clear = (x: number, z: number) => { const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz); return d < 0.1 || !sim.castRay(q.x, 0.6, q.z, dx / d, 0, dz / d, d, GROUPS.qBullet); };

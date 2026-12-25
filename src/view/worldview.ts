@@ -9,17 +9,20 @@ import type { Glow } from './fire.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
+import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
+import type { Tall } from '../sim/floors.ts';
+import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh } from './storeys.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
-import { blockTexture, groundArray, noiseNormal, roofTexture } from './textures.ts';
+import { blockTexture, noiseNormal, roofTexture } from './textures.ts';
 
 const MATS = Object.keys(MATERIALS).filter(m => m !== 'glass') as Mat[];
 const IN = 42, OUT = 60; // metres from the camera focus to a chunk's edge
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface RoofView { r: Roof; m: THREE.Mesh; mat: THREE.MeshStandardMaterial; k: number }
-interface ChunkView { group: THREE.Group; blocks: number[]; windows: number[]; doors: number[]; roofs: RoofView[]; boxes: number[]; own: THREE.BufferGeometry[]; grass?: { m: THREE.InstancedMesh; cells: number[] } }
+interface ChunkView { group: THREE.Group; blocks: number[]; windows: number[]; doors: number[]; roofs: RoofView[]; boxes: number[]; own: THREE.BufferGeometry[]; /** Upper storeys, one group for each building, so that they can be left out. */ upper: { b: Tall; k: number; g: THREE.Group }[]; /** floors and stairs, drawn again when some of them breaks */ plans: { b: Tall; k: number; g: THREE.Group; rev: number }[]; lamps: { l: { x: number; z: number }; m: THREE.Object3D }[]; at: (x: number, z: number) => THREE.Group; grass?: { m: THREE.InstancedMesh; cells: number[] } }
 
 /** Models for the things map regions add (worldgen thing()). Plain shapes in the colours of the real kit. */
 const LOOKS: Record<string, () => THREE.BufferGeometry> = {
@@ -47,8 +50,6 @@ export class WorldView {
   /** Planks darken and hang loose as they take a beating. */
   private worn = [0xffffff, 0xc4b8a8, 0x8f7f70, 0x5e4a3e].map(color => vmat({ roughness: 0.8, color }));
   private glass = new THREE.MeshStandardMaterial({ color: 0x9fc0c4, transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.4, depthWrite: false });
-  /** Set while scoped: roofs stay on, since you are looking from inside the world, not from above. */
-  keepRoofs = false;
   private roofTex = { gable: roofTexture('gable'), flat: roofTexture('flat') };
   private grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }); private grassGeo: THREE.BufferGeometry; private rockMat = new THREE.MeshStandardMaterial({ color: 0x83847d, roughness: 0.95, flatShading: true });
   private dial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.5, 0.6) });
@@ -97,7 +98,7 @@ export class WorldView {
   /** One plane per tile, textured in the shader from that tile's map of ground types. */
   private ground(i: number, j: number) {
     const types = new THREE.DataTexture(this.sim.pages.pages.get(tileKey(i, j))!, GRID, GRID, THREE.RedFormat, THREE.UnsignedByteType); types.magFilter = types.minFilter = THREE.NearestFilter; types.unpackAlignment = 1; types.needsUpdate = true;
-    if (!this.gtex) { const n = noiseNormal(); n.repeat.set(320, 320); this.gtex = [groundArray(), n]; }
+    if (!this.gtex) { const n = noiseNormal(); n.repeat.set(320, 320); this.gtex = [floorTextures(), n]; }
     const [arr, nrm] = this.gtex, at = new THREE.Vector2(i * TILE, j * TILE);
     const mat = new THREE.MeshStandardMaterial({ normalMap: nrm, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.9 });
     mat.onBeforeCompile = sh => {
@@ -149,10 +150,16 @@ export class WorldView {
   private build(c: Chunk) {
     const { sim } = this, old = Math.abs(c.x) < 256 && Math.abs(c.z) < 256 ? (Math.floor(c.z / 32) + 8) * 16 + Math.floor(c.x / 32) + 8 : c.i; // the starting map's chunks keep their old numbers, so their grass doesn't move
     const r = new Rng(old * 7919 + 13), group = new THREE.Group();
-    const v: ChunkView = { group, blocks: [], windows: [], doors: [], roofs: [], boxes: [], own: [] };
-    const by = new Map<Mat, typeof c.blocks>();
-    for (const b of c.blocks) if (b.alive) { const l = by.get(b.mat); if (l) l.push(b); else by.set(b.mat, [b]); }
-    for (const [mat, list] of by) {
+    const lv = level(c.x), upper: ChunkView['upper'] = []; group.position.set(-OFF * lv, STOREY * lv, 0);
+    const at = (x: number, z: number) => {
+      const t = lv ? sim.floors.tallAt(x, z) : undefined; if (!t) return group;
+      let u = upper.find(q => q.b === t); if (!u) { u = { b: t, k: lv, g: new THREE.Group() }; u.g.visible = open(t, lv); upper.push(u); group.add(u.g); } return u.g;
+    };
+    const v: ChunkView = { group, blocks: [], windows: [], doors: [], roofs: [], boxes: [], own: [], upper, plans: [], lamps: [], at };
+    const by = new Map<string, typeof c.blocks>();
+    for (const b of c.blocks) if (b.alive) { const key = lv ? `${b.mat}:${sim.floors.tallAt(b.x, b.z)?.id}` : b.mat, l = by.get(key); if (l) l.push(b); else by.set(key, [b]); }
+    for (const list of by.values()) {
+      const mat = list[0].mat;
       const im = new THREE.InstancedMesh(this.unit, this.mats.get(mat)!, list.length); im.castShadow = im.receiveShadow = true;
       list.forEach((b, i) => {
         const c2 = new THREE.Color(mat === 'drywall' ? 0xffffff : sim.st.structures[b.sid].tint).multiplyScalar(r.range(0.88, 1.06));
@@ -160,23 +167,26 @@ export class WorldView {
         im.setColorAt(i, b.hp < b.maxHp ? col.copy(c2).multiplyScalar(0.45 + 0.55 * b.hp / b.maxHp) : c2);
         this.blockRef.set(b.id, { m: im, i, c: c2 }); v.blocks.push(b.id);
       });
-      group.add(im);
+      at(list[0].x, list[0].z).add(im);
     }
-    for (const w of c.windows) { const g = new THREE.Group(); this.windows.set(w.id, g); v.windows.push(w.id); group.add(g); this.buildWindow(w); }
-    for (const d of c.doors) { const g = new THREE.Group(); this.doors.set(d.id, g); v.doors.push(d.id); group.add(g); this.buildDoor(d); }
-    for (const s of sim.st.structures) if (s.roof && chunkAt((s.roof.x0 + s.roof.x1) / 2, (s.roof.z0 + s.roof.z1) / 2) === c.i) {
+    for (const b of sim.floors.list) if (lv < b.floors && !(b.down && lv) && chunkAt((b.x0 + b.x1) / 2 + lv * OFF, (b.z0 + b.z1) / 2) === c.i) {
+      const g = new THREE.Group(); at((b.x0 + b.x1) / 2 + lv * OFF, (b.z0 + b.z1) / 2).add(g); const o = { b, k: lv, g, rev: -1 }; v.plans.push(o); this.plan(o);
+    }
+    for (const w of c.windows) { const g = new THREE.Group(); this.windows.set(w.id, g); v.windows.push(w.id); at(w.x, w.z).add(g); this.buildWindow(w); }
+    for (const d of c.doors) { const g = new THREE.Group(); this.doors.set(d.id, g); v.doors.push(d.id); at(d.hx, d.hz).add(g); this.buildDoor(d); }
+    for (const s of sim.st.structures) if (s.roof && !s.roof.slab && chunkAt((s.roof.x0 + s.roof.x1) / 2, (s.roof.z0 + s.roof.z1) / 2) === c.i) {
       const mat = new THREE.MeshStandardMaterial({ map: this.roofTex[s.roof.kind], color: s.roof.color, roughness: 0.95, side: THREE.DoubleSide, transparent: true }), g = roofGeo(s.roof), m = mesh(g, mat);
       v.own.push(g); v.roofs.push({ r: s.roof, m, mat, k: s.roof.gone ? 0 : 1 }); group.add(m);
     }
     for (const s of c.solids) {
-      if (s.kind === 'container') { this.addBox(sim.containers[s.ref!], group); v.boxes.push(s.ref!); }
+      if (s.kind === 'container') { this.addBox(sim.containers[s.ref!], at(s.x, s.z)); v.boxes.push(s.ref!); }
       else if (s.kind === 'car') { const car = sim.cars[s.ref!], m = mesh(this.geo('car' + car.color, () => carGeo(car.color)), this.metal); m.position.set(car.x, 0, car.z); m.rotation.y = car.yaw; group.add(m); m.name = `car${s.ref}`; }
       else if (s.look === 'radio') { const m = mesh(this.geo('radio', radioGeo), this.plain); m.position.set(s.x, 0, s.z); const b = new THREE.Mesh(this.geo('led', () => { const g = new THREE.BoxGeometry(0.18, 0.1, 0.01); g.translate(-0.2, 0.92, 0.158); return g; }), this.dial); m.add(b); group.add(m); }
       else if (s.look && LOOKS[s.look]) { const m = mesh(this.geo('look:' + s.look, LOOKS[s.look]), this.plain); m.position.set(s.x, 0, s.z); m.rotation.y = s.yaw; group.add(m); }
       else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); m.name = 'pump'; }
       else if (s.look === 'stump') this.stump(s.x, s.z, group);
     }
-    for (const b of sim.containers) if (b.kind === 'bag' && !b.gone && chunkAt(b.x, b.z) === c.i) { this.addBox(b, group); v.boxes.push(b.id); }
+    for (const b of sim.containers) if (b.kind === 'bag' && !b.gone && chunkAt(b.x, b.z) === c.i) { this.addBox(b, at(b.x, b.z)); v.boxes.push(b.id); }
     const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; z: number; s: number; r: number }[], y = 0) => {
       if (!list.length) return;
       const im = new THREE.InstancedMesh(g, mat, list.length); im.castShadow = im.receiveShadow = true;
@@ -188,16 +198,21 @@ export class WorldView {
     for (const t of mine(sim.map.tents)) { const m = mesh(this.geo('tent' + t.big, () => tentGeo(t.big)), this.cloth); m.position.set(t.x, 0, t.z); m.rotation.y = t.yaw; group.add(m); }
     for (const l of mine(sim.map.lamps)) {
       const m = mesh(l.kind === 'street' ? this.geo('lamp', () => lampGeo(6)) : l.kind === 'fire' ? this.geo('fire', fireGeo) : this.geo('lantern', () => new Kit().cyl(0.07, 0.08, 0.04, 0, 0.1, 0, 0x2c3033).cyl(0.07, 0.07, 0.03, 0, -0.1, 0, 0x2c3033).cyl(0.004, 0.004, 0.5, 0, 0.36, 0, 0x2c3033).build()), this.metal);
-      m.position.set(l.x, l.kind === 'lantern' ? l.y : 0, l.z); m.rotation.y = l.yaw; group.add(m);
+      m.position.set(l.x, l.kind === 'lantern' ? l.y : 0, l.z); m.rotation.y = l.yaw; at(l.x, l.z).add(m); if (lv) v.lamps.push({ l, m });
       const b = new THREE.Mesh(l.kind === 'street' ? this.geo('bulb', () => { const g = new THREE.BoxGeometry(0.2, 0.03, 0.42); g.translate(0, 5.93, 1.5); return g; }) : l.kind === 'fire' ? this.geo('embers', () => { const g = new THREE.CylinderGeometry(0.25, 0.3, 0.06, 9); g.translate(0, 0.05, 0); return g; }) : this.geo('flame', () => new THREE.CylinderGeometry(0.05, 0.05, 0.15, 9)), l.kind === 'fire' ? this.ember : this.bulb); m.add(b);
     }
-    v.grass = this.grass(c, r, group); if (sim.fire.burnt.size) this.singe(v);
+    if (!lv) v.grass = this.grass(c, r, group); if (sim.fire.burnt.size) this.singe(v);
     this.scene.add(group); this.views.set(c.i, v);
+  }
+  /** Draw a building's floor and stairs on one storey as they are now. */
+  private plan(o: ChunkView['plans'][0]) {
+    const { b, k, g } = o; o.rev = b.rev; g.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); }); g.clear();
+    if (k) g.add(floorMesh(this.sim.floors, b, k, b.kind === 'house' || b.kind === 'store' ? 4 : 5)); const s = b.stairs.find(q => q.k === k); if (s && (!k || !b.down)) g.add(stairMesh(s));
   }
   private drop(i: number, v: ChunkView) {
     this.scene.remove(v.group); this.views.delete(i);
     for (const b of v.blocks) this.blockRef.delete(b); for (const w of v.windows) this.windows.delete(w); for (const d of v.doors) this.doors.delete(d); for (const b of v.boxes) this.boxes.delete(b);
-    for (const r of v.roofs) r.mat.dispose(); for (const g of v.own) g.dispose();
+    for (const r of v.roofs) r.mat.dispose(); for (const g of v.own) g.dispose(); for (const o of v.plans) o.g.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
     v.group.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
   }
   private addBox(c: Container, g: THREE.Object3D) {
@@ -268,25 +283,30 @@ export class WorldView {
     }
   }
 
-  /** x, z: the player. fx, fz: the camera focus. dark: 0 by day, 1 at night. */
-  update(time: number, dt: number, x: number, z: number, fx: number, fz: number, dark: number, all = false) {
+  /** fx, fz: the camera focus. dark: 0 by day, 1 at night. */
+  update(time: number, dt: number, fx: number, fz: number, dark: number, all = false) {
     const { sim } = this;
     // Chunks: build the nearest missing one, drop those left behind.
     let best = IN, next: Chunk | null = null;
-    const edge = (c: Chunk) => Math.hypot(Math.max(0, Math.abs(c.x - fx) - 16), Math.max(0, Math.abs(c.z - fz) - 16));
+    const edge = (c: Chunk) => Math.hypot(Math.max(0, Math.abs(flat(c.x) - fx) - 16), Math.max(0, Math.abs(c.z - fz) - 16));
     this.outer.position.x = fx; this.outer.position.z = fz;
     this.tiles();
-    for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
-      const c = sim.stream.get(chunkAt(fx + a * 32, fz + b * 32)); if (this.views.has(c.i)) continue;
+    for (let k = 0; k <= TOP; k++) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
+      const i = chunkAt(fx + a * 32 + k * OFF, fz + b * 32), c = k ? sim.stream.chunks.get(i) : sim.stream.get(i); if (!c || this.views.has(c.i)) continue;
       const d = edge(c); if (all && d < IN) this.build(c); else if (d < best) { best = d; next = c; }
     }
     if (next && !all) this.build(next);
     for (const [i, v] of this.views) if (edge(sim.stream.get(i)) > OUT) this.drop(i, v);
     this.builds.update(sim, time, fx, fz, dark);
-    this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.group); v.boxes.push(c.id); return false; });
+    this.extra = this.extra.filter(c => { if (c.gone) return false; const v = this.views.get(chunkAt(c.x, c.z)); if (!v || this.boxes.has(c.id)) return !this.boxes.has(c.id) && !!v; this.addBox(c, v.at(c.x, c.z)); v.boxes.push(c.id); return false; });
 
-    for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close.
-      const d = Math.hypot(Math.max(0, r.r.x0 - x, x - r.r.x1), Math.max(0, r.r.z0 - z, z - r.r.z1)), want = r.r.gone || (d < 5.5 && !this.keepRoofs) ? 0 : 1;
+    for (const v of this.views.values()) {
+      for (const u of v.upper) u.g.visible = !u.b.down && open(u.b, u.k);
+      for (const o of v.plans) if (o.rev !== o.b.rev) this.plan(o);
+      for (const o of v.lamps) o.m.visible = sim.floors.floorAt(o.l.x, o.l.z);
+    }
+    for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close, except from upstairs: from there you look down on your neighbours'.
+      const o = { x0: flat(r.r.x0), x1: flat(r.r.x1), z0: r.r.z0, z1: r.r.z1 }, mine = !!eye.own && Math.abs(eye.own.x0 - o.x0) < 1 && Math.abs(eye.own.z0 - o.z0) < 1, want = r.r.gone || (near(o) && (!eye.level || mine)) ? 0 : 1;
       if (r.k === want && r.m.visible === want > 0) continue;
       r.k = all ? want : want > r.k ? Math.min(1, r.k + dt * 3) : Math.max(0, r.k - dt * 4);
       r.m.visible = r.k > 0.01; r.mat.opacity = r.k; r.m.castShadow = r.k > 0.5;
@@ -299,25 +319,26 @@ export class WorldView {
       seen.add(p.id);
       let m = this.props.get(p.id);
       if (!m) { m = mesh(this.geo('prop:' + p.kind, propGeo[p.kind]), METAL.has(p.kind) ? this.metal : this.plain); this.props.set(p.id, m); this.scene.add(m); m.userData.fresh = true; }
-      if (m.userData.fresh || !p.body.isSleeping()) { const t = p.body.translation(), r = p.body.rotation(); m.position.set(t.x, t.y, t.z); m.quaternion.set(r.x, r.y, r.z, r.w); m.userData.fresh = false; }
+      if (m.userData.fresh || !p.body.isSleeping()) { const t = p.body.translation(), r = p.body.rotation(); lift(m.position.set(t.x, t.y, t.z), true); m.quaternion.set(r.x, r.y, r.z, r.w); m.userData.fresh = false; m.userData.x = t.x; }
+      m.visible = shown(m.userData.x, m.position.z);
     }
     for (const [id, m] of this.props) if (!seen.has(id)) { this.scene.remove(m); this.props.delete(id); }
     seen.clear();
     for (const g of sim.ground) {
-      seen.add(g.id); if (this.items.has(g.id)) continue;
-      const m = itemModel(g.item, this.plain); m.position.set(g.x, 0.005, g.z); m.rotation.y = g.yaw; this.items.set(g.id, m); this.scene.add(m);
+      seen.add(g.id); const had = this.items.get(g.id); if (had) { had.visible = shown(g.x, g.z); continue; }
+      const m = itemModel(g.item, this.plain); lift(m.position.set(g.x, 0.005, g.z)); m.rotation.y = g.yaw; this.items.set(g.id, m); this.scene.add(m);
     }
     for (const [id, m] of this.items) if (!seen.has(id)) { this.scene.remove(m); this.items.delete(id); }
 
     for (const m of this.debris.values()) m.count = 0;
     for (const d of sim.debris) {
-      const im = this.debris.get(d.mat) ?? this.debris.get('wood')!, t = d.body.translation(), r = d.body.rotation(), i = im.count++;
-      im.setMatrixAt(i, m4.compose(p3.set(t.x, t.y, t.z), q.set(r.x, r.y, r.z, r.w), s3.set(d.hx * 2, d.hy * 2, d.hz * 2)));
+      const im = this.debris.get(d.mat) ?? this.debris.get('wood')!, t = d.body.translation(), r = d.body.rotation(); if (!shown(t.x, t.z)) continue; const i = im.count++;
+      im.setMatrixAt(i, m4.compose(lift(p3.set(t.x, t.y, t.z), true), q.set(r.x, r.y, r.z, r.w), s3.set(d.hx * 2, d.hy * 2, d.hz * 2)));
       im.setColorAt(i, col.setScalar(d.mat === 'metal' ? 0.16 + d.seed * 0.22 : 0.7 + d.seed * 0.35));
     }
     for (const m of this.debris.values()) if (m.count) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
     this.nades.count = sim.nades.length;
-    sim.nades.forEach((n, i) => { const t = n.body.translation(), r = n.body.rotation(); this.nades.setMatrixAt(i, m4.compose(p3.set(t.x, t.y, t.z), q.set(r.x, r.y, r.z, r.w), s3.setScalar(1.25))); });
+    sim.nades.forEach((n, i) => { const t = n.body.translation(), r = n.body.rotation(); this.nades.setMatrixAt(i, m4.compose(lift(p3.set(t.x, t.y, t.z), true), q.set(r.x, r.y, r.z, r.w), s3.setScalar(1.25))); });
     this.nades.instanceMatrix.needsUpdate = true;
 
     const drop = sim.drop; this.chute.visible = !!drop && drop.y < 26;
@@ -330,19 +351,19 @@ export class WorldView {
     this.lamps(time, fx, fz, dark);
   }
   private lamps(time: number, fx: number, fz: number, dark: number) {
-    const near = this.sim.map.lamps.map(l => ({ l, d: Math.hypot(l.x - fx, l.z - fz) })).filter(a => a.d < 34).sort((a, b) => a.d - b.d);
+    const near = this.sim.map.lamps.map(l => ({ l, d: Math.hypot(flat(l.x) - fx, l.z - fz) })).filter(a => a.d < 34 && (a.l.kind !== 'lantern' || ((level(a.l.x) === eye.level || (eye.rise > 0 && level(a.l.x) === eye.level + 1 && this.sim.floors.tallAt(a.l.x, a.l.z) === eye.own)) && this.sim.floors.floorAt(a.l.x, a.l.z)))).sort((a, b) => a.d - b.d);
     const st = near.filter(a => a.l.kind === 'street'), pt = near.filter(a => a.l.kind !== 'street');
     const on = this.power, glow = dark * on; this.bulb.color.setRGB(0.1 + 2.6 * glow, 0.09 + 1.8 * glow, 0.07 + 0.9 * glow);
     const soft = (d: number) => Math.min(1, (34 - d) / 8);
     this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * on * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
-    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * on * (0.1 + 0.9 * dark)) * soft(a.d) : 0; if (a) { p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
+    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * on * (0.1 + 0.9 * dark) * (level(a.l.x) > eye.level ? eye.rise : 1)) * soft(a.d) : 0; if (a) { lift(p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z)); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
     // Things on fire take over lights from the far end, so the nearest lanterns keep theirs.
     const lit = (i: number) => { const g = this.glows[this.points.length - 1 - i]; return g && g.k > 0.01 ? g : null; };
-    this.points.forEach((p, i) => { const g = lit(i); if (g) { p.intensity = (12 + 78 * g.k) * Math.min(1, g.k * 6) * (0.25 + 0.75 * dark) * (0.86 + 0.09 * Math.sin(time * 12.3 + i * 2) + 0.07 * Math.sin(time * 27.1 + i)); p.position.set(g.x, 1.5, g.z); p.color.set(0xff7a2c); } });
+    this.points.forEach((p, i) => { const g = lit(i); if (g) { p.intensity = (12 + 78 * g.k) * Math.min(1, g.k * 6) * (0.25 + 0.75 * dark) * (0.86 + 0.09 * Math.sin(time * 12.3 + i * 2) + 0.07 * Math.sin(time * 27.1 + i)); lift(p.position.set(g.x, 1.5, g.z)); p.color.set(0xff7a2c); } });
     this.lit.forEach((v, i) => {
-      const g = i >= 4 ? lit(i - 4) : null; if (g) { v.set(g.x, g.z, dark > 0.25 ? 3.5 + 6 * g.k : 0); return; }
+      const g = i >= 4 ? lit(i - 4) : null; if (g) { v.set(flat(g.x), g.z, dark > 0.25 && (level(g.x) === eye.level || !level(g.x)) ? 3.5 + 6 * g.k : 0); return; }
       const a = (i < 4 ? st : pt)[i % 4], bright = dark * (a ? soft(a.d) * (a.l.kind === 'fire' ? 1 : on) : 0) > 0.25;
-      if (!a || !bright) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(a.l.x, a.l.z, 6.5);
+      if (!a || !bright) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(flat(a.l.x), a.l.z, 6.5);
     });
     this.fires = pt.filter(a => a.l.kind === 'fire').map(a => a.l);
   }

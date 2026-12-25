@@ -146,7 +146,7 @@ export const SCREAM = { sight: 20, stand: 9, carry: 45, frenzy: 22, time: 8, spe
 export const ARMOR = { helmet: 100, vest: 260, thru: 0.12, heavy: 0.6, blast: 0.5 };
 
 // Rapier collision groups: membership in the high 16 bits, filter in the low 16.
-export const G = { WORLD: 1, PLAYER: 2, ZOMBIE: 4, PROP: 8, DEBRIS: 16, RAGDOLL: 32, NADE: 64, OPAQUE: 128 };
+export const G = { WORLD: 1, PLAYER: 2, ZOMBIE: 4, PROP: 8, DEBRIS: 16, RAGDOLL: 32, NADE: 64, OPAQUE: 128, /** the slope under a staircase: people walk it flat (floors.ts), loose things roll down it */ RAMP: 256 };
 export const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;
 export const GROUPS = {
   world: groups(G.WORLD, 0xffff),
@@ -154,10 +154,11 @@ export const GROUPS = {
   doorOpen: groups(G.WORLD | G.OPAQUE, 0xffff & ~(G.PLAYER | G.ZOMBIE)),
   player: groups(G.PLAYER, G.WORLD | G.ZOMBIE | G.PROP),
   zombie: groups(G.ZOMBIE, G.WORLD | G.PLAYER | G.ZOMBIE | G.PROP),
-  prop: groups(G.PROP, 0xffff),
-  debris: groups(G.DEBRIS, G.WORLD | G.DEBRIS | G.PROP),
-  ragdoll: groups(G.RAGDOLL, G.WORLD | G.PROP),
-  nade: groups(G.NADE, G.WORLD | G.PROP | G.ZOMBIE),
+  prop: groups(G.PROP, 0xffff),
+  ramp: groups(G.RAMP, G.PROP | G.DEBRIS | G.RAGDOLL | G.NADE),
+  debris: groups(G.DEBRIS, G.WORLD | G.DEBRIS | G.PROP | G.RAMP),
+  ragdoll: groups(G.RAGDOLL, G.WORLD | G.PROP | G.RAMP),
+  nade: groups(G.NADE, G.WORLD | G.PROP | G.ZOMBIE | G.RAMP),
   qBullet: groups(0xffff, G.WORLD | G.PROP),
   qSight: groups(0xffff, G.OPAQUE),
   qMove: groups(G.PLAYER, G.WORLD | G.ZOMBIE | G.PROP),

@@ -1,5 +1,7 @@
 // Drawing fire: flames, smoke, embers, the ground it blackens, and the light it throws. The rules are in sim/fire.ts.
 import * as THREE from 'three';
+import { flat } from '../sim/levels.ts';
+import { apart, ceiling, lift, shown, up } from './storeys.ts';
 import { BURN, grown } from '../sim/fire.ts';
 import type { Sim } from '../sim/sim.ts';
 import { cellX, cellZ } from '../sim/structures.ts';
@@ -57,10 +59,10 @@ export class FireView {
   update(sim: Sim, dt: number, time: number, fx: number, fz: number, cam: THREE.Camera, parts: Fx, seen: (id: number) => number) {
     const { list, glows } = this, F = sim.fire; list.length = 0;
     if (this.drawn < F.ash.length) {
-      for (this.drawn = Math.max(this.drawn, F.ash.length - ASH); this.drawn < F.ash.length; this.drawn++) { const c = F.ash[this.drawn]; this.ash.setMatrixAt(this.drawn % ASH, m4.compose(p3.set(cellX(c) + Math.sin(c * 1.7) * 0.2, 0.0065, cellZ(c) + Math.cos(c * 2.3) * 0.2), q.setFromAxisAngle(UP, c % 6.28), s3.setScalar(1.7 + Math.sin(c * 3.1) * 0.4))); }
+      for (this.drawn = Math.max(this.drawn, F.ash.length - ASH); this.drawn < F.ash.length; this.drawn++) { const c = F.ash[this.drawn]; this.ash.setMatrixAt(this.drawn % ASH, m4.compose(lift(p3.set(cellX(c) + Math.sin(c * 1.7) * 0.2, 0.0065, cellZ(c) + Math.cos(c * 2.3) * 0.2)), q.setFromAxisAngle(UP, c % 6.28), s3.setScalar(1.7 + Math.sin(c * 3.1) * 0.4))); }
       this.ash.count = Math.min(ASH, this.drawn); this.ash.instanceMatrix.needsUpdate = true; this.onAsh?.();
     }
-    const add = (x: number, y: number, z: number, w: number, h: number, k: number, s: number) => { if (list.length < MOST) list.push({ x, y, z, w, h, k, s }); };
+    const add = (x: number, y: number, z: number, w: number, h: number, k: number, s: number) => { if (list.length < MOST && shown(x, z)) list.push({ x: flat(x), y: y + up(x, z), z, w, h, k, s }); };
     const sum = glows.map(() => ({ x: 0, z: 0, n: 0 })); let smoky = 0;
     /** Give a flame's light to the glow it belongs to, or to one that is free. */
     const shine = (x: number, z: number, n: number) => {
@@ -72,15 +74,15 @@ export class FireView {
     for (const p of sim.props) if (p.kind === 'wreck') {
       const t = p.body.translation(), q = p.body.rotation(), l = this.was.get(p.id), yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)); if (!l) { this.was.set(p.id, new THREE.Vector3(t.x, t.y, t.z)); continue; }
       const d = Math.hypot(t.x - l.x, t.y - l.y, t.z - l.z); l.set(t.x, t.y, t.z); this.tops.push({ x: t.x, z: t.z, s: Math.sin(yaw), c: Math.cos(yaw), h: t.y + 0.25 });
-      if (dt > 0 && d / dt > 1.2 && Math.abs(t.x - fx) < SEEN && Math.abs(t.z - fz) < SEEN) { // in the air: it trails fire and smoke
+      if (dt > 0 && d / dt > 1.2 && Math.abs(flat(t.x) - fx) < SEEN && Math.abs(t.z - fz) < SEEN) { // in the air: it trails fire and smoke
         for (let i = 0; i < 5; i++) add(t.x + Math.sin(yaw) * (i - 2) * 0.7, t.y + 0.1, t.z + Math.cos(yaw) * (i - 2) * 0.7 + 0.2, 1.2, 1.4, 1, (i * 0.23 + p.id * 0.1) % 1); shine(t.x, t.z, 14);
         if (Math.random() < dt * 40) parts.soft.add(t.x + rnd(-0.6, 0.6), t.y, t.z + rnd(-0.6, 0.6), rnd(-0.3, 0.3), rnd(0.2, 0.8), rnd(-0.3, 0.3), rnd(0.5, 0.9), rnd(1.2, 2.4), 0x161412, 0.3, -0.02, 0.8, 0.6);
       }
     }
     for (const id of this.was.keys()) if (!sim.props.some(p => p.id === id)) this.was.delete(id);
-    if (F.flames.size) for (const c of sim.tanks) if (Math.abs(c.x - fx) < SEEN && Math.abs(c.z - fz) < SEEN && c.car && !sim.wrecks.blown.has(c.id)) this.tops.push({ x: c.x, z: c.z, s: Math.sin(c.yaw), c: Math.cos(c.yaw), h: 1.3 });
+    if (F.flames.size) for (const c of sim.tanks) if (Math.abs(flat(c.x) - fx) < SEEN && Math.abs(c.z - fz) < SEEN && c.car && !sim.wrecks.blown.has(c.id)) this.tops.push({ x: c.x, z: c.z, s: Math.sin(c.yaw), c: Math.cos(c.yaw), h: 1.3 });
     for (const f of F.flames.values()) {
-      if (Math.abs(f.x - fx) > SEEN || Math.abs(f.z - fz) > SEEN) continue;
+      if (Math.abs(flat(f.x) - fx) > SEEN || Math.abs(f.z - fz) > SEEN) continue;
       const [w, h, k] = LOOK[f.kind], g = grown(f), s = (f.c * 0.6180339) % 1, u = f.x + (s - 0.5) * 0.24, v = f.z + ((s * 7) % 1 - 0.5) * 0.24 + (f.kind === BURN.wood ? 0.2 : 0), /* on the side of the wall we can see */ tall = h * (0.65 + 0.8 * ((s * 13) % 1)) * g;
       add(u, this.top(f.x, f.z), v, w * (0.7 + 0.3 * g) * (0.8 + 0.5 * ((s * 5) % 1)), tall, k * g, s); if (f.kind === BURN.wood) { smoky++; if (g > 0.95) add(u, 1, v, w * 0.9, tall * 0.9, k, (s * 3) % 1); }
       shine(f.x, f.z, f.kind === BURN.wood ? 1.6 : 1);

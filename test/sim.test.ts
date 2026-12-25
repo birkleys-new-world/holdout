@@ -291,7 +291,7 @@ test('worlds: same seed same map, every container reachable, indoor start, key p
   assert.equal(a.st.blocks.length, b.st.blocks.length); assert.deepEqual(a.map.trees, b.map.trees); assert.deepEqual(a.containers.map(c => [c.kind, c.x, c.items.length]), b.containers.map(c => [c.kind, c.x, c.items.length]));
   for (let seed = 1; seed <= 12; seed++) {
     const s = new Sim(seed), c = s.nav.cost, st = s.openNear(s.map.start.x, s.map.start.z), q = [cellAt(st.x, st.z)], seen = new Set([q[0]]);
-    while (q.length) { const k = q.pop()!; for (const d of [1, -1, STRIDE, -STRIDE]) { const n = k + d; if (seen.has(n) || !c.at(n) || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen.add(n); q.push(n); } }
+    while (q.length) { const k = q.pop()!; for (const n of [k + 1, k - 1, k + STRIDE, k - STRIDE, ...s.floors.gates.get(k) ?? []]) { if (seen.has(n) || !c.at(n) || ['wall', 'solid', 'vault'].includes(s.st.obstacle(n))) continue; seen.add(n); q.push(n); } }
     const lost = s.containers.filter(b => { for (let z = -3; z <= 3; z++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, z) <= 3.2 && seen.has(cellAt(b.x + x / 2, b.z + z / 2))) return false; return true; });
     assert.equal(lost.length, 0, `seed ${seed}: ${lost.length} unreachable`); assert.ok(s.indoors(st.x, st.z));
     for (const k of ['town', 'police', 'clinic', 'military', 'farm', 'camp', 'cabin', 'gas']) assert.ok(s.map.pois.some(p => p.kind === k), `seed ${seed} has no ${k}`);

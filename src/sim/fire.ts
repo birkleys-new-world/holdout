@@ -93,6 +93,8 @@ export class Fire {
   }
   /** Everything out, and nobody alight. */
   douse() { this.sim.wrecks.cool(); for (const f of [...this.flames.values()]) this.out(f, true); for (const z of this.sim.zombies) z.fire = 0; for (const p of this.sim.players.values()) p.fire = 0; }
+  /** These cells are not there any more. */
+  gone(cells: Set<number>) { for (const c of cells) { const f = this.flames.get(c); if (f) this.out(f, true); } }
   nearest(x: number, z: number, r: number) {
     let best: Flame | null = null, bd = r;
     for (const f of this.flames.values()) { const dx = f.x - x, dz = f.z - z; if (dx > bd || dx < -bd || dz > bd || dz < -bd) continue; const d = Math.hypot(dx, dz); if (d < bd) { bd = d; best = f; } }
