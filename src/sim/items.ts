@@ -3,7 +3,7 @@ import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type 
 import { Rng } from './rng.ts';
 
 export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
@@ -60,6 +60,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
   bat: { name: 'Baseball bat', kg: 1, stack: 1, kind: 'tool' },
   axe: { name: 'Fire axe', kg: 1.8, stack: 1, kind: 'tool' },
+  molotov: { name: 'Molotov', kg: 0.8, stack: 3, kind: 'tool' },
   bottle: { name: 'Empty bottle', kg: 0.35, stack: 4, kind: 'tool' },
 };
 /** Melee weapons: carried in the pack, swung with V. Any of them can take down an unaware zombie from behind; a brute needs a heavy blade.

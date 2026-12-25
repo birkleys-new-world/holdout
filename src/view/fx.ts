@@ -1,6 +1,7 @@
 // Particles, tracers, decals, casings and shake. Purely cosmetic: driven by simulation events.
 import * as THREE from 'three';
 import type { SimEvent } from '../sim/sim.ts';
+import { BlastView } from './blast.ts';
 import { splatTexture } from './textures.ts';
 
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
@@ -71,9 +72,13 @@ export class Fx {
   holeBlock: number[] = []; growing: { i: number; t: number; x: number; z: number; r: number; s: number }[] = [];
   tracers: THREE.InstancedMesh; tr: { a: THREE.Vector3; b: THREE.Vector3; t: number }[] = [];
   lights: { l: THREE.PointLight; t: number; d: number; p: number }[] = []; shake = 0; lastMuzzle = new THREE.Vector3(0, -9, 0); smokes: { x: number; z: number; t: number; red?: boolean }[] = [];
+  blast: BlastView; /** How dazzled you are, 0 to 1. */ glare = 0;
+  /** Burning scraps that trail fire and smoke. */
+  chunks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number }[] = [];
+  private fuming = new Map<number, number>();
   onCasing?: (x: number, z: number, shell: boolean) => void;
   constructor(scene: THREE.Scene) {
-    this.soft = new Particles(scene, 2600, false); this.hot = new Particles(scene, 900, true);
+    this.soft = new Particles(scene, 3400, false); this.hot = new Particles(scene, 1500, true); this.blast = new BlastView(scene);
     const flat = new THREE.PlaneGeometry(1, 1); flat.rotateX(-Math.PI / 2);
     const dm = (map: THREE.Texture, color: number, rough: number, off: number, opacity = 0.95) => new THREE.MeshStandardMaterial({ color, alphaMap: map, transparent: true, opacity, depthWrite: false, roughness: rough, polygonOffset: true, polygonOffsetFactor: -off, polygonOffsetUnits: -off });
     this.scorch = new Decals(scene, 40, flat, dm(splatTexture('scorch'), 0x060504, 1, 1, 0.85));
@@ -93,7 +98,7 @@ export class Fx {
     const d = this.blood[(Math.random() * 3) | 0];
     d.add(m4.compose(p3.set(x, 0.008, z), q.setFromAxisAngle(UP, rnd(0, 6.28)), s3.set(size * rnd(0.8, 1.2), 1, size * rnd(0.8, 1.2))), col.setScalar(rnd(0.6, 1.15)));
   }
-  addShake(v: number, x: number, z: number, px: number, pz: number) { this.shake = Math.min(1, this.shake + v / (1 + Math.hypot(x - px, z - pz) * 0.18)); }
+  addShake(v: number, x: number, z: number, px: number, pz: number, most = 1) { this.shake = Math.min(Math.max(most, this.shake), this.shake + v / (1 + Math.hypot(x - px, z - pz) * 0.18)); }
 
   onEvent(e: SimEvent, px: number, pz: number) {
     const { soft, hot } = this;
@@ -138,12 +143,15 @@ export class Fx {
       case 'kill': { const i = this.pools.add(m4.makeScale(0, 0, 0), col.setScalar(rnd(0.75, 1.1))); this.growing = this.growing.filter(g => g.i !== i); this.growing.push({ i, t: 0, x: e.x + rnd(-0.3, 0.3), z: e.z + rnd(-0.3, 0.3), r: rnd(0, 6.28), s: e.type === 'brute' ? 2.6 : rnd(1.1, 1.8) }); break; }
       case 'casing': { const s = Math.sin(e.yaw), c = Math.cos(e.yaw), v = rnd(1.6, 2.6); (e.shell ? this.shells : this.casings).add(e.x, e.y, e.z, -c * v + s * rnd(-0.5, 0.3), rnd(1.4, 2.4), s * v + c * rnd(-0.5, 0.3), 1.15); break; }
       case 'explosion': {
-        this.flash(1, e.x, 1.6, e.z, 0xff9040, 480, 0.38); this.addShake(1.6, e.x, e.z, px, pz);
-        this.scorch.add(m4.compose(p3.set(e.x, 0.006, e.z), q.setFromAxisAngle(UP, rnd(0, 6)), s3.setScalar(rnd(5, 6.5))));
-        for (let i = 0; i < 40; i++) { const a = rnd(0, 6.28), v = rnd(0.5, 6); hot.add(e.x, e.y + rnd(0, 0.5), e.z, Math.cos(a) * v, rnd(0.5, 5), Math.sin(a) * v, rnd(0.5, 1.3), rnd(0.12, 0.42), i % 3 ? 0xff6a1c : 0xffa040, 0.55, -0.1, 4, 1.4, 1.1); }
-        for (let i = 0; i < 60; i++) { const a = rnd(0, 6.28), v = rnd(6, 20); hot.add(e.x, e.y + 0.2, e.z, Math.cos(a) * v, rnd(1, 11), Math.sin(a) * v, rnd(0.03, 0.07), rnd(0.3, 1.1), 0xffa040, 1, 1, 0.9, 0, 4); }
-        for (let i = 0; i < 46; i++) { const a = rnd(0, 6.28), v = rnd(0.5, 6); soft.add(e.x, e.y + rnd(0, 0.8), e.z, Math.cos(a) * v, rnd(0.4, 3), Math.sin(a) * v, rnd(0.5, 1.1), rnd(1.2, 3.4), i % 2 ? 0x1a1816 : 0x35302a, 0.42, -0.05, 2.2, 0.75); }
-        this.smokes.push({ x: e.x, z: e.z, t: 7 }); break;
+        const big = e.r / 6.5, fuel = !!e.fuel, k = big * (fuel ? 1.3 : 1), far = Math.hypot(e.x - px, e.z - pz);
+        this.flash(1, e.x, 1.8, e.z, 0xffb060, 520 * k, 0.26); this.flash(2, e.x, 2.4, e.z, 0xff7020, 170 * k, fuel ? 1.7 : 0.9); // the flash, then the glow of the fireball
+        this.addShake(2.2 * k, e.x, e.z, px, pz, 1.3); this.glare = Math.max(this.glare, Math.min(1, k) * Math.max(0, 1 - far / 26)); this.blast.boom(e.x, e.y, e.z, big, fuel);
+        this.scorch.add(m4.compose(p3.set(e.x, 0.006, e.z), q.setFromAxisAngle(UP, rnd(0, 6)), s3.setScalar(rnd(6, 7.5) * k)));
+        for (let i = 0; i < 80 * Math.min(1.5, k); i++) { const a = rnd(0, 6.28), v = rnd(7, 26); hot.add(e.x, e.y + 0.2, e.z, Math.cos(a) * v, rnd(1, 14), Math.sin(a) * v, rnd(0.04, 0.09), rnd(0.35, 1.3), 0xffa040, 1, 1, 0.9, 0, 5); }
+        for (let i = 0; i < 56; i++) { const a = i / 56 * 6.28 + rnd(-0.06, 0.06), v = rnd(13, 19) * Math.sqrt(k); soft.add(e.x + Math.cos(a), 0.15, e.z + Math.sin(a), Math.cos(a) * v, rnd(0.1, 0.9), Math.sin(a) * v, rnd(0.5, 0.9), rnd(0.9, 1.9), i % 2 ? 0x4a443b : 0x353029, 0.3, -0.01, 2.7, 1.1); } // dust driven out along the ground
+        for (let i = 0; i < 26; i++) { const a = rnd(0, 6.28), v = rnd(2, 8); soft.add(e.x, 0.2, e.z, Math.cos(a) * v, rnd(4, 11), Math.sin(a) * v, rnd(0.05, 0.13), rnd(0.8, 1.6), 0x16130f, 1, 1, 0.3); } // clods of earth
+        for (let i = 0, n = fuel ? 11 : 6; i < n; i++) { const a = rnd(0, 6.28), v = rnd(3, 9) * Math.sqrt(k); this.chunks.push({ x: e.x, y: e.y + 0.5, z: e.z, vx: Math.cos(a) * v, vy: rnd(5, 11), vz: Math.sin(a) * v, t: rnd(1.1, 2.4) }); }
+        this.smokes.push({ x: e.x, z: e.z, t: fuel ? 12 : 7 }); break;
       }
     }
   }
@@ -152,7 +160,27 @@ export class Fx {
     if (Math.random() < dt * 26) this.hot.add(x + rnd(-0.16, 0.16), 0.12, z + rnd(-0.16, 0.16), rnd(-0.1, 0.1), rnd(0.6, 1.3), rnd(-0.1, 0.1), rnd(0.2, 0.4), rnd(0.35, 0.7), Math.random() < 0.5 ? 0xff7a20 : 0xffa640, 0.4, -0.05, 0.6, -0.3, 1);
     if (Math.random() < dt * 3) this.soft.add(x, 0.8, z, rnd(0, 0.25), rnd(0.6, 1), rnd(-0.1, 0.1), 0.25, rnd(1.5, 2.8), 0x2a2826, 0.12, -0.02, 0.5, 0.5);
   }
-  update(dt: number) {
+  /** A car or pump about to blow: thick black smoke, faster and with spitting flame towards the end. Returns how far along each is, 0 to 1. */
+  fumes(list: Iterable<{ id: number; x: number; z: number; yaw: number; car: boolean }>, secs: number, dt: number) {
+    const now = new Set<number>(), out: { x: number; z: number; k: number }[] = [], { hot } = this;
+    for (const c of list) {
+      const t = (this.fuming.get(c.id) ?? 0) + dt, k = Math.min(1, t / secs), s = Math.sin(c.yaw), n = Math.cos(c.yaw), y = c.car ? 1 : 1.5; this.fuming.set(c.id, t); now.add(c.id); out.push({ x: c.x, z: c.z, k });
+      const spot = () => { const v = c.car ? (Math.random() < 0.65 ? 1.45 : -0.3) + rnd(-0.35, 0.35) : rnd(-0.15, 0.15), u = rnd(-0.5, 0.5) * (c.car ? 1 : 0.4); return [c.x + u * n + v * s, c.z - u * s + v * n]; };
+      for (let q = dt * (17 + 16 * k); q > 0; q--) if (Math.random() < q) { const [x, z] = spot(); this.blast.billow(x, y, z, k); }
+      for (let q = dt * (4 + 60 * k * k); q > 0; q--) if (Math.random() < q) { const [x, z] = spot(); hot.add(x, y, z, rnd(-1.6, 1.6), rnd(1.5, 4.5), rnd(-1.6, 1.6), rnd(0.03, 0.06), rnd(0.3, 0.8), 0xffa040, 1, 0.8, 0.8, 0, 4); }
+      if (Math.random() < dt * 7 * k) { const [x, z] = spot(); for (let i = 0; i < 7; i++) hot.add(x, y + i * 0.12, z, rnd(-0.4, 0.4), rnd(2, 4.5), rnd(-0.4, 0.4), rnd(0.35, 0.6), rnd(0.12, 0.3), 0xff7a20, 0.6, -0.1, 2, 0.5, 1.2); } // a jet of flame
+    }
+    for (const id of this.fuming.keys()) if (!now.has(id)) this.fuming.delete(id);
+    return out;
+  }
+  update(dt: number, cam: THREE.Camera) {
+    this.blast.update(dt, cam); this.glare *= Math.exp(-dt * 9); if (this.glare < 0.004) this.glare = 0;
+    for (const c of this.chunks) {
+      c.t -= dt; c.vy -= 9.81 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; if (c.y < 0.08) { c.y = 0.08; c.vy *= -0.35; c.vx *= 0.5; c.vz *= 0.5; }
+      if (Math.random() < dt * 55) this.hot.add(c.x, c.y, c.z, rnd(-0.3, 0.3), rnd(0.2, 0.8), rnd(-0.3, 0.3), rnd(0.2, 0.36), rnd(0.15, 0.35), 0xff8428, 0.8, -0.05, 1, -0.3, 1.6);
+      if (Math.random() < dt * 34) this.soft.add(c.x, c.y, c.z, rnd(-0.15, 0.25), rnd(0.2, 0.6), rnd(-0.15, 0.15), rnd(0.16, 0.3), rnd(0.8, 1.7), 0x141210, 0.4, -0.02, 0.8, 0.4);
+    }
+    this.chunks = this.chunks.filter(c => c.t > 0);
     for (const s of this.smokes) { s.t -= dt; if (Math.random() < dt * 9) this.soft.add(s.x + rnd(-0.5, 0.5), 0.2, s.z + rnd(-0.5, 0.5), rnd(-0.1, 0.3), rnd(0.4, 0.9), rnd(-0.2, 0.2), 0.3, rnd(1.4, 2.6), s.red ? 0x8a2018 : 0x1d1b19, (s.red ? 0.4 : 0.2) * Math.min(1, s.t / 4), -0.02, 0.6, 0.5); }
     this.smokes = this.smokes.filter(s => s.t > 0);
     this.soft.update(dt); this.hot.update(dt); this.casings.update(dt); this.shells.update(dt); this.shards.update(dt);
@@ -162,6 +190,6 @@ export class Fx {
     this.tr.forEach((t, i) => { t.t -= dt; const l = t.a.distanceTo(t.b); n3.copy(t.b).sub(t.a).normalize(); const w = Math.max(0, t.t / 0.05); this.tracers.setMatrixAt(i, m4.compose(p3.copy(t.a).add(t.b).multiplyScalar(0.5), q.setFromUnitVectors(Z, n3), s3.set(w, w, l))); });
     this.tracers.count = this.tr.length; this.tracers.instanceMatrix.needsUpdate = true; this.tr = this.tr.filter(t => t.t > 0);
     for (const f of this.lights) { f.t = Math.max(0, f.t - dt); f.l.intensity = f.p * (f.t / f.d) ** 1.5; }
-    this.shake = Math.max(0, this.shake - dt * 2.2);
+    this.shake = Math.max(0, this.shake - dt * 1.9);
   }
 }

@@ -20,6 +20,8 @@ export interface Zombie {
   sus: number; hx: number; hz: number; ht: number;
   /** What is left of its riot gear, seconds of frenzy after a scream, and seconds until it can scream again. */
   helmet: number; vest: number; rage: number; cryT: number;
+  /** Seconds it stays alight, and who lit it. */
+  fire: number; lit: number;
   attackT: number; target: 'player' | 'structure' | 'scream' | null; bashCell: number; bashProp: number; struck: boolean;
   stagger: number; staggerAmt: number;
   /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
@@ -51,7 +53,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
   const zb: Zombie = {
     id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
-    mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
+    mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
     aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
@@ -142,6 +144,13 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
   }
 }
 
+const up = new Vector3(0, 0.2, 0);
+/** Fire hurts it all over, whatever it wears. It knows where you are by the time it burns. */
+export function burnZombie(sim: Sim, z: Zombie, dmg: number) {
+  if (!z.alive) return; z.hp -= dmg; if (!z.aware) { z.aware = true; z.lost = 0; }
+  if (z.hp <= 0) killZombie(sim, z, P.chest, up, 0, false);
+}
+
 /** Bodies and limbs are scenery: a server only tells its clients to throw one. */
 function fling(sim: Sim, z: Zombie, mask: number, v: Vector3, part: number, push: Vector3, gib: boolean) {
   if (sim.headless) sim.emit({ t: 'ragdoll', z: z.id, x: z.x, mask, v: v.toArray(), part, push: push.toArray(), gib });
@@ -217,7 +226,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     z.sees = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(p.x - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
-      const bright = p.light || sim.builds.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
+      const bright = p.light || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false;
       if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, z.type === 'crawler' ? 0.6 : 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
@@ -377,7 +386,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     z.stuck = 0.2;
     const h = sim.castRay(z.x, 0.4, z.z, gx / l, 0, gz / l, 0.95, GROUPS.qBullet);
     const tag = h && sim.tags.get(h.collider.handle);
-    if (tag && tag.kind === 'prop') { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = -1; z.bashProp = tag.p.id; }
+    if (tag && tag.kind === 'prop' && tag.p.kind !== 'wreck') { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = -1; z.bashProp = tag.p.id; }
   }
 }
 

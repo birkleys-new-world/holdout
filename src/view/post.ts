@@ -8,6 +8,7 @@ import { PLAYER, ROW_H, STRIDE } from '../sim/config.ts';
 import type { Sim } from '../sim/sim.ts';
 import { FLOOD } from '../sim/builds.ts';
 import { BEAM } from './actors.ts';
+import { waveAt, type Wave } from './blast.ts';
 import { ATTACH } from '../sim/config.ts';
 import { FOG } from '../sim/nights.ts';
 import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
@@ -140,6 +141,7 @@ export class Pipeline {
           v = max(v, smoothstep(2.42, 2.62, w.y) * .8); // rooftops and branches are scenery, not secrets
           float g = dot(c, vec3(.3, .55, .15));
           vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.19, .23, .31), vec3(.62, .64, .68), uDay);
+          hidden = mix(hidden, c * .75, smoothstep(.3, .7, c.r - c.g * .35 - c.b * 1.6)); // a fire glows wherever you look
           vec3 col = mix(hidden, c * 1.3, v);
           if (uFog > .001) { // drifting banks that thicken with distance and glow where a beam runs through them
             float n = n2(w.xz * .16 + uTime * vec2(.11, .05)) * .6 + n2(w.xz * .43 - uTime * vec2(.07, .13)) * .4;
@@ -155,23 +157,29 @@ export class Pipeline {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grain = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 }, uDizzy: { value: 0 }, uClose: { value: 0 }, uTime: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 }, uDizzy: { value: 0 }, uClose: { value: 0 }, uTime: { value: 0 }, uGlare: { value: 0 }, uAsp: { value: 1.8 }, uWave: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) } },
       vertexShader: quad,
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow, uDizzy, uClose, uTime; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow, uDizzy, uClose, uTime, uGlare, uAsp; uniform vec4 uWave[3]; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uT) * 43758.5453); }
         void main(){ vec2 e = vUv - .5; float r = dot(e, e);
-          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          vec2 uv = vUv;
+          for (int i = 0; i < 3; i++) if (uWave[i].w > .001) { // a shockwave bends what you see through it
+            vec2 b = (vUv - uWave[i].xy) * vec2(uAsp, 1.12); float l = length(b), k = (l - uWave[i].z) / .045;
+            uv -= b / max(l, .001) * vec2(1. / uAsp, 1.) * exp(-k * k) * uWave[i].w;
+          }
+          vec3 c = texture2D(tDiffuse, uv).rgb;
           if (uDizzy > .01) { // out of focus and seeing double, worst at the edges, in slow waves
             vec2 o = vec2(cos(uTime * .9), sin(uTime * .7) * .6) * uDizzy * (.006 + r * .02); float w = uDizzy * (.0045 + r * .02);
             c *= .6; float n = .6;
             for (int i = 0; i < 18; i++) { // a soft disc, taken half from each of the two images
               float k = float(i), a = k * 2.39996, q = sqrt((k + .5) / 18.); vec2 s = vec2(cos(a), sin(a) * 1.7) * q * w + (mod(k, 2.) < .5 ? o : -o);
-              c += texture2D(tDiffuse, vUv + s).rgb; n += 1.;
+              c += texture2D(tDiffuse, uv + s).rgb; n += 1.;
             }
             c /= n;
           }
           if (uClose > .01) c *= mix(1., 1. - smoothstep(mix(.62, .1, uClose), mix(.95, .46, uClose), length(e * vec2(1.05, 1.25))), min(1., uClose * 1.6) * .97); // the dark closing in
           float g = dot(c, vec3(.33)); c = mix(c, vec3(g), uLow * .65);
+          c += vec3(.2, .14, .08) * uGlare * (1. - r);
           c *= 1. - r * .75; c += (h(vUv * 900.) - .5) * .028;
           c = mix(c, vec3(.34, .02, .01), clamp((uPain * .7 + uLow * .3) * smoothstep(.1, .5, r), 0., .6));
           gl_FragColor = vec4(c, 1.); }`,
@@ -181,6 +189,14 @@ export class Pipeline {
   /** A wall block broke, or one was mended. */
   wallBroke(cell: number) { this.mask.touch(cell); for (const m of this.lampMasks) m.touch(cell); }
   wallMended() { this.mask.fixes++; for (const m of this.lampMasks) m.fixes++; }
+  /** Shockwaves on the ground, newest last, and how dazzled you are. */
+  shock(waves: Wave[], glare: number, cam: THREE.PerspectiveCamera) {
+    const u = this.grain.uniforms, p = new THREE.Vector3(), q = new THREE.Vector3(); u.uGlare.value = glare; u.uAsp.value = cam.aspect;
+    for (let i = 0; i < 3; i++) {
+      const w = waves[waves.length - 1 - i], o = u.uWave.value[i] as THREE.Vector4; if (!w) { o.w = 0; continue; }
+      p.set(w.x, 0.5, w.z).project(cam); q.set(w.x + waveAt(w), 0.5, w.z).project(cam); o.set(p.x / 2 + 0.5, p.y / 2 + 0.5, Math.abs(q.x - p.x) / 2 * cam.aspect, p.z < 1 ? 0.034 * w.k * (1 - w.t / w.dur) : 0);
+    }
+  }
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     const pr = this.renderer.getPixelRatio();

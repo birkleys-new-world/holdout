@@ -25,7 +25,7 @@ const GO_TICKS = 180;
 /** These reach everyone, however far away. */
 const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'bolt', 'story', 'pick', 'ending']);
 /** Clients work these out from the state changes they get anyway. */
-const IMPLIED = new Set(['window', 'brace', 'container', 'roof', 'blockHurt']);
+const IMPLIED = new Set(['wrecked', 'window', 'brace', 'container', 'roof', 'blockHurt']);
 
 export class Room {
   /** Ticks left on the countdown once everyone is ready (0: not counting), and the host's seed for it. */
@@ -92,7 +92,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear();
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear(); sim.fire.moved.clear();
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -168,13 +168,13 @@ export class Room {
   private head(): Head {
     const s = this.sim!;
     return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, dev: { ...s.dev }, special: s.special, told: s.told, over: s.over,
-      drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), call: s.call };
+      drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), blown: [...s.wrecks.blown], hot: [...s.wrecks.hot], call: s.call };
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
-    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u' | 't', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
+    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'g' | 'gx' | 'u' | 't' | 'f', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
     put('t', this.fresh.splice(0)); put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
-    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear();
+    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire());
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
@@ -187,7 +187,7 @@ export class Room {
       tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
-      u: [...sim.builds.list.values()].map(sim.builds.wire),
+      u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), ash: sim.fire.ash,
       fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
       tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };

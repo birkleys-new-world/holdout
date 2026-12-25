@@ -21,9 +21,11 @@ import { newStory, placeStory, type Story } from './story.ts';
 import { placeSide } from './side.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Builds, type Built } from './builds.ts';
+import { Fire } from './fire.ts';
+import { Wrecks } from './wrecks.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
-export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed';
+export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck';
 export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
@@ -32,15 +34,20 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   sofa: { h: [0.95, 0.38, 0.42], mass: 65, hp: 120, mat: 'fabric' },
   shelf: { h: [0.75, 0.75, 0.2], mass: 70, hp: 130, mat: 'wood' },
   bed: { h: [0.7, 0.3, 0.45], mass: 60, hp: 120, mat: 'fabric' },
+  wreck: { h: [0.88, 0.5, 2.1], mass: 1100, hp: 1, mat: 'metal' }, // a blown car, see wrecks.ts; nothing breaks it further
 };
-export interface Prop { id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean }
+export interface Prop {
+  id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean;
+  /** Wrecks: seconds of burning left, time loose, time still, the cells it blocks once at rest, and whom it has hit this flight. */
+  burn?: number; life?: number; still?: number; cells?: number[]; hits?: Set<number>;
+}
 export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
-export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean }
+export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean; /** a lit molotov, and how fast it was going a tick ago */ lit?: boolean; v?: number }
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
 /** Somewhere to siphon fuel from: a car or a pump. h: half its size. left: cans still in it. */
-export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number }
+export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number; /** which car */ ref: number }
 export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
@@ -64,13 +71,14 @@ export type SimEvent =
   | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
   | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
-  | { t: 'explosion'; x: number; y: number; z: number; r: number }
+  | { t: 'wrecked'; id: number }
+  | { t: 'explosion'; x: number; y: number; z: number; r: number; /** petrol went up */ fuel?: boolean }
   | { t: 'sound'; id: string; x: number; z: number; p?: number }
   | { t: 'step'; x: number; z: number; loud: number; p: number }
   | { t: 'groan'; x: number; z: number; kind: ZType; mood: 'idle' | 'alert' | 'attack' }
   | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
   | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
-  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number; b?: number }
+  | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number; b?: number; /** a lit molotov */ f?: 1 }
   | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
@@ -93,7 +101,7 @@ export class Sim {
   kcc: RAPIER.KinematicCharacterController;
   rng: Rng;
   tick = 0; time = 0;
-  st: Structures; nav: Nav; builds: Builds;
+  st: Structures; nav: Nav; builds: Builds; fire: Fire; wrecks: Wrecks;
   tags = new Map<number, Tag>();
   players = new Map<number, Player>();
   zombies: Zombie[] = [];
@@ -147,7 +155,7 @@ export class Sim {
   /** Containers whose contents changed since the server last told its clients. */
   touched = new Set<number>();
   nextId = 1;
-  private fuses: { x: number; y: number; z: number; t: number; r: number; dmg: number; owner: number }[] = [];
+  private fuses: { x: number; y: number; z: number; t: number; r: number; dmg: number; owner: number; fuel: boolean }[] = [];
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   private navVer = -1;
 
@@ -160,7 +168,7 @@ export class Sim {
     this.kcc = this.world.createCharacterController(0.02);
     this.kcc.setApplyImpulsesToDynamicBodies(true);
     this.kcc.setCharacterMass(85);
-    this.builds = new Builds(this);
+    this.builds = new Builds(this); this.fire = new Fire(this); this.wrecks = new Wrecks(this);
     this.st = new Structures(this);
     this.nav = new Nav(this.st);
     this.stream = new Stream(this);
@@ -315,19 +323,20 @@ export class Sim {
     const desc = s.kind === 'barrel' ? RAPIER.ColliderDesc.cylinder(d.h[1], d.h[0]) : RAPIER.ColliderDesc.cuboid(...d.h);
     const col = this.world.createCollider(desc.setMass(d.mass).setFriction(0.8).setCollisionGroups(GROUPS.prop), body);
     const p: Prop = { id: this.nextId++, kind: s.kind, body, col, hp: s.hp < 0 ? d.hp : s.hp, alive: true };
+    if (s.kind === 'wreck') { col.setRestitution(0.28); body.enableCcd(true); body.setLinearDamping(0.05); body.setAngularDamping(0.25); }
     this.tag(col, { kind: 'prop', mat: d.mat, p });
     this.props.push(p);
     return p;
   }
   addProp(kind: PropKind, x: number, z: number, yaw = 0) { return this.spawnProp({ kind, x, y: -1, z, q: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, hp: -1 }); }
-  removeProp(p: Prop) { p.alive = false; this.untag(p.col); this.world.removeRigidBody(p.body); this.props.splice(this.props.indexOf(p), 1); }
+  removeProp(p: Prop) { this.wrecks.free(p); p.alive = false; this.untag(p.col); this.world.removeRigidBody(p.body); this.props.splice(this.props.indexOf(p), 1); }
 
   tanks: Tank[] = []; /** Tanks somebody has taken fuel from. */ tapped = new Set<number>();
-  addTank(x: number, z: number, yaw: number, h: [number, number], car: boolean, left: number) { this.tanks.push({ id: this.tanks.length, x, z, yaw, h, car, left }); }
+  addTank(x: number, z: number, yaw: number, h: [number, number], car: boolean, left: number, ref = -1) { this.tanks.push({ id: this.tanks.length, x, z, yaw, h, car, left, ref }); }
   addCar(x: number, z: number, yaw: number, color: number, alarm: boolean) {
     const id = this.cars.length;
     this.cars.push({ id, x, z, yaw, color, alarm: alarm ? 0 : -1, hits: 0 });
-    const h = Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663); this.addTank(x, z, yaw, [0.9, 2.15], true, [0, 1, 1, 2][(h >>> 9) & 3]); // its own dice, so it changes nothing else about the world
+    const h = Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663); this.addTank(x, z, yaw, [0.9, 2.15], true, [0, 1, 1, 2][(h >>> 9) & 3], id); // its own dice, so it changes nothing else about the world
     this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
   }
   /** at: put it in that slot (a client filling in a stand-in), instead of at the end. */
@@ -350,12 +359,12 @@ export class Sim {
   }
 
   damageProp(p: Prop, dmg: number, dx: number, dz: number) {
-    if (!p.alive) return;
+    if (!p.alive || p.kind === 'wreck') return;
     p.hp -= dmg;
     if (p.hp > 0) return;
     const t = { ...p.body.translation() }, d = PROPS[p.kind];
     this.removeProp(p);
-    if (p.kind === 'barrel') this.fuses.push({ x: t.x, y: 0.6, z: t.z, t: 0.06 + this.rng.next() * 0.12, r: 6, dmg: 260, owner: this.shooter });
+    if (p.kind === 'barrel') this.fuses.push({ x: t.x, y: 0.6, z: t.z, t: 0.06 + this.rng.next() * 0.12, r: 6, dmg: 260, owner: this.shooter, fuel: true });
     const r = this.rng;
     for (let i = 0; i < 7; i++) this.spawnDebris(t.x + r.range(-1, 1) * d.h[0] * 0.6, t.y + r.range(-0.5, 0.6) * d.h[1], t.z + r.range(-1, 1) * d.h[2] * 0.6,
       d.h[0] * r.range(0.2, 0.55), 0.03, r.range(0.05, 0.12), d.mat, dx * 2 + r.range(-1.5, 1.5), r.range(0.5, 2.5), dz * 2 + r.range(-1.5, 1.5), r.range(0, 3));
@@ -392,9 +401,9 @@ export class Sim {
     const f = k * b.mass() * (1 - d / (r * 1.2));
     b.applyImpulse({ x: dx / d * f, y: dy / d * f + f * 0.25, z: dz / d * f }, true);
   }
-  explode(x: number, y: number, z: number, r: number, dmg: number, owner = 0) {
+  explode(x: number, y: number, z: number, r: number, dmg: number, owner = 0, fuel = false) {
     this.shooter = owner;
-    this.emit({ t: 'explosion', x, y, z, r });
+    this.emit({ t: 'explosion', x, y, z, r, fuel: fuel || undefined });
     this.noise(x, z, 60);
     for (const b of this.st.blocksNear(x, z, r * 0.6 + 0.5)) {
       if (!b.alive) continue;
@@ -412,6 +421,7 @@ export class Sim {
     this.blast(x, y, z, r); this.builds.blast(x, z, r, dmg);
     for (const p of [...this.props]) {
       if (!p.alive) continue;
+      if (p.kind === 'wreck') { const t = p.body.translation(); this.wrecks.kick(p, x, z, dmg / 300 * (1 - Math.max(0, Math.hypot(t.x - x, t.z - z) - 1) / r)); continue; }
       this.push(p.body, 10, x, y, z, r);
       const t = p.body.translation(), d = Math.hypot(t.x - x, t.z - z);
       if (d < r) this.damageProp(p, dmg * (1 - d / r), (t.x - x) / (d + 0.1), (t.z - z) / (d + 0.1));
@@ -435,6 +445,7 @@ export class Sim {
       }
     }
     this.st.updateSupport(); this.shooter = 0;
+    this.wrecks.blast(x, y, z, r, dmg, owner);
   }
 
   /** Rolls where hits land, apart from everything else. */
@@ -446,19 +457,19 @@ export class Sim {
       if (p.down <= 0) this.killPlayer(p);
       return;
     }
-    if (p.vest) {
+    if (p.vest && where !== 'fire') {
       const v = VESTS[p.vest.id]!;
       p.vest.dura! -= dmg; dmg *= 1 - v.block; bleed *= 0.5;
       if (p.vest.dura! <= 0) { p.vest = null; this.emit({ t: 'msg', p: p.id, text: 'Your armour is ruined' }); }
     }
     p.hp -= dmg; p.pain = Math.min(1, p.pain + dmg / 30);
     const w = whereHit(where, this.dice);
-    if (wound(p, w, where === 'blast' ? dmg * 0.6 : dmg) && p.hp > 0) this.emit({ t: 'msg', p: p.id, text: `Your ${PART[w].name} is broken: it needs a splint` });
+    if (wound(p, w, where === 'blast' ? dmg * 0.6 : dmg, where !== 'fire') && p.hp > 0) this.emit({ t: 'msg', p: p.id, text: `Your ${PART[w].name} is broken: it needs a splint` });
     if (where === 'blast') wound(p, whereHit(where, this.dice), dmg * 0.6);
     p.vx += dx * 1.6; p.vz += dz * 1.6;
     if (this.rng.next() < bleed) p.bleed = Math.min(3, p.bleed + 1);
     this.emit({ t: 'hurt', p: p.id, dmg, dx, dz });
-    this.emit({ t: 'blood', x: p.x, y: 1.2, z: p.z, dx, dy: 0, dz, amount: 0.6 });
+    if (where !== 'fire') this.emit({ t: 'blood', x: p.x, y: 1.2, z: p.z, dx, dy: 0, dz, amount: 0.6 });
     if (p.hp <= 0) this.dropPlayer(p);
   }
   /** Out of health. With a friend still on their feet you go down and can be helped up; otherwise that was it. */
@@ -622,6 +633,9 @@ export class Sim {
     for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - p.x, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 
+  /** A molotov breaks on the first thing it hits. */
+  smashed(n: Nade) { const l = n.body.linvel(), v = Math.hypot(l.x, l.z), hit = n.v !== undefined && n.v - v > 1.5; n.v = v; return hit; }
+
   /** A list of inputs for one player runs them all in this tick, for catching up after a network hiccup. */
   step(inputs: Map<number, PlayerInput | PlayerInput[]>) {
     const dt = TICK;
@@ -645,21 +659,21 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    updateZombies(this, dt);
+    this.wrecks.update(dt); this.fire.update(dt); updateZombies(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];
-      n.fuse -= dt;
+      n.fuse -= dt; if (n.lit && this.smashed(n)) n.fuse = 0;
       if (n.fuse <= 0) {
         const t = n.body.translation();
         this.world.removeRigidBody(n.body); this.nades.splice(i, 1);
-        if (n.bottle) { this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); continue; }
+        if (n.bottle) { this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); if (n.lit) this.fire.splash(t.x, t.z, undefined, n.owner); continue; }
         this.explode(t.x, Math.max(0.25, t.y), t.z, 6.5, 300, n.owner);
       }
     }
     for (let i = this.fuses.length - 1; i >= 0; i--) {
       const f = this.fuses[i];
-      if ((f.t -= dt) <= 0) { this.fuses.splice(i, 1); this.explode(f.x, f.y, f.z, f.r, f.dmg, f.owner); }
+      if ((f.t -= dt) <= 0) { this.fuses.splice(i, 1); this.explode(f.x, f.y, f.z, f.r, f.dmg, f.owner, f.fuel); if (f.fuel) this.fire.splash(f.x, f.z, 2, f.owner); }
     }
     for (const c of this.cars) if (c.alarm > 0) {
       c.alarm -= dt;

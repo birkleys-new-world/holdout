@@ -4,6 +4,7 @@ import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, st
 import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
+import { FIRE } from './fire.ts';
 import { canCarry, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
 import { canJam, JAM } from './upkeep.ts';
@@ -12,7 +13,7 @@ import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 
-export type DevOp = 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -84,7 +85,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'stuff': for (const id of Object.keys(ITEMS) as ItemId[]) if (id !== 'gun') stash(p.inv, makeItem(id, Math.min(3, ITEMS[id].stack))); break; // one of everything, for looking at the inventory
     case 'wheel': // something for every slot of the item and grenade wheels
-      for (const [id, k] of [['bandage', 3], ['medkit', 1], ['splint', 2], ['pills', 2], ['frag', 3], ['bottle', 4], ['benchkit', 1], ['sandbag', 3], ['wire', 3], ['spikes', 3], ['cans', 3], ['generator', 1], ['flood', 2]] as [ItemId, number][]) stash(p.inv, makeItem(id, k)); break;
+      for (const [id, k] of [['bandage', 3], ['medkit', 1], ['splint', 2], ['pills', 2], ['frag', 3], ['molotov', 3], ['bottle', 4], ['benchkit', 1], ['sandbag', 3], ['wire', 3], ['spikes', 3], ['cans', 3], ['generator', 1], ['flood', 2]] as [ItemId, number][]) stash(p.inv, makeItem(id, k)); break;
     case 'upmags': { // for trying the reload order: upgraded magazines full, over half and nearly empty, and two full ordinary ones
       const d = gunOf(p).def; if (!d.bigMag) { sim.emit({ t: 'msg', p: p.id, text: `No bigger magazine for the ${d.name}` }); break; }
       for (const f of [1, 0.55, 0.1]) p.inv.push(makeItem(d.bigMag, 1, Math.ceil(d.big! * f))); p.inv.push(makeItem(d.ammo), makeItem(d.ammo)); break;
@@ -92,6 +93,21 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'mags': { // part-used magazines for the gun in hand (a pistol's if it takes none), and cloth for cleaning
       const am = gunOf(p).def.ammo, id = ITEMS[am]?.mag ? am : 'pistolMag', c = magCap(id); for (const f of [0.8, 0.6, 0.45, 0.3, 0.2]) p.inv.push(makeItem(id, 1, Math.ceil(c * f))); stash(p.inv, makeItem('cloth', 3)); break;
     }
+    case 'fire': { // a patch where you look; 'wall': the nearest wooden wall
+      let x = p.x + Math.sin(p.yaw) * 5, z = p.z + Math.cos(p.yaw) * 5;
+      if (a === 'wall') { const w = sim.st.blocks.filter(q => q.alive && !q.row && (q.mat === 'wood' || q.mat === 'siding')).reduce<{ x: number; z: number; d: number } | null>((m, q) => { const d = Math.hypot(q.x - p.x, q.z - p.z); return !m || d < m.d ? { x: q.x, z: q.z, d } : m; }, null); if (!w || w.d > 60) { sim.emit({ t: 'msg', p: p.id, text: 'No wooden wall near here' }); break; } x = w.x; z = w.z; }
+      sim.fire.splash(x, z, undefined, p.id); break;
+    }
+    case 'car': { // 'go' and 'pump' take you to one with fuel in it; 'blow' and 'burn' see to the nearest within 40 m
+      const go = a === 'go' || a === 'pump', d = (k: { x: number; z: number }) => Math.hypot(k.x - p.x, k.z - p.z);
+      const k = sim.tanks.filter(t => !sim.wrecks.blown.has(t.id) && (go ? t.left > 0 && t.car === (a === 'go') : d(t) < 40)).sort((x, y) => d(x) - d(y))[0];
+      if (!k) sim.emit({ t: 'msg', p: p.id, text: go ? a === 'go' ? 'No car with fuel left' : 'No gas pump left' : 'No car or pump near here' });
+      else if (go) sim.teleport(p, k.x + Math.cos(k.yaw) * 5, k.z - Math.sin(k.yaw) * 5 + (a === 'pump' ? 2 : 0)); else if (a === 'burn' || a === 'smoke') sim.wrecks.light(k, p.id, a === 'smoke'); else sim.wrecks.blow(k, p.x, p.z, p.id); break;
+    }
+    case 'boom': { const x = p.x + Math.sin(p.yaw) * 9, z = p.z + Math.cos(p.yaw) * 9; sim.explode(x, 0.3, z, a === 'fuel' ? 9 : 6.5, 300, p.id, a === 'fuel'); break; } // 9 m ahead
+    case 'molotovs': stash(p.inv, makeItem('molotov', 3)); stash(p.inv, makeItem('molotov', 3)); break;
+    case 'ignite': if (a === 'me') p.fire = FIRE.clothes; else for (const z of sim.zombies) if (Math.hypot(z.x - p.x, z.z - p.z) < 25) sim.fire.ignite(z, p.id); break;
+    case 'douse': sim.fire.douse(); break;
     case 'bleed': p.bleed = p.bleed ? 0 : 1; break;
     case 'meds': for (const [id, k] of [['bandage', 5], ['splint', 3], ['pills', 4], ['medkit', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;

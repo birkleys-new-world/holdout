@@ -10,7 +10,7 @@ import { icon, svg } from './icons.ts';
 export type Section = 'med' | 'ammo' | 'att' | 'throw' | 'build' | 'mat' | 'gear';
 export const SECTIONS: [Section, string, ItemId][] = [['med', 'Medical', 'medkit'], ['ammo', 'Ammo', 'pistolMag'], ['att', 'Attachments', 'reddot'], ['throw', 'Throwables', 'frag'], ['build', 'Defences', 'sandbag'], ['mat', 'Materials', 'nails'], ['gear', 'Guns and gear', 'vest1']];
 export const sectionOf = (id: ItemId): Section => {
-  const k = ITEMS[id].kind; if (id === 'frag' || id === 'bottle') return 'throw'; if (id === 'plank' || id === 'plate') return 'mat';
+  const k = ITEMS[id].kind; if (id === 'frag' || id === 'bottle' || id === 'molotov') return 'throw'; if (id === 'plank' || id === 'plate') return 'mat';
   return k === 'gun' || k === 'gear' || MELEE[id] ? 'gear' : k === 'tool' ? 'mat' : k;
 };
 /** One line on what each thing is for. */
@@ -19,9 +19,10 @@ export const NOTE: Record<ItemId, string> = {
   pistolMag: 'For the M9.', smgMag: 'For the MP5.', rifleMag: 'For the M4.', akMag: 'For the AKM.', lmgBox: 'For the M249.', pistolMagX: 'For the M9. Loaded before ordinary ones.', smgMagX: 'For the MP5. Loaded before ordinary ones.', rifleMagX: 'For the M4. Loaded before ordinary ones.', akMagX: 'For the AKM. Loaded before ordinary ones.',
   shells: 'For the R870 and the double barrel.', r308: 'For the hunting rifle.', r357: 'For the revolver.',
   suppressor: 'Far quieter, but it burns out and dirties the gun faster.', reddot: 'Quicker, steadier aim.', foregrip: 'Less recoil and sway.', gunlight: 'A light on the gun.',
+  molotov: 'Sets the ground and anything wooden alight. Throw with G.',
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power.',
-  plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator.',
+  plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
   knife: 'Kills quietly from behind.', bat: 'Rocks them back.', machete: 'A heavy blade.', axe: 'The hardest hit, and the most tiring.',
   vest1: 'Light armour.', vest2: 'Heavy armour.', pack1: 'Carries 15 kg.', pack2: 'Carries 22 kg.', pack3: 'Carries 32 kg.', gun: 'A gun.',
 };
@@ -100,7 +101,7 @@ export function packInfo(sim: Sim, p: Player, o: Over | null) {
     case 'fit': return g ? line(svg(id), ITEMS[id].name, NOTE[id], [['Click', `Fit to the ${g.def.name}`]]) : idle;
     case 'clean': return g ? line(svg('cloth'), `Clean the ${g.def.name}`, `Takes 1 cloth and a few seconds standing still. You have ${countOf(p.inv, 'cloth')}.`, [['Click', 'Clean']]) : idle;
     case 'melee': case 'vest': case 'pack': { const i = p[o.act]; return i ? line(icon(i), ITEMS[i.id].name, `${NOTE[i.id]}${VESTS[i.id] ? ` Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : ''}`, [['Click', 'Take off']]) : idle; }
-    case 'craft': { const r = RECIPES.find(q => q.id === id); return r ? line(svg(id), ITEMS[id].name, `${r.note}.`, [['Click', 'Make one']]) : idle; }
+    case 'craft': { const r = RECIPES.find(q => q.id === id); return r ? line(svg(id), ITEMS[id].name, `${r.note}.`, [['Click', r.n > 1 ? `Make ${r.n}` : 'Make one']]) : idle; }
     case 'repack': return line(svg('pistolMag'), 'Repack magazines', 'Fills your fullest magazines from the emptiest, one round at a time.', [['Click', 'Start']]);
     case 'make': return line(svg('benchkit'), 'Build', 'What you can make here.', []);
     case 'all': return line(svg('pack1'), 'Take everything', 'Lightest first, until your pack is full.', []);

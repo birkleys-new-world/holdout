@@ -50,7 +50,7 @@ export class Replica {
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true;
     applyStoryWire(sim, f.story);
-    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, h: f.h, pub: f.pub });
+    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
@@ -104,6 +104,7 @@ export class Replica {
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
     for (const u of o.u ?? []) sim.builds.sync(u);
+    if (o.f) sim.fire.sync(o.f);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];
@@ -119,7 +120,7 @@ export class Replica {
     for (const [id, hp] of o.bh ?? []) { const b = st.blocks[id]; if (b?.alive) { b.hp = hp; sim.emit({ t: 'blockHurt', b }); } }
     if (o.h) {
       const h = o.h; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.toSpawn.length = h.wait; sim.left = h.left; sim.pulse = h.pulse; sim.pulses = h.pulses; sim.kills = h.kills;
-      sim.dev = { ...h.dev }; sim.special = h.special; sim.told = h.told; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n;
+      sim.dev = { ...h.dev }; sim.special = h.special; sim.told = h.told; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n; for (const i of h.blown) sim.wrecks.remove(i); sim.wrecks.hot = new Set(h.hot);
     }
     for (const k in o.pub ?? {}) {
       const id = +k, pub = o.pub![id]; let q = sim.players.get(id);
@@ -145,7 +146,7 @@ export class Replica {
         return;
       }
       case 'shot': launch(sim, e.shot); break;
-      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v, e.b ?? 0); break;
+      case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v, e.b ?? 0, !!e.f); break;
       case 'explosion': sim.blast(e.x, e.y, e.z, e.r); break;
       case 'poi': sim.map.pois[e.id].known = true; return;
       case 'reveal': sim.revealAll(); return;
@@ -192,9 +193,9 @@ export class Replica {
     const q = me.carry > 0 ? sim.players.get(me.carry) : null; if (q) { sim.place(q); tow(sim, me, q, dt); }
     const k = Math.exp(-dt * 11); this.err.x *= k; this.err.z *= k; this.err.yaw *= k;
     if (this.look()) sim.stream.update(true);
-    stepProjectiles(sim, dt); sim.st.update(dt); sim.stream.update();
+    stepProjectiles(sim, dt); sim.st.update(dt); sim.fire.update(dt); sim.stream.update();
     if (sim.tick % 30 === 3) for (const p of sim.players.values()) if (p.alive) sim.explore(p);
-    for (let n = sim.nades.length - 1; n >= 0; n--) if ((sim.nades[n].fuse -= dt) <= 0) { sim.world.removeRigidBody(sim.nades[n].body); sim.nades.splice(n, 1); }
+    for (let n = sim.nades.length - 1; n >= 0; n--) if ((sim.nades[n].fuse -= dt) <= 0 || (sim.nades[n].lit && sim.smashed(sim.nades[n]))) { sim.world.removeRigidBody(sim.nades[n].body); sim.nades.splice(n, 1); }
     sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock);
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
@@ -218,6 +219,7 @@ export class Replica {
       z.x = mix(from.x, to.x); z.z = mix(from.z, to.z); z.yaw = wrap(from.yaw + wrap(to.yaw - from.yaw) * k); z.phase = from.phase + wrap(to.phase - from.phase) * k;
       z.gait = mix(from.gait, to.gait); z.raise = mix(from.raise, to.raise); z.attackT = to.attackT < from.attackT ? from.attackT : mix(from.attackT, to.attackT); z.staggerAmt = mix(from.stagger, to.stagger); z.flinchAmt = mix(from.flinch, to.flinch);
       z.fdx = mix(from.fdx, to.fdx); z.fdz = mix(from.fdz, to.fdz); z.twist = mix(from.twist, to.twist); z.mask &= from.mask; z.hp = from.hp * ZOMBIES[z.type].hp;
+      z.fire = from.burning ? 1 : 0;
       z.climb = from.climbing ? { t: to.climbing ? mix(from.climb, to.climb) : from.climb, x0: 0, z0: 0, x1: 0, z1: 0 } : null;
       if (from.crawl && !z.crawl) { z.crawl = true; z.col.setShape(new RAPIER.Ball(0.26)); z.col.setTranslationWrtParent({ x: 0, y: -0.6, z: 0 }); }
       z.body.setNextKinematicTranslation({ x: z.x, y: 0.9, z: z.z });

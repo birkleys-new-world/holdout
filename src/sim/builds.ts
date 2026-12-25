@@ -44,6 +44,7 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'benchkit', n: 1, cost: { plank: 4, nails: 8 }, bench: false, note: 'Put it in a house to make that your base' },
   { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, note: 'Stops bleeding' },
   { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, note: 'Fixes a broken arm or leg' },
+  { id: 'molotov', n: 2, cost: { bottle: 2, cloth: 1, fuel: 1 }, bench: false, note: 'Sets the ground and anything wooden alight' },
   { id: 'plate', n: 1, cost: { scrap: 3, nails: 2 }, bench: true, note: 'Bolts over planks, far stronger' },
   { id: 'sandbag', n: 1, cost: { cloth: 3 }, bench: true, note: 'Cover to shoot over' },
   { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, note: 'Slows them to a crawl' },
@@ -55,7 +56,7 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
 export const WALL_COST: Bill = { plank: 2, nails: 4 };
 export const FROM_PROPS: Record<PropKind, Bill> = {
   crate: { plank: 3, nails: 4 }, table: { plank: 3, nails: 4 }, chair: { plank: 1, nails: 2 }, shelf: { plank: 3, nails: 4 },
-  sofa: { cloth: 3, plank: 1, nails: 2 }, bed: { cloth: 3, scrap: 1, plank: 1 }, barrel: { scrap: 3 },
+  sofa: { cloth: 3, plank: 1, nails: 2 }, bed: { cloth: 3, scrap: 1, plank: 1 }, barrel: { scrap: 3 }, wreck: { scrap: 6 },
 };
 const FROM_BOXES: Partial<Record<ContainerKind, Bill>> = {
   cabinet: { plank: 3, nails: 5 }, cupboard: { plank: 3, nails: 5 }, dresser: { plank: 3, nails: 5 }, wardrobe: { plank: 5, nails: 6 }, crate: { plank: 3, nails: 4 },
@@ -150,6 +151,7 @@ export class Builds {
     this.remove(b); const mat = b.kind === 'sandbag' ? 'sandbag' : b.kind === 'spikes' ? 'wood' : 'metal', r = this.sim.rng;
     for (let i = 0; i < 5; i++) { const o = (i - 2) * 0.32; this.sim.spawnDebris(b.x + (b.turn ? 0 : o), 0.25, b.z + (b.turn ? o : 0), 0.16, 0.05, 0.1, mat, dx * 2 + r.range(-1, 1), 1, dz * 2 + r.range(-1, 1), r.range(0, 3)); }
     this.sim.emit({ t: 'break', x: b.x, y: 0.4, z: b.z, mat, size: 0.8 });
+    if (b.kind === 'generator' && b.fuel > 0) this.sim.fire.splash(b.x, b.z, 1.4, this.sim.shooter);
   }
   // --- power ---
   private wired: { g: Built; l: Built }[] | null = null; private gens: Built[] = [];

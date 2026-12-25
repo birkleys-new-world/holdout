@@ -51,12 +51,14 @@ export class Stream {
     if (c.active) this.solidOn(s);
   }
   /** A container was broken up: free the ground it stood on, except what a neighbour also covers. */
-  removeBox(x: number, z: number, ref: number) {
-    const c = this.at(x, z), i = c.solids.findIndex(s => s.kind === 'container' && s.ref === ref); if (i < 0) return;
+  removeBox(x: number, z: number, ref: number) { this.take(x, z, s => s.kind === 'container' && s.ref === ref); }
+  /** Take one solid thing out of the world. */
+  take(x: number, z: number, which: (s: Solid) => boolean) {
+    const c = this.at(x, z), i = c.solids.findIndex(which); if (i < 0) return false;
     const [s] = c.solids.splice(i, 1), st = this.sim.st.solid; if (s.cols) for (const k of s.cols) this.sim.untag(k);
     for (const k of s.cells!) st.delete(k);
     for (const o of this.chunks.values()) if (Math.abs(o.x - x) < CHUNK * 1.5 && Math.abs(o.z - z) < CHUNK * 1.5) for (const q of o.solids) if (Math.hypot(q.x - x, q.z - z) < 8) for (const k of q.cells!) st.add(k);
-    this.sim.nav.touch(s.cells!);
+    this.sim.nav.touch(s.cells!); return true;
   }
   /** Sort finished structures into chunks and drop zombies that landed inside walls. */
   index(from = { b: 0, w: 0, d: 0 }, area?: { x0: number; z0: number; x1: number; z1: number }) {

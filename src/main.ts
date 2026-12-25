@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
+import { WRECK } from './sim/wrecks.ts';
 import { cellAt } from './sim/structures.ts';
 import { emptyInput, eyeY, gunOf, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
@@ -15,6 +16,7 @@ import { Sim } from './sim/sim.ts';
 import { beamAngle, HordeView, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
+import { FireView } from './view/fire.ts';
 import { Weather } from './view/weather.ts';
 import { FOG, STORM } from './sim/nights.ts';
 import { Hud } from './view/hud.ts';
@@ -75,7 +77,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { held.delete(e.code);
   if (e.code === 'KeyQ' && game?.wheel.kind === 'items') letGo();
-  if (e.code === 'KeyG') { if (game?.wheel.kind === 'throw') letGo(); else if (heldG >= 0 && game && canWheel()) tapped.add(game.hud.throws === 'bottle' ? 'KeyU' : 'Frag'); heldG = -1; }
+  if (e.code === 'KeyG') { if (game?.wheel.kind === 'throw') letGo(); else if (heldG >= 0 && game && canWheel()) { if (game.hud.throws === 'molotov') game.panels.queue.push({ c: 'molotov' }); else tapped.add(game.hud.throws === 'bottle' ? 'KeyU' : 'Frag'); } heldG = -1; }
   if (playing && e.key === 'Alt') e.preventDefault(); });
 addEventListener('mousemove', e => { if (game?.wheel.kind) { game.wheel.move(e.movementX, e.movementY); return; } if (game?.scoped) { scopeTurn(game.look, e.movementX, e.movementY, POWERS[game.power]); return; } mouse.x = e.clientX; mouse.y = e.clientY; });
 // Esc (or the browser) taking the mouse back drops the scope.
@@ -94,7 +96,7 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
-  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; weather: Weather; hud = new Hud(); panels: Panels; wheel = new Wheel();
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -136,7 +138,7 @@ class Game {
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
     this.world = new WorldView(sim, scene); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
-    this.fx = new Fx(scene); this.weather = new Weather(sim, scene);
+    this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim); this.focus.set(this.p.x, 0, this.p.z); this.resize();
     this.world.update(0, 0, this.p.x, this.p.z, this.p.x, this.p.z, 0, true);
@@ -259,7 +261,9 @@ class Game {
     for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) v.update(q, a, dt, sim.time, undefined, partner(sim, q)); else v.light.intensity = 0; }
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
-    if (run) this.fx.update(dt);
+    this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.horde.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
+    if (run) this.fx.update(dt, this.cam);
+    if (run || !sim.wrecks.hot.size) audio.fuming(this.fx.fumes([...sim.wrecks.hot].map(i => sim.tanks[i]), WRECK.warn, run ? dt : 0)); else audio.fuming([]);
 
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
     const lead = own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
@@ -280,6 +284,7 @@ class Game {
     this.light(); if (this.scoped) { const f = this.scene.fog as THREE.Fog; f.near *= 3; f.far *= 2.2; } // the glass sees further than the naked eye
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } // it comes in waves: sight blurs as the dark closes in, then clears gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
+    this.pipe.shock(this.fx.blast.waves, this.fx.glare, this.cam);
     this.pipe.render(this.scene, this.cam, { x: x - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye) }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;

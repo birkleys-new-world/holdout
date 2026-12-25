@@ -1,4 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
 import { ATTACH, BOUND, GROUPS, HANDS, PLAYER, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
@@ -18,7 +19,7 @@ import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
-export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
+export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -40,7 +41,7 @@ export const emptyInput = (): PlayerInput => ({
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
-export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note }
+export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank };
 
 export interface Player {
@@ -51,7 +52,7 @@ export interface Player {
   n: number; lag: number;
   id: number; alive: boolean; x: number; z: number; px: number; pz: number; vx: number; vz: number;
   yaw: number; pyaw: number; aimYaw: number; gunYaw: number; gunPitch: number;
-  hp: number; stamina: number; winded: boolean; bleed: number; pain: number;
+  hp: number; stamina: number; winded: boolean; bleed: number; pain: number; /** seconds their clothes stay alight */ fire: number;
   /** Injuries by body part, 0 to 100 (see injuries.ts), and seconds of painkillers left. */
   wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number;
   /** Holding on to a friend (see carry.ts): their id when you are helping them, minus their id when they are helping you. */
@@ -70,7 +71,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -87,7 +88,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
   return {
     name: `Player ${id}`, kills: 0, down: 0, downs: 0, helped: 0, air: 0, away: false, n: 0, lag: 0,
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
-    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0,
+    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
     inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8)], melee: makeItem('knife'), pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
@@ -164,6 +165,10 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
       if (countOf(p.inv, 'cloth') < UPKEEP.cloth) return say(sim, p, 'You need cloth to clean a gun');
       p.reload = null; p.open = -1; p.action = { kind: 'clean', t: 0, dur: UPKEEP.clean, note: String(c.slot) }; snd(sim, p, 'bandage'); break;
     }
+    case 'molotov':
+      if (p.climb || p.fallen > 0 || p.throwT > 0) break;
+      if (!consume(p.inv, 'molotov')) return say(sim, p, 'No molotovs. Make them from bottles, cloth and fuel');
+      toss(sim, p, 0.7, 4, 16, 0.9, true); snd(sim, p, 'light'); break;
     case 'repack':
       if (p.climb || p.action) break;
       if (!nextRound(p.inv)) return say(sim, p, 'No half-empty magazines to combine');
@@ -332,6 +337,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
   for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.5);
   for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
+  if (sim.fire.flames.size) { const f = sim.fire.nearest(p.x, p.z, 1.9); if (f) consider(f.x, f.z, () => ({ kind: 'flame', f }), -0.15); }
   const planks = countOf(p.inv, 'plank') > 0;
   for (const w of sim.st.windows) if (Math.abs(w.x - p.x) < 2 && Math.abs(w.z - p.z) < 2) {
     const n = sim.st.boardCount(w);
@@ -342,7 +348,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (const u of sim.builds.list.values()) if (Math.abs(u.x - p.x) < 2.5 && Math.abs(u.z - p.z) < 2.5) { // long things: measure to the nearest bit
     const h = BUILDS[u.kind].w * 0.25; consider(u.x + (u.turn ? 0 : clamp(p.x - u.x, -h, h)), u.z + (u.turn ? clamp(p.z - u.z, -h, h) : 0), () => ({ kind: 'built', u }));
   }
-  for (const k of sim.tanks) if (Math.abs(k.x - p.x) < 4.2 && Math.abs(k.z - p.z) < 4.2) { // nearest point on its side
+  for (const k of sim.tanks) if (!sim.wrecks.blown.has(k.id) && Math.abs(k.x - p.x) < 4.2 && Math.abs(k.z - p.z) < 4.2) { // nearest point on its side
     const s = Math.sin(k.yaw), c = Math.cos(k.yaw), dx = p.x - k.x, dz = p.z - k.z, u = clamp(dx * c - dz * s, -k.h[0], k.h[0]), v = clamp(dx * s + dz * c, -k.h[1], k.h[1]);
     consider(k.x + u * c + v * s, k.z - u * s + v * c, () => ({ kind: 'tank', k }), k.left ? 0 : 0.6);
   }
@@ -370,13 +376,19 @@ function tryVault(sim: Sim, p: Player, dx: number, dz: number) {
   }
 }
 
-export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[], bottle = 0) {
+/** Throw a bottle to land near the cursor. */
+function toss(sim: Sim, p: Player, wait: number, vy: number, far: number, k: number, lit = false) {
+  p.throwT = wait; p.reload = null; p.action = null;
+  const dist = clamp(p.aimDist, 2, far), air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * k / air, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
+  decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], air, lit));
+}
+export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[], bottle = 0, lit = false) {
   const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(v[0], v[1], v[2]).setAngvel({ x: 8, y: 3, z: 5 })
     .setCcdEnabled(true).setAngularDamping(1.5).setLinearDamping(0.15));
   sim.world.createCollider(RAPIER.ColliderDesc.ball(0.05).setDensity(900).setRestitution(0.35).setFriction(0.9).setCollisionGroups(GROUPS.nade), body);
   // A bottle breaks where it lands: its fuse is its time in the air.
-  sim.nades.push({ id, body, fuse: bottle || 3, owner, bottle: bottle > 0 });
-  if (sim.auth) sim.emit({ t: 'nade', id, x, y, z, v, p: owner, ...(bottle ? { b: bottle } : {}) });
+  sim.nades.push({ id, body, fuse: bottle || 3, owner, bottle: bottle > 0, lit });
+  if (sim.auth) sim.emit({ t: 'nade', id, x, y, z, v, p: owner, ...(bottle ? { b: bottle } : {}), ...(lit ? { f: 1 as const } : {}) });
 }
 /** Things only the server may decide. What it emits here goes to everyone, the player included. */
 /** An unaware zombie in front of you, close, with its back turned (or crawling): one you can kill quietly. */
@@ -671,9 +683,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (hit('lure') && !p.climb && !fallen) {
     if (!countOf(p.inv, 'bottle')) say(sim, p, 'No bottles to throw');
     else if (p.throwT <= 0) {
-      consume(p.inv, 'bottle'); p.throwT = 0.6; p.reload = null; p.action = null;
-      const dist = clamp(p.aimDist, 2, 20), vy = 4.6, air = (vy + Math.sqrt(vy * vy + 2 * 9.81 * 1.5)) / 9.81, v = dist * 0.92 / air;
-      decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], air));
+      consume(p.inv, 'bottle'); toss(sim, p, 0.6, 4.6, 20, 0.92);
       snd(sim, p, 'shove');
     }
   }
@@ -690,7 +700,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (Math.hypot(b.x - p.x, b.z - p.z) > 2.3) p.open = -1;
     else if (hit('use')) { p.open = -1; p.useT = -1; }
   } else if (it && !p.action) {
-    if (it.kind === 'door') {
+    if (it.kind === 'flame') { if (inp.use && !p.carry) { p.action = { kind: 'beat', t: 0, dur: 0.55 }; p.useT = -1; p.reload = null; snd(sim, p, 'shove'); } }
+    else if (it.kind === 'door') {
       const d = it.d;
       if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
       else if (tap) p.action = { kind: 'pry', t: 0, dur: 0.9, d };
@@ -726,7 +737,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     } else if (it.kind === 'note') {
       if (hit('use')) { p.useT = -1; p.action = { kind: 'read', t: 0, dur: 1.1, note: it.n.id }; p.reload = null; snd(sim, p, 'click'); }
     } else if (it.kind === 'prop') {
-      if (held) { p.action = { kind: 'salvage', t: 0, dur: 1.5, prop: it.p.id }; p.reload = null; }
+      if (held) { p.action = { kind: 'salvage', t: 0, dur: it.p.kind === 'wreck' ? 4 : 1.5, prop: it.p.id }; p.reload = null; }
     } else if (it.kind === 'wall') {
       if (held && has([p.inv], WALL_COST)) { p.action = { kind: 'mend', t: 0, dur: 1.6, cell: it.cell }; p.reload = null; }
       else if (first) say(sim, p, 'You need 2 planks and 4 nails to mend this');
@@ -756,7 +767,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'siphon', q = a.who;
+    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon', q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
@@ -765,6 +776,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       const nailed = () => { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); };
       decide(sim, () => { switch (a.kind) {
         case 'bandage': case 'medkit': case 'splint': case 'pills': if (consume(p.inv, a.kind)) treat(p, a.kind); break;
+        case 'beat': if (sim.fire.beat(p.x + sn * 0.8, p.z + cs * 0.8)) sim.emit({ t: 'sound', id: 'hiss', x: p.x + sn, z: p.z + cs }); break;
         case 'clean': { const g = p.guns[+a.note!]; if (g && consume(p.inv, 'cloth', UPKEEP.cloth)) { g.dirt = 0; say(sim, p, `The ${g.def.name} is clean`); snd(sim, p, 'rack'); } break; }
         case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
         case 'treat': { const c = a.note as Care; if (c in CARE && consume(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }

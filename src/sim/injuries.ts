@@ -28,10 +28,11 @@ export const CARE: Record<Care, { time: number; doing: string }> = {
 export const HELPING = 0.6;
 
 /** What tends to get hit. */
-const ODDS: Record<'bite' | 'low' | 'blast' | 'glass', [Wound, number][]> = {
+const ODDS: Record<'bite' | 'low' | 'blast' | 'glass' | 'fire', [Wound, number][]> = {
   bite: [['wArmL', 0.24], ['wArmR', 0.2], ['wBody', 0.32], ['wHead', 0.08], ['wLegL', 0.08], ['wLegR', 0.08]],
   low: [['wLegL', 0.45], ['wLegR', 0.45], ['wBody', 0.1]],
   blast: [['wBody', 0.3], ['wHead', 0.2], ['wLegL', 0.15], ['wLegR', 0.15], ['wArmL', 0.1], ['wArmR', 0.1]],
+  fire: [['wLegL', 0.25], ['wLegR', 0.25], ['wArmL', 0.15], ['wArmR', 0.15], ['wBody', 0.2]],
   glass: [['wArmL', 0.35], ['wArmR', 0.35], ['wLegL', 0.15], ['wLegR', 0.15]],
 };
 export type Hit = keyof typeof ODDS | Wound;
@@ -39,9 +40,9 @@ export const whereHit = (h: Hit, r: Rng): Wound => {
   const o = ODDS[h as keyof typeof ODDS]; if (!o) return h as Wound;
   let k = r.next(); return (o.find(([, c]) => (k -= c) < 0) ?? o[0])[0];
 };
-/** Take a wound. Returns true when it just broke an arm or a leg. */
-export function wound(p: Player, w: Wound, dmg: number): boolean {
-  const was = p[w]; p[w] = Math.min(100, was + dmg * INJURY.per * (w === 'wBody' && p.vest ? INJURY.vest : 1));
+/** Take a wound. Returns true when it just broke an arm or a leg. breaks: whether it can (a burn can't). */
+export function wound(p: Player, w: Wound, dmg: number, breaks = true): boolean {
+  const was = p[w]; p[w] = Math.min(breaks ? 100 : Math.max(was, INJURY.broken - 1), was + dmg * INJURY.per * (w === 'wBody' && p.vest ? INJURY.vest : 1));
   return PART[w].limb && was < INJURY.broken && p[w] >= INJURY.broken;
 }
 const broken = (p: Player, w: Wound) => PART[w].limb && p[w] >= INJURY.broken;

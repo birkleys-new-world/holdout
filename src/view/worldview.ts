@@ -5,11 +5,12 @@ import { Rng } from '../sim/rng.ts';
 import type { Container, Sim, SimEvent } from '../sim/sim.ts';
 import { chunkAt, type Chunk } from '../sim/stream.ts';
 import { cellAt, type Roof } from '../sim/structures.ts';
+import type { Glow } from './fire.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
+import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
 import { blockTexture, groundArray, noiseNormal, roofTexture } from './textures.ts';
 
@@ -18,7 +19,7 @@ const IN = 42, OUT = 60; // metres from the camera focus to a chunk's edge
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface RoofView { r: Roof; m: THREE.Mesh; mat: THREE.MeshStandardMaterial; k: number }
-interface ChunkView { group: THREE.Group; blocks: number[]; windows: number[]; doors: number[]; roofs: RoofView[]; boxes: number[]; own: THREE.BufferGeometry[] }
+interface ChunkView { group: THREE.Group; blocks: number[]; windows: number[]; doors: number[]; roofs: RoofView[]; boxes: number[]; own: THREE.BufferGeometry[]; grass?: { m: THREE.InstancedMesh; cells: number[] } }
 
 /** Models for the things map regions add (worldgen thing()). Plain shapes in the colours of the real kit. */
 const LOOKS: Record<string, () => THREE.BufferGeometry> = {
@@ -55,6 +56,8 @@ export class WorldView {
   private spots: THREE.SpotLight[] = []; private points: THREE.PointLight[] = []; private chute: THREE.Group; private extra: Container[] = [];
   /** Campfires close enough to burn, for the particle system. */
   fires: Lamp[] = [];
+  /** Where things are on fire. */
+  glows: Glow[] = [];
   /** Town lamps: 1 lit, 0 dead in a blackout. Fires and your own floodlights don't care. */
   power = 1;
   /** Pools of lamplight after dark (x, z, radius). You can see into these without facing them. */
@@ -68,7 +71,7 @@ export class WorldView {
     for (const mat of MATS) {
       const m = new THREE.MeshStandardMaterial({ map: blockTexture(mat), roughness: mat === 'metal' ? 0.45 : 0.88, metalness: mat === 'metal' ? 0.5 : 0 });
       this.mats.set(mat, m);
-      const dm = new THREE.InstancedMesh(this.unit, m, 270); dm.castShadow = dm.receiveShadow = true; dm.frustumCulled = false; dm.count = 0;
+      const dm = new THREE.InstancedMesh(this.unit, mat === 'metal' ? new THREE.MeshStandardMaterial({ map: m.map, roughness: 0.85, metalness: 0.2 }) : m, 270); dm.castShadow = dm.receiveShadow = true; dm.frustumCulled = false; dm.count = 0;
       dm.setColorAt(0, col.set(1, 1, 1)); this.debris.set(mat, dm); scene.add(dm);
     }
     this.alarm = new THREE.PointLight(0xff7a18, 0, 12, 1.6); scene.add(this.alarm);
@@ -167,10 +170,11 @@ export class WorldView {
     }
     for (const s of c.solids) {
       if (s.kind === 'container') { this.addBox(sim.containers[s.ref!], group); v.boxes.push(s.ref!); }
-      else if (s.kind === 'car') { const car = sim.cars[s.ref!], m = mesh(this.geo('car' + car.color, () => carGeo(car.color)), this.metal); m.position.set(car.x, 0, car.z); m.rotation.y = car.yaw; group.add(m); }
+      else if (s.kind === 'car') { const car = sim.cars[s.ref!], m = mesh(this.geo('car' + car.color, () => carGeo(car.color)), this.metal); m.position.set(car.x, 0, car.z); m.rotation.y = car.yaw; group.add(m); m.name = `car${s.ref}`; }
       else if (s.look === 'radio') { const m = mesh(this.geo('radio', radioGeo), this.plain); m.position.set(s.x, 0, s.z); const b = new THREE.Mesh(this.geo('led', () => { const g = new THREE.BoxGeometry(0.18, 0.1, 0.01); g.translate(-0.2, 0.92, 0.158); return g; }), this.dial); m.add(b); group.add(m); }
       else if (s.look && LOOKS[s.look]) { const m = mesh(this.geo('look:' + s.look, LOOKS[s.look]), this.plain); m.position.set(s.x, 0, s.z); m.rotation.y = s.yaw; group.add(m); }
-      else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); }
+      else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); m.name = 'pump'; }
+      else if (s.look === 'stump') this.stump(s.x, s.z, group);
     }
     for (const b of sim.containers) if (b.kind === 'bag' && !b.gone && chunkAt(b.x, b.z) === c.i) { this.addBox(b, group); v.boxes.push(b.id); }
     const inst = (g: THREE.BufferGeometry, mat: THREE.Material, list: { x: number; z: number; s: number; r: number }[], y = 0) => {
@@ -187,7 +191,7 @@ export class WorldView {
       m.position.set(l.x, l.kind === 'lantern' ? l.y : 0, l.z); m.rotation.y = l.yaw; group.add(m);
       const b = new THREE.Mesh(l.kind === 'street' ? this.geo('bulb', () => { const g = new THREE.BoxGeometry(0.2, 0.03, 0.42); g.translate(0, 5.93, 1.5); return g; }) : l.kind === 'fire' ? this.geo('embers', () => { const g = new THREE.CylinderGeometry(0.25, 0.3, 0.06, 9); g.translate(0, 0.05, 0); return g; }) : this.geo('flame', () => new THREE.CylinderGeometry(0.05, 0.05, 0.15, 9)), l.kind === 'fire' ? this.ember : this.bulb); m.add(b);
     }
-    this.grass(c, r, group);
+    v.grass = this.grass(c, r, group); if (sim.fire.burnt.size) this.singe(v);
     this.scene.add(group); this.views.set(c.i, v);
   }
   private drop(i: number, v: ChunkView) {
@@ -198,6 +202,13 @@ export class WorldView {
   }
   private addBox(c: Container, g: THREE.Object3D) {
     const m = mesh(this.geo('box:' + c.kind, boxGeo[c.kind]), this.plain); m.position.set(c.x, 0, c.z); m.rotation.y = c.yaw; this.boxes.set(c.id, m); g.add(m);
+  }
+  /** Take away the grass where the ground has burnt. */
+  burnGrass() { for (const v of this.views.values()) this.singe(v); }
+  private singe(v: ChunkView) {
+    const { grass: g } = v, { burnt } = this.sim.fire; if (!g) return; let any = false;
+    g.cells.forEach((c, i) => { if (c >= 0 && burnt.has(c)) { g.m.setMatrixAt(i, ZERO); g.cells[i] = -1; any = true; } });
+    if (any) g.m.instanceMatrix.needsUpdate = true;
   }
   private grass(c: Chunk, r: Rng, group: THREE.Group) {
     const list: [number, number, number, number, number, number, number][] = [];
@@ -212,7 +223,7 @@ export class WorldView {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(this.grassGeo, this.grassMat, list.length); im.receiveShadow = true;
     list.forEach(([x, z, h, w, hu, sa, li], i) => { im.setMatrixAt(i, m4.compose(p3.set(x, 0, z), q.setFromAxisAngle(UP, r.range(0, 6)), s3.set(w, h, w))); im.setColorAt(i, col.setHSL(hu, sa, li)); });
-    group.add(im);
+    group.add(im); return { m: im, cells: list.map(([x, z]) => cellAt(x, z)) };
   }
   private buildWindow(w: Window) {
     const g = this.windows.get(w.id); if (!g) return;
@@ -238,8 +249,16 @@ export class WorldView {
     for (let i = 0; i < d.braces; i++) { const k = i === d.braces - 1 ? d.wear : 0, steel = i >= d.braces - d.plates, m = mesh(steel ? this.plated(l + 0.45) : this.plank(l + 0.45, i), (steel ? this.wornMetal : this.worn)[k]); m.scale.y = 1 - k * 0.12; m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = (i % 2 ? 0.12 : -0.09) * (1 + k * 0.5); g.add(m); }
   }
 
+  private stump(x: number, z: number, group: THREE.Group) { const m = mesh(this.geo('stump', stumpGeo), this.plain); m.position.set(x, 0, z); m.rotation.y = 0.1; group.add(m); }
+  /** A car or pump blew up: take its model away. A wreck is drawn with the furniture. */
+  private wrecked(id: number) {
+    const k = this.sim.tanks[id], g = k && this.views.get(chunkAt(k.x, k.z))?.group; if (!g) return;
+    const m = g.children.find(o => k.car ? o.name === `car${k.ref}` : o.name === 'pump' && Math.hypot(o.position.x - k.x, o.position.z - k.z) < 0.1);
+    if (m) g.remove(m); if (!k.car) this.stump(k.x, k.z, g);
+  }
   onEvent(e: SimEvent) {
     switch (e.t) {
+      case 'wrecked': this.wrecked(e.id); break;
       case 'blockBreak': { const r = this.blockRef.get(e.b.id); if (r) { r.m.setMatrixAt(r.i, ZERO); r.m.instanceMatrix.needsUpdate = true; } break; }
       case 'blockHurt': { const r = this.blockRef.get(e.b.id); if (r) { r.m.setColorAt(r.i, col.copy(r.c).multiplyScalar(0.45 + 0.55 * e.b.hp / e.b.maxHp)); r.m.instanceColor!.needsUpdate = true; } break; }
       case 'blockFix': { const b = this.sim.st.plan.get(e.c)?.[0]; if (b) { const c = this.sim.stream.at(b.x, b.z), v = this.views.get(c.i); if (v) { this.drop(c.i, v); this.build(c); } } break; } // a mended wall may have blocks the picture never had
@@ -294,7 +313,7 @@ export class WorldView {
     for (const d of sim.debris) {
       const im = this.debris.get(d.mat) ?? this.debris.get('wood')!, t = d.body.translation(), r = d.body.rotation(), i = im.count++;
       im.setMatrixAt(i, m4.compose(p3.set(t.x, t.y, t.z), q.set(r.x, r.y, r.z, r.w), s3.set(d.hx * 2, d.hy * 2, d.hz * 2)));
-      im.setColorAt(i, col.setScalar(0.7 + d.seed * 0.35));
+      im.setColorAt(i, col.setScalar(d.mat === 'metal' ? 0.16 + d.seed * 0.22 : 0.7 + d.seed * 0.35));
     }
     for (const m of this.debris.values()) if (m.count) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
     this.nades.count = sim.nades.length;
@@ -317,7 +336,11 @@ export class WorldView {
     const soft = (d: number) => Math.min(1, (34 - d) / 8);
     this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * on * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
     this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * on * (0.1 + 0.9 * dark)) * soft(a.d) : 0; if (a) { p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
+    // Things on fire take over lights from the far end, so the nearest lanterns keep theirs.
+    const lit = (i: number) => { const g = this.glows[this.points.length - 1 - i]; return g && g.k > 0.01 ? g : null; };
+    this.points.forEach((p, i) => { const g = lit(i); if (g) { p.intensity = (12 + 78 * g.k) * Math.min(1, g.k * 6) * (0.25 + 0.75 * dark) * (0.86 + 0.09 * Math.sin(time * 12.3 + i * 2) + 0.07 * Math.sin(time * 27.1 + i)); p.position.set(g.x, 1.5, g.z); p.color.set(0xff7a2c); } });
     this.lit.forEach((v, i) => {
+      const g = i >= 4 ? lit(i - 4) : null; if (g) { v.set(g.x, g.z, dark > 0.25 ? 3.5 + 6 * g.k : 0); return; }
       const a = (i < 4 ? st : pt)[i % 4], bright = dark * (a ? soft(a.d) * (a.l.kind === 'fire' ? 1 : on) : 0) > 0.25;
       if (!a || !bright) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(a.l.x, a.l.z, 6.5);
     });

@@ -10,7 +10,7 @@ import { placeables } from './panels.ts';
 
 export type WheelKind = 'items' | 'throw';
 /** Everything you can throw. A new kind of grenade only needs adding here. */
-export const THROWS: ItemId[] = ['frag', 'bottle'];
+export const THROWS: ItemId[] = ['frag', 'molotov', 'bottle'];
 const R = 190, IN = 78, DEAD = 34; // outer and inner radius; how far the mouse moves before it picks
 export class Wheel {
   kind: WheelKind | null = null; at = -1; slots: ItemId[] = []; private x = 0; private y = 0; private html = '';

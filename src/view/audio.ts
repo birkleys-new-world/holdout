@@ -130,6 +130,34 @@ export class Audio {
     const wall = bd > 1.5 && this.occluded(best.x, best.z), cough = best.fuel <= 20 && Math.random() < 0.3 ? 0.25 : 1;
     m.out.gain.setTargetAtTime(0.2 / (1 + (bd / 7) ** 1.6) * (wall ? 0.6 : 1) * cough, now, 0.1); m.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (best.x - this.px) / 12)), now, 0.1); m.lp.frequency.setTargetAtTime((wall ? 420 : 2400) / (1 + bd * 0.04), now, 0.1);
   }
+  private hissing: { out: GainNode; pan: StereoPannerNode; f: BiquadFilterNode; o: OscillatorNode; w: GainNode } | null = null; private knock = 0;
+  /** Cars and pumps about to blow: steam forcing its way out, rising to a whistle, over metal that knocks faster and faster. Call every frame. */
+  fuming(list: { x: number; z: number; k: number }[]) {
+    const c = this.ctx; if (!c || c.state !== 'running' || (!list.length && !this.hissing)) return; const now = c.currentTime;
+    if (!this.hissing) {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(), o = c.createOscillator(), w = c.createGain(); s.buffer = this.noise; s.loop = true;
+      f.type = 'bandpass'; f.Q.value = 1.6; o.type = 'triangle'; w.gain.value = 0; out.gain.value = 0; s.connect(f); f.connect(pan); o.connect(w); w.connect(pan); pan.connect(out); out.connect(this.master); s.start(); o.start(); this.hissing = { out, pan, f, o, w };
+    }
+    const h = this.hissing; let near: { x: number; z: number; k: number } | null = null, best = 0;
+    for (const g of list) { const v = (0.45 + 0.55 * g.k) / (1 + (Math.hypot(g.x - this.px, g.z - this.pz) / 9) ** 1.6); if (v > best) { best = v; near = g; } }
+    h.out.gain.setTargetAtTime(near ? best * 0.34 : 0, now, near ? 0.12 : 0.03); if (!near) return;
+    const k = near.k; h.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, (near.x - this.px) / 12)), now, 0.1);
+    h.f.frequency.setTargetAtTime(1300 + 3400 * k, now, 0.1); h.o.frequency.setTargetAtTime(620 + 1250 * k * k, now, 0.1); h.w.gain.setTargetAtTime(0.02 + 0.12 * k * k, now, 0.1);
+    if (now > this.knock) { this.knock = now + 0.5 - 0.38 * k + rnd(0, 0.08); const o = this.at(near.x, near.z, 0.5, 0.3); this.nz(o, 0.09, 'bandpass', rnd(380, 620), 240, 0.8, 4); this.tone(o, 0.16, 'triangle', rnd(170, 240), 95, 0.35); }
+  }
+  private blazing: { out: GainNode; pan: StereoPannerNode } | null = null;
+  /** The roar and crackle of whatever is on fire. Call every frame. */
+  blaze(glows: { x: number; z: number; k: number }[]) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; let v = 0, side = 0, near: { x: number; z: number; k: number } | null = null, best = 0;
+    for (const g of glows) if (g.k > 0.02) { const w = g.k / (1 + (Math.hypot(g.x - this.px, g.z - this.pz) / 6) ** 1.6); v += w; side += w * (g.x - this.px) / 12; if (w > best) { best = w; near = g; } }
+    if (!v && !this.blazing) return;
+    if (!this.blazing) {
+      const s = c.createBufferSource(), lp = c.createBiquadFilter(), hp = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.55;
+      lp.type = 'lowpass'; lp.frequency.value = 520; hp.type = 'highpass'; hp.frequency.value = 60; out.gain.value = 0; s.connect(lp); lp.connect(hp); hp.connect(pan); pan.connect(out); out.connect(this.master); s.start(); this.blazing = { out, pan };
+    }
+    this.blazing.out.gain.setTargetAtTime(Math.min(0.13, v * 0.14) * rnd(0.8, 1.2), c.currentTime, 0.15); this.blazing.pan.pan.setTargetAtTime(v ? Math.max(-0.8, Math.min(0.8, side / v)) : 0, c.currentTime, 0.2);
+    if (near && Math.random() < 0.05 + near.k * 0.14) { const o = this.at(near.x, near.z, 0.22, 0.2); if (Math.random() < 0.15) this.nz(o, 0.05, 'bandpass', rnd(700, 1300), 400, 0.8, 1.4); else this.click(o, rnd(1400, 4200), rnd(0.15, 0.7)); }
+  }
   private rain: { out: GainNode; lp: BiquadFilterNode } | null = null;
   /** Steady rain, duller under a roof. Call every frame. */
   weather(storm: number, inside: boolean) {
@@ -210,6 +238,10 @@ export class Audio {
           case 'round': this.click(o, 1900, 0.4); this.nz(o, 0.05, 'bandpass', 1500, 900, 0.18, 2); break;
           case 'click': this.click(o, 2900, 0.45); break;
           case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
+          case 'light': this.click(o, 3200, 0.5); this.nz(o, 0.35, 'bandpass', 900, 1700, 0.3, 0.9, 0.06, 0.05); break;
+          case 'ignite': this.nz(o, 0.7, 'lowpass', 300, 1500, 1.1, 0.8, 0, 0.12); this.nz(o, 0.9, 'lowpass', 1200, 180, 0.7, 0.7, 0.3, 0.1); break;
+          case 'strain': this.nz(o, 1.9, 'bandpass', 1800, 5200, 0.5, 3, 0, 0.5); for (let i = 0; i < 3; i++) this.tone(o, 0.3, 'sawtooth', rnd(180, 260), rnd(90, 140), 0.12, i * 0.6 + rnd(0, 0.2), 0.05); break;
+          case 'hiss': this.nz(o, 0.5, 'highpass', 2600, 5200, 0.22, 0.7, 0, 0.04); break;
           case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;
           case 'inhale': this.nz(o, 0.95, 'bandpass', 500, 2400, 0.9, 1.6, 0, 0.8); this.play(o, 'idle', 0.35, 1.5); break;
           case 'scream': { // heard far across town, so it falls off slower than other sounds
