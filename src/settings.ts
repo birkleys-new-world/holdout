@@ -43,6 +43,11 @@ export const SETTINGS = {
   crouch: pick('play', 'Crouch', 'Press once to switch, or only while held.', 'toggle hold', 'tap', { tap: 'Press', hold: 'Hold' }),
   aim: pick('play', 'Shoulder weapon', 'Press once to switch, or only while held.', 'toggle hold ads aiming', 'hold', { tap: 'Press', hold: 'Hold' }),
   down: pick('play', 'Aim down', 'Press once to switch, or only while held.', 'toggle hold look ground', 'tap', { tap: 'Press', hold: 'Hold' }),
+  compass: on('play', 'Compass', 'The strip along the top that points to your markers.', 'markers direction north heading hud'),
+  mapat: pick('play', 'Map position', 'Beside you, so you can see what is coming, or bigger and in the middle.', 'layout size side centre center screen', 'side', { side: 'Beside you', middle: 'Middle' }),
+  mapsee: on('play', 'See-through map', 'Fades the paper so the game shows behind it. Names, icons, roads and Xs stay solid.', 'transparent opacity clear', false),
+  mapfade: slide('play', 'How see-through', 'For the see-through map. Higher shows more of the game.', 'transparent opacity map fade', 50, 10, 90),
+  xs: on('play', 'Xs on the map', 'The painted X on buildings you have searched. Right click one on the map to remove just that one.', 'searched buildings cross marker looted'),
   hud: slide('play', 'Size of on-screen info', 'Health, ammo, prompts and messages.', 'hud ui text scale bigger interface', 100, 80, 130),
 } satisfies Record<string, Setting>;
 export type Id = keyof typeof SETTINGS;
@@ -64,7 +69,7 @@ export const ACTIONS: Action[] = [
   ...group('Moving', [['KeyW', 'Move up', 'forward walk'], ['KeyA', 'Move left', 'walk'], ['KeyS', 'Move down', 'back walk'], ['KeyD', 'Move right', 'walk'], ['ShiftLeft', 'Sprint', 'run'], ['KeyC', 'Crouch', 'duck sneak'], ['KeyZ', 'Go prone', 'lie down crawl'], ['KeyX', 'Slow walk', 'quiet sneak'], ['AltLeft', 'Lean (with left or right)', 'peek'], ['Space', 'Vault, or let go', 'jump climb fence window rope']]),
   ...group('Fighting', [['Mouse0', 'Fire', 'shoot attack'], ['Mouse2', 'Shoulder weapon', 'aim ads'], ['Mouse1', 'Aim down at the ground', 'look'], ['KeyR', 'Reload, clear a jam, or turn what you place', 'magazine rotate'], ['KeyT', 'Check magazine', 'ammo'], ['KeyB', 'Fire mode', 'auto semi burst'], ['KeyV', 'Shove or strike', 'melee takedown knife'], ['KeyY', 'Rifle scope', 'sniper'], ['KeyG', 'Throw (hold to choose)', 'grenade molotov'], ['KeyU', 'Throw a bottle', 'lure distract'], ['Digit1', 'First gun', 'weapon'], ['Digit2', 'Second gun', 'weapon'], ['Digit3', 'Third gun', 'weapon pistol']]),
   ...group('Hands and healing', [['KeyE', 'Use, search, open or repair', 'interact loot door'], ['KeyF', 'Flashlight', 'torch light'], ['KeyQ', 'Item wheel (hold)', 'medicine defences'], ['KeyH', 'Bandage', 'heal bleed'], ['KeyK', 'Take painkillers', 'pills heal'], ['KeyL', 'Repack magazines', 'ammo'], ['KeyN', 'Place something', 'build defences']]),
-  ...group('Screens', [['Tab', 'Backpack and building', 'inventory craft'], ['KeyM', 'Map'], ['KeyJ', 'Journal', 'notes story'], ['Digit4', 'Ping for your team', 'mark'], ['Equal', 'Zoom in', 'camera wheel'], ['Minus', 'Zoom out', 'camera wheel'], ['Backquote', 'Dev tools', 'cheats']]),
+  ...group('Screens', [['Tab', 'Backpack and building', 'inventory craft'], ['KeyM', 'Map'], ['Home', 'Map: back to yourself', 'center centre jump'], ['KeyO', 'Map: see-through on or off', 'transparent opacity'], ['KeyJ', 'Journal', 'notes story'], ['Digit4', 'Ping for your team', 'mark'], ['Equal', 'Zoom in', 'camera wheel'], ['Minus', 'Zoom out', 'camera wheel'], ['Backquote', 'Dev tools', 'cheats']]),
 ];
 const HOME = new Map(ACTIONS.map(a => [a.key, a]));
 /** Second keys that work as long as nothing else has been put on them. */

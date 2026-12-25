@@ -58,7 +58,7 @@ export class Hud {
     }
   }
 
-  update(sim: Sim, p: Player, dt: number, cam: THREE.PerspectiveCamera, mouse: { x: number; y: number }, w: number, h: number, playing: boolean, marker: { x: number; z: number } | null, eye: Player = p) {
+  update(sim: Sim, p: Player, dt: number, cam: THREE.PerspectiveCamera, mouse: { x: number; y: number }, w: number, h: number, playing: boolean, eye: Player = p) {
     const team = sim.players.size > 1, out = team ? lost(sim) : [];
     const g = this.g, gun = gunOf(p), d = gun.def, hands = d.id === 'hands';
     if ((this.msgT -= dt) < 0) this.style('msg', 'opacity', '0');
@@ -165,7 +165,6 @@ export class Hud {
     for (const k of this.hits) { k.t -= dt * 1.3; const a = Math.atan2(Math.cos(k.a) * 0.87, Math.sin(k.a)); g.strokeStyle = `rgba(200,50,35,${Math.max(0, k.t)})`; g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, 92, a - 0.4, a + 0.4); g.stroke(); }
     this.hits = this.hits.filter(k => k.t > 0);
 
-    if (marker) point(marker, '#f0b35a');
     if (sim.dropMark && !sim.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === sim.dropMark!.x)) point(sim.dropMark, '#ff8a5a');
     if (document.body.classList.contains('mouse')) return;
 

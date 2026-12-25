@@ -79,10 +79,12 @@ Controls added along the way: hold Q for medicine and defences, hold G to choose
 
 Every feature comes with buttons in the dev tools (F1) for trying it at once.
 
+The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to remove. It sits beside you or in the middle, solid or see-through (settings `mapat`, `mapsee`, `mapfade`). A new kind of thing on it is one entry in `LAYERS` there; a new marker is one line in `MARKS` (`src/sim/atlas.ts`) and one icon in `src/view/mapicons.ts`. What the squad knows (markers, Xs, signs, paper maps) lives in `src/sim/atlas.ts` and is shared in co-op.
+
 ### Phase 5: world and polish
 - More building types, missions, vehicles
 - Settings menu: sound, graphics, camera, holding or pressing, every key, and a search bar (done)
-- A map you can scroll and zoom, better characters and animation
+- Better characters and animation
 - Desktop build for distribution
 
 ## Sounds

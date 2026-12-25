@@ -50,7 +50,7 @@ export class Replica {
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) { s.roof.gone = true; sim.floors.collapse(s); } } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
-    for (const id of f.known) sim.map.pois[id].known = true;
+    for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m);
     applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
@@ -105,7 +105,7 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
-    if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
+    if (o.m) sim.atlas.sync(o.m); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
@@ -152,7 +152,7 @@ export class Replica {
       case 'nade': throwNade(sim, e.id, e.p, e.x, e.y, e.z, e.v, e.b ?? 0, !!e.f); break;
       case 'explosion': sim.blast(e.x, e.y, e.z, e.r); break;
       case 'poi': sim.map.pois[e.id].known = true; return;
-      case 'reveal': sim.revealAll(); return;
+      case 'reveal': if (e.off) sim.forgetMap(); else sim.revealAll(); return;
       case 'over': sim.over = true; break;
       case 'story': markRead(sim, e.id, e.p); break;
       case 'pick': pick(sim, e.id, e.k, e.p); break;

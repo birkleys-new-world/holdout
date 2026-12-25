@@ -93,7 +93,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; sim.touched.clear(); sim.builds.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; this.atlas = sim.atlas.ver; sim.touched.clear(); sim.builds.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -179,9 +179,10 @@ export class Room {
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
+    if (sim!.atlas.ver !== this.atlas) { this.atlas = sim!.atlas.ver; const m = sim!.atlas.wire(); for (const s of seats) s.out.m = m; }
     for (const p of sim!.players.values()) { const o = packPublic(p), k = brief(o); if (this.pub.get(p.id) !== k) { this.pub.set(p.id, k); for (const s of seats) (s.out.pub ??= {})[p.id] = o; } }
   }
-  private fresh: [number, number, number][] = [];
+  private fresh: [number, number, number][] = []; private atlas = 0;
   private full(): Full {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
@@ -189,7 +190,7 @@ export class Room {
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
-      fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), h: this.head(), pub,
+      fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), m: sim.atlas.wire(), h: this.head(), pub,
       tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
   }

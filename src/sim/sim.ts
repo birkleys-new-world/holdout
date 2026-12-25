@@ -1,6 +1,7 @@
 // The game simulation. No rendering, no DOM, no wall-clock: feed it one PlayerInput per player per tick.
 // It plays three roles. solo: everything in one place. server: decides everything, skips the scenery (debris, ragdolls).
 // client: a copy that obeys the server, predicts its own player and makes its own scenery (see net/replica.ts).
+import { Atlas } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
@@ -81,7 +82,7 @@ export type SimEvent =
   | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
   | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
   | { t: 'nade'; id: number; x: number; y: number; z: number; v: number[]; p: number; b?: number; /** a lit molotov */ f?: 1 }
-  | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal' }
+  | { t: 'ping'; p: number; x: number; z: number; kind: PingKind } | { t: 'poi'; id: number } | { t: 'reveal'; /** forget it all instead */ off?: boolean }
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
   | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
@@ -125,6 +126,8 @@ export class Sim {
   fogPage(i: number, j: number) { const k = tileKey(i, j); let p = this.fog.get(k); if (!p) this.fog.set(k, p = new Uint8Array(SEEN * SEEN)); return p; }
   /** The starting tile's fog. */
   get seen() { return this.fogPage(0, 0); }
+  /** Dev tools: back to knowing nothing. */
+  forgetMap() { this.fog.clear(); for (const q of this.map.pois) q.known = false; }
   revealAll() { for (const t of this.tiles) this.fogPage(t.i, t.j).fill(1); for (const q of this.map.pois) q.known = true; }
   /** Map tiles in the order they were built. c..c1 are the containers each one made. Tile 0 is the starting map. */
   tiles: { i: number; j: number; c: number; c1: number }[] = [];
@@ -154,6 +157,8 @@ export class Sim {
   radios: Radio[] = []; call: Call | null = null;
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
+  /** Markers, Xs and hints on the squad's map. */
+  atlas = new Atlas(this);
   /** Containers whose contents changed since the server last told its clients. */
   touched = new Set<number>();
   nextId = 1;
@@ -182,7 +187,7 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
-    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); }
+    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); }
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
@@ -206,7 +211,7 @@ export class Sim {
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
     placeSide(this, i, j, tilePois, t.c, t.c1);
-    this.raise(t, m.buildings);
+    this.raise(t, m.buildings); this.atlas.tile(t, tilePois);
     return t;
   }
   /** Upstairs last, so that nothing on the ground depends on it. */
@@ -632,7 +637,8 @@ export class Sim {
   }
 
   /** Uncover the map around a player and note new places. */
-  explore(p: { x: number; z: number }) {
+  explore(p: { id?: number; x: number; z: number }) {
+    if (this.auth) this.atlas.readSigns(p);
     const R = this.light > 0.4 ? 4 : 3, px = flat(p.x), cx = Math.floor(px / 8) + SEEN / 2, cz = Math.floor(p.z / 8) + SEEN / 2;
     for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) if (x * x + z * z <= R * R + 1) {
       const a = cx + x, b = cz + z, i = Math.floor(a / SEEN), j = Math.floor(b / SEEN);

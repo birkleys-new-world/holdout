@@ -16,7 +16,7 @@ test('settings are remembered, kept in range, and survive a broken save', () => 
 
 test('changed keys: they trade places, and the old key stops working', () => {
   const s = new Settings(); assert.equal(s.action('KeyR'), 'KeyR'); assert.equal(s.action('KeyI'), 'Tab'); assert.equal(s.action('Digit9'), 'Digit9');
-  assert.equal(s.bind('KeyR', 'KeyO'), null); assert.equal(s.action('KeyO'), 'KeyR'); assert.equal(s.action('KeyR'), '');
+  assert.equal(s.bind('KeyR', 'KeyP'), null); assert.equal(s.action('KeyP'), 'KeyR'); assert.equal(s.action('KeyR'), '');
   assert.equal(s.bind('KeyE', 'KeyF')?.name, 'Flashlight'); assert.equal(s.action('KeyF'), 'KeyE'); assert.equal(s.action('KeyE'), 'KeyF');
   s.bind('Mouse0', 'KeyI'); assert.equal(s.action('KeyI'), 'Mouse0', 'a spare second key gives way'); s.bind('KeyG', 'Mouse4'); assert.equal(s.action('Mouse4'), 'KeyG');
   for (const k of ['Escape', 'F5', 'MetaLeft', '']) { s.bind('KeyT', k); assert.equal(s.keyOf('KeyT'), 'KeyT'); }
@@ -24,9 +24,9 @@ test('changed keys: they trade places, and the old key stops working', () => {
 });
 
 test('text on screen names the keys in use', () => {
-  const s = new Settings(); s.bind('KeyR', 'KeyO'); s.bind('Space', 'Mouse4'); s.bind('KeyE', 'KeyF');
-  assert.equal(s.tags('<kbd>R</kbd>Turn <kbd>Click</kbd>Take <kbd>LMB</kbd>'), '<kbd>O</kbd>Turn <kbd>Click</kbd>Take <kbd>LMB</kbd>');
-  assert.equal(s.words('Jammed: press R to clear it'), 'Jammed: press O to clear it'); assert.equal(s.words('hold E to fill it'), 'hold F to fill it');
+  const s = new Settings(); s.bind('KeyR', 'KeyP'); s.bind('Space', 'Mouse4'); s.bind('KeyE', 'KeyF');
+  assert.equal(s.tags('<kbd>R</kbd>Turn <kbd>Click</kbd>Take <kbd>LMB</kbd>'), '<kbd>P</kbd>Turn <kbd>Click</kbd>Take <kbd>LMB</kbd>');
+  assert.equal(s.words('Jammed: press R to clear it'), 'Jammed: press P to clear it'); assert.equal(s.words('hold E to fill it'), 'hold F to fill it');
   assert.equal(s.words('Dragging R: Space to let go'), 'Dragging R: Mouse 5 to let go'); assert.equal(s.words('Make something from your pack (Tab)'), 'Make something from your pack (Tab)');
 });
 

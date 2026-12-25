@@ -1,3 +1,4 @@
+import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
@@ -21,7 +22,7 @@ import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
-export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
+export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'mark'; /** 0 for a new one */ id: number; kind: MarkKind; name: string; x: number; z: number } | { c: 'unmark'; id: number } | { c: 'cross'; b: number; on: boolean } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -142,10 +143,15 @@ export function pickUp(sim: Sim, p: Player, it: Item): boolean {
   if (all) snd(sim, p, 'click'); else say(sim, p, 'Too heavy to carry');
   return all;
 }
+/** What you can still do while you are out: talk to the squad. */
+const ANYTIME = new Set<Cmd['c']>(['ping', 'mark', 'unmark', 'cross', 'dev']);
 function runCmd(sim: Sim, p: Player, c: Cmd) {
   if (c.c === 'close') { p.open = -1; return; }
   if (!sim.auth) return; // the rest is up to the server
   if (c.c === 'ping') return sim.emit({ t: 'ping', p: p.id, x: c.x, z: c.z, kind: c.kind });
+  if (c.c === 'mark') return sim.atlas.mark(p.id, c.id, c.kind, c.name, c.x, c.z);
+  if (c.c === 'unmark') return sim.atlas.unmark(c.id);
+  if (c.c === 'cross') return sim.atlas.cross(c.b, c.on);
   if (c.c === 'dev') return devCommand(sim, p, c.op, c.a, c.b);
   if (c.c === 'pick') { if (sim.auth) pick(sim, c.id, c.k, p.id); return; }
   if (p.down || p.air > 0) return;
@@ -461,7 +467,7 @@ export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, 
   p.px = p.x; p.pz = p.z; p.pyaw = p.yaw;
   if (!inp) return;
   p.mule = sim.dev.weight; p.n = inp.n ?? p.n + 1; p.lag = inp.lag ?? 0;
-  if (inp.cmds) for (const c of inp.cmds) if (p.alive || c.c === 'ping' || c.c === 'dev') runCmd(sim, p, c);
+  if (inp.cmds) for (const c of inp.cmds) if (p.alive || ANYTIME.has(c.c)) runCmd(sim, p, c);
   if (!p.alive) return;
   sim.quiet = sim.headless ? p.id : 0;
   if (p.air > 0) { // under the parachute: only look around
@@ -930,7 +936,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
           else sim.builds.add(k.id, x, z, turn);
           nailed(); break;
         }
-        case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); p.open = a.box!.id; break;
+        case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); if (sim.auth) sim.atlas.searched(a.box!.id); p.open = a.box!.id; break;
         case 'revive': q!.down = q!.helped = 0; q!.hp = 35; for (const w of WOUNDS) q![w] = Math.min(q![w], INJURY.broken - 1); sim.emit({ t: 'up', p: q!.id, by: p.id }); break;
         case 'radio': startCall(sim, a.r!); break;
         case 'read': markRead(sim, a.note!, p.id); break;

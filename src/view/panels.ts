@@ -2,16 +2,14 @@
 import { flat } from '../sim/levels.ts';
 import { up } from './storeys.ts';
 import type { Camera } from 'three';
-import { GRID, type AttId } from '../sim/config.ts';
+import { type AttId } from '../sim/config.ts';
 import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
 import { countOf, ITEMS, type ItemId } from '../sim/items.ts';
 import type { Cmd, Player } from '../sim/player.ts';
-import { SEEN, type Sim } from '../sim/sim.ts';
-import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
-import { lost } from '../sim/rescue.ts';
+import type { Sim } from '../sim/sim.ts';
 import { lootPage, packInfo, packPage, type Over, type PackView } from './pack.ts';
 import { DevPanel } from './devpanel.ts';
-import { TEAM } from './team.ts';
+import { MapView } from './map.ts';
 import { settings } from '../settings.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -22,10 +20,11 @@ export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spike
 export class Panels {
   /** What the player is about to put up. */
   placing: PlaceKind | null = null;
-  queue: Cmd[] = []; pack = false; map = false; dev = false; /** Where the mouse is on the open map, for pings. */ over: { x: number; z: number } | null = null; marks: { p: number; x: number; z: number; kind: string; t: number }[] = []; marker: { x: number; z: number } | null = null;
-  private cache = ''; private base: HTMLCanvasElement | null = null; private baseAt = NaN; private fog = document.createElement('canvas'); private sim: Sim; private shown = false; private mapT = 0;
-  constructor(sim: Sim) {
-    this.sim = sim; this.fog.width = this.fog.height = SEEN;
+  queue: Cmd[] = []; pack = false; map = false; dev = false; sheet: MapView;
+  private cache = ''; private sim: Sim; private shown = false;
+  /** ping: point out what the mouse is on. */
+  constructor(sim: Sim, ping: () => void) {
+    this.sim = sim;
     const pack = $('pack');
     pack.addEventListener('pointerover', e => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); this.hover = b ? { ...b.dataset } : null; });
     pack.addEventListener('pointerleave', () => { this.hover = null; });
@@ -42,13 +41,7 @@ export class Panels {
       else if (a === 'part') this.queue.push({ c: 'strip', slot, a: b.dataset.id as AttId });
       else if (a === 'gun') this.queue.push({ c: right ? 'dropGun' : 'stowGun', slot }); else if (a === 'vest' || a === 'pack' || a === 'melee') this.queue.push({ c: 'takeOff', what: a });
     });
-    $('mapcv').addEventListener('pointerdown', e => {
-      if (e.button === 1) return;
-      const r = (e.target as HTMLElement).getBoundingClientRect(), x = ((e.clientX - r.left) / r.width - 0.5) * 512, z = ((e.clientY - r.top) / r.height - 0.5) * 512;
-      if (e.shiftKey && this.dev) { this.queue.push({ c: 'dev', op: 'tp', a: x, b: z }); return; }
-      this.marker = e.button === 2 || (this.marker && Math.hypot(this.marker.x - x, this.marker.z - z) < 9) ? null : { x, z };
-    });
-    $('mapcv').addEventListener('pointermove', e => { const r = (e.target as HTMLElement).getBoundingClientRect(); this.over = { x: ((e.clientX - r.left) / r.width - 0.5) * 512, z: ((e.clientY - r.top) / r.height - 0.5) * 512 }; });
+    this.sheet = new MapView(sim, c => this.queue.push(c), ping);
     this.tools = new DevPanel(sim, c => this.queue.push(c));
   }
   private open = false; private view: PackView = { tab: 'all', make: false }; private at = ''; private info = ''; private hover: Over | null = null; private loot = '';
@@ -57,12 +50,12 @@ export class Panels {
   private tools: DevPanel;
   /** True while the mouse belongs to a panel instead of the gun. */
   get busy() { return this.shown || this.map; }
-  closeAll() { const any = this.shown || this.map || this.dev; if (this.shown) this.queue.push({ c: 'close' }); this.pack = this.map = this.dev = false; return any; }
+  closeAll() { if (this.map && this.sheet.close()) return true; const any = this.shown || this.map || this.dev; if (this.shown) this.queue.push({ c: 'close' }); this.pack = this.map = this.dev = false; return any; }
   togglePack(p: Player) { if (p.open >= 0) { this.queue.push({ c: 'close' }); this.pack = false; } else this.pack = !this.pack; this.map = false; }
 
   update(p: Player, dt: number) {
     const { sim } = this;
-    this.open = p.open >= 0; this.shown = (this.pack || this.open) && p.alive; if (this.open) this.map = false;
+    this.open = p.open >= 0; this.shown = (this.pack || this.open) && p.alive; if (this.open) this.map = false; this.sheet.dev = this.dev;
     $('pack').classList.toggle('show', this.shown); $('mapwrap').classList.toggle('show', this.map); $('devpanel').classList.toggle('show', this.dev); document.body.classList.toggle('mouse', this.busy || this.dev);
     document.body.classList.toggle('packed', this.shown); if (!this.shown) { this.at = ''; this.hover = null; }
     if (this.shown) {
@@ -75,7 +68,7 @@ export class Panels {
       const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = settings.tags(this.info = info);
     }
     if (this.dev) this.tools.update();
-    if (this.map && (this.mapT -= dt) <= 0) { this.mapT = 0.1; this.drawMap(p); }
+    this.sheet.update(p, this.map, dt);
   }
 
   /** Keep the loot window beside the box being searched: on the side away from you when there is room, and clear of the inventory. */
@@ -86,42 +79,5 @@ export class Panels {
     let right = m.x >= at(p.x, p.z).x - 4; if (right && m.x + gap + w > innerWidth - 8) right = false; if (!right && m.x - gap - w < 8) right = true;
     const x = right ? m.x + gap : m.x - gap - w; let y = m.y - h / 2; if (x + w > inv.left - 6) y = Math.min(y, inv.top - h - 6); y = Math.max(8, Math.min(y, innerHeight - h - 8));
     el.classList.toggle('flip', !right); el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`; el.style.setProperty('--tip', `${Math.round(Math.max(10, Math.min(h - 22, m.y - y - 6)))}px`);
-  }
-  /** The map of one tile: the one you are standing in. */
-  private paintBase(ti: number, tj: number) {
-    const c = document.createElement('canvas'); c.width = c.height = GRID; const g = c.getContext('2d')!, im = g.createImageData(GRID, GRID), G = this.sim.pages.pages.get(tileKey(ti, tj))!;
-    const C = [[86, 92, 66], [176, 168, 146], [132, 114, 84], [138, 136, 126], 0, 0, 0, [58, 68, 46], [120, 104, 66], [104, 102, 74], [58, 70, 52], [52, 74, 92], [140, 136, 124]] as (number[] | 0)[];
-    for (let i = 0; i < G.length; i++) { const q = C[G[i]] || [60, 56, 48], n = (((i * 2654435761) >>> 16) & 7) - 3; im.data[i * 4] = q[0] + n; im.data[i * 4 + 1] = q[1] + n; im.data[i * 4 + 2] = q[2] + n; im.data[i * 4 + 3] = 255; }
-    g.putImageData(im, 0, 0); g.setTransform(2, 0, 0, 2, GRID / 2 - ti * TILE * 2, GRID / 2 - tj * TILE * 2);
-    g.fillStyle = 'rgba(36,44,28,.5)'; for (const t of this.sim.map.trees) { g.beginPath(); g.arc(t.x, t.z, 1.5 * t.s, 0, 6.29); g.fill(); }
-    for (const b of this.sim.map.buildings) { g.fillStyle = { police: '#39536b', clinic: '#9c4238', store: '#8a6a34', barracks: '#4d5434' }[b.kind as string] ?? '#40392f'; g.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); g.strokeStyle = 'rgba(20,18,14,.8)'; g.lineWidth = 0.5; g.strokeRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); }
-    return c;
-  }
-  private drawMap(p: Player) {
-    const cv = $('mapcv') as HTMLCanvasElement, S = Math.round(cv.clientWidth * Math.min(devicePixelRatio, 2)), g = cv.getContext('2d')!, { sim } = this;
-    if (cv.width !== S) cv.width = cv.height = S;
-    const ti = tileOf(flat(p.x)), tj = tileOf(p.z); if (!sim.pages.has(ti, tj)) return;
-    if (this.baseAt !== tileKey(ti, tj) || !this.base) { this.base = this.paintBase(ti, tj); this.baseAt = tileKey(ti, tj); }
-    const f = this.fog.getContext('2d')!, im = f.createImageData(SEEN, SEEN); const fog = sim.fog.get(tileKey(ti, tj)); for (let i = 0; i < SEEN * SEEN; i++) im.data[i * 4 + 3] = fog?.[i] ? 255 : 0; f.putImageData(im, 0, 0);
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = true; g.filter = `blur(${S / 160}px)`; g.drawImage(this.fog, 0, 0, S, S); g.filter = 'none';
-    g.globalCompositeOperation = 'source-in'; g.drawImage(this.base, 0, 0, S, S); g.globalCompositeOperation = 'source-over';
-    const k = S / 512, X = (v: number) => (flat(v) + 256) * k;
-    g.setTransform(1, 0, 0, 1, -ti * TILE * k, -tj * TILE * k); // X() maps tile 0; shift the canvas to the tile shown
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    const label = (t: string, x: number, z: number, size: number, col: string) => { g.font = `600 ${size * S / 800}px Bahnschrift, "Roboto Condensed", sans-serif`; g.lineWidth = 4 * S / 800; g.strokeStyle = 'rgba(16,17,13,.85)'; g.strokeText(t, X(x), X(z)); g.fillStyle = col; g.fillText(t, X(x), X(z)); };
-    for (const q of sim.map.pois) {
-      if (q.known) label(q.name, q.x, q.z - (q.kind === 'town' ? 62 : q.r * 0.55 + 5), q.kind === 'town' ? 24 : 14, q.special ? '#f0b35a' : '#e6e1d1');
-      else if (q.special) label('?', q.x, q.z, 22, '#8f8c7c');
-    }
-    const arrow = (c: string) => { const u = S / 800; g.fillStyle = c; g.strokeStyle = '#15170f'; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(0, -11 * u); g.lineTo(7 * u, 8 * u); g.lineTo(0, 4 * u); g.lineTo(-7 * u, 8 * u); g.closePath(); g.fill(); g.stroke(); };
-    const ring = (x: number, z: number, r: number, c: string) => { g.strokeStyle = c; g.lineWidth = 2.4 * S / 800; g.beginPath(); g.arc(X(x), X(z), r * S / 800, 0, 6.29); g.stroke(); };
-    if (sim.dropMark) { ring(sim.dropMark.x, sim.dropMark.z, 9, '#ff7a4a'); label('Supply drop', sim.dropMark.x, sim.dropMark.z + 14, 14, '#ff9a70'); }
-    if (this.marker) { ring(this.marker.x, this.marker.z, 6, '#f0b35a'); ring(this.marker.x, this.marker.z, 1.5, '#f0b35a'); }
-    const out = lost(sim).length > 0;
-    for (const r of sim.radios) if (out || sim.map.pois[r.poi].known) { ring(r.x, r.z, 5, out ? '#fff' : '#9fb3a0'); label(out ? 'Radio: call for help' : 'Radio', r.x, r.z + 9, out ? 14 : 11, out ? '#fff' : '#b9c8b6'); }
-    for (const m of this.marks) { ring(m.x, m.z, 5 + 5 * (m.t % 1), TEAM[m.p]?.ink ?? '#fff'); ring(m.x, m.z, 2, TEAM[m.p]?.ink ?? '#fff'); }
-    const u = S / 800; for (const q of sim.players.values()) { if (q === p || !q.alive) continue; const c = TEAM[q.id]?.ink ?? '#fff'; g.save(); g.translate(X(q.x), X(q.z)); g.rotate(Math.PI - q.yaw); arrow(c); g.restore(); label(q.name + (q.down > 0 ? ' (down)' : ''), q.x, q.z - 9, 13, c); }
-    if (!p.alive) return;
-    g.save(); g.translate(X(p.x), X(p.z)); g.rotate(Math.PI - p.yaw); arrow('#fff6dc'); g.restore();
   }
 }

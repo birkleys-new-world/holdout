@@ -1,4 +1,6 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
+import { tileOf } from './tiles.ts';
+import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
@@ -15,7 +17,7 @@ import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellX, cellZ } from './structures.ts';
 
-export type DevOp = 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -148,6 +150,16 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'douse': sim.fire.douse(); break;
     case 'bleed': p.bleed = p.bleed ? 0 : 1; break;
     case 'meds': for (const [id, k] of [['bandage', 5], ['splint', 3], ['pills', 4], ['medkit', 1]] as [ItemId, number][]) p.inv.push(makeItem(id, k)); break;
+    case 'map': { // the squad's map: a paper map, a sign, searched buildings, markers, more land, or a blank sheet
+      const A = sim.atlas, B = sim.map.buildings, off = (b: typeof B[number]) => Math.hypot((b.x0 + b.x1) / 2 - flat(p.x), (b.z0 + b.z1) / 2 - p.z);
+      if (a === 'paper') { if (!A.paper(flat(p.x), p.z)) sim.emit({ t: 'msg', p: p.id, text: 'You have paper maps of everything around here' }); }
+      else if (a === 'sign') { const s = A.signs.filter(s => s.places.some(q => !A.hints.has(q) && !sim.map.pois[q].known)).sort((x, y) => Math.hypot(x.x - flat(p.x), x.z - p.z) - Math.hypot(y.x - flat(p.x), y.z - p.z))[0]; if (s) { const q = sim.openNear(s.x, s.z + 1.5); sim.teleport(p, q.x, q.z); } else sim.emit({ t: 'msg', p: p.id, text: 'You have read every sign around here' }); }
+      else if (a === 'search') { const l = B.map((_, i) => i).filter(i => !A.hasX(i)).sort((x, y) => off(B[x]) - off(B[y])).slice(0, b ?? 1); for (const i of l) { for (const id of A.boxesIn(i)) { sim.containers[id].searched = true; sim.touched.add(id); } A.cross(i, true); } }
+      else if (a === 'marks') { const l = Object.keys(MARKS) as MarkKind[]; l.forEach((k, i) => { const w = i / l.length * 6.28, r = 25 + i * 14; A.mark(p.id, 0, k, i % 2 ? '' : `Test ${MARKS[k].toLowerCase()}`.slice(0, 20), flat(p.x) + Math.sin(w) * r, p.z + Math.cos(w) * r); }); }
+      else if (a === 'far') { if (sim.headless) { sim.emit({ t: 'msg', p: p.id, text: 'Only when playing alone' }); break; } for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const u = tileOf(flat(p.x)) + i, v = tileOf(p.z) + j; if (!sim.pages.has(u, v)) sim.addTile(u, v); } sim.revealAll(); }
+      else if (a === 'blank') { sim.forgetMap(); A.forget(); sim.emit({ t: 'reveal', off: true }); }
+      break;
+    }
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'tp': sim.teleport(p, n, b ?? 0); break;
     case 'drop': sim.drop = null; sim.callDrop(); break;

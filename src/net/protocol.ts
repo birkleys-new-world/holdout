@@ -1,4 +1,5 @@
 // What travels between the server and the browsers. Lobby talk and input are JSON text; snapshots are binary with a JSON tail for rare changes.
+import { isMark, type AtlasWire } from '../sim/atlas.ts';
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
 import { WOUNDS } from '../sim/injuries.ts';
@@ -7,7 +8,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 20;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 21;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -59,6 +60,9 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'strip': return (c.slot === 0 || c.slot === 1 || c.slot === 2) && isAtt(c.a);
     case 'takeOff': return c.what === 'vest' || c.what === 'pack' || c.what === 'melee';
     case 'ping': return n(c.x) && n(c.z) && ['go', 'danger', 'loot'].includes(c.kind as PingKind);
+    case 'mark': return n(c.id) && n(c.x) && n(c.z) && Math.abs(c.x) < 1e6 && Math.abs(c.z) < 1e6 && isMark(c.kind) && typeof c.name === 'string' && c.name.length < 60;
+    case 'unmark': return n(c.id);
+    case 'cross': return n(c.b) && typeof c.on === 'boolean';
     case 'dev': return dev && typeof c.op === 'string';
     case 'pick': return typeof c.id === 'string' && c.id.length < 40 && n(c.k);
   }
@@ -169,8 +173,9 @@ export interface Tail {
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
+  /** the squad's map, whole, when it changed */ m?: AtlasWire;
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

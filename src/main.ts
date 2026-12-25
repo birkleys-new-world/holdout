@@ -1,4 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import { Compass } from './view/compass.ts';
+import { SignView } from './view/signs.ts';
 import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { WRECK } from './sim/wrecks.ts';
@@ -74,6 +76,9 @@ function pressed(c: string) {
   if (c === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
   if (c === 'KeyY') { game.setScope(!game.scoped); return; }
   if (c === 'Digit4') { game.ping(); return; }
+  if (c === 'KeyO') { if (ui.map) settings.set('mapsee', !opt('mapsee')); return; }
+  if (c === 'Home') { if (ui.map) ui.sheet.home(); return; }
+  if (ui.map && (c === 'Equal' || c === 'Minus')) { ui.sheet.zoom(c === 'Equal' ? 1 : -1); return; }
   if (c === 'Equal' || c === 'Minus') { zoomBy(c === 'Equal' ? -2 : 2); return; }
   if (c === 'Mouse1') { if (!game.scoped && game.p.alive) low = opt('down') === 'hold' || !low; return; }
   if (c === 'Mouse2' && opt('aim') === 'tap' && !ui.placing && held.has(c)) { held.delete(c); return; }
@@ -112,7 +117,7 @@ let locked = false; document.addEventListener('pointerlockchange', () => { if (d
 addEventListener('mousedown', e => { if (e.button === 1 && playing) e.preventDefault(); /* no autoscroll: the middle button aims down */ if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (e.button > 2) e.preventDefault(); if (game?.rep && !game.p.alive) game.rep.nextWatch(); else pressed(settings.action('Mouse' + e.button)); });
 addEventListener('mouseup', e => { if (playing && e.button > 2) e.preventDefault(); /* the side buttons go back a page */ released(settings.action('Mouse' + e.button)); });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { const n = Math.sign(e.deltaY); if (game?.wheel.kind) { game.wheel.scroll(n); return; } if (game?.scoped || !(e.target as HTMLElement).closest('#pack, #devpanel, #settings')) zoomBy(opt('flip') ? -n : n); }, { passive: true });
+addEventListener('wheel', e => { const n = Math.sign(e.deltaY); if (game?.wheel.kind) { game.wheel.scroll(n); return; } if (game?.scoped || !(e.target as HTMLElement).closest('#pack, #devpanel, #settings, #mapwrap')) zoomBy(opt('flip') ? -n : n); }, { passive: true });
 addEventListener('blur', () => { dropKeys(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
 
 const canvas = $('view') as HTMLCanvasElement;
@@ -123,7 +128,7 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
-  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); panels: Panels; wheel = new Wheel();
+  sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -167,7 +172,7 @@ class Game {
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
-    this.panels = new Panels(sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
+    this.panels = new Panels(sim, () => this.ping()); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
     audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
@@ -177,8 +182,8 @@ class Game {
   get eye(): Player { return this.rep?.eye ?? this.p; }
   /** Point something out to the team: what is under the cursor, or a place on the open map. */
   ping() {
-    if (!this.rep) return; const ui = this.panels, { sim } = this;
-    if (ui.map) { if (ui.over) ui.queue.push({ c: 'ping', x: ui.over.x, z: ui.over.z, kind: 'go' }); return; }
+    const ui = this.panels, { sim } = this; if (!this.rep && !ui.map) return;
+    if (ui.map) { const o = ui.sheet.over; if (o) ui.queue.push({ c: 'ping', x: o.x, z: o.z, kind: 'go' }); return; }
     const { z } = this.aim, x = sim.floors.floorAt(this.aim.x, z) ? this.aim.x : flat(this.aim.x), near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
     ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
   }
@@ -337,9 +342,9 @@ class Game {
     this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; { const t = kind === 'rope' ? this.tie : null; this.world.builds.preview(p.action ? null : kind, t?.x ?? this.spot.x, t?.z ?? this.spot.z, t?.turn ?? this.turn, !this.spot.why); }
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
-    this.panels.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
+    this.panels.sheet.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
     this.story.update(dt, sim.time);
-    this.hud.update(sim, p, dt, this.cam, this.scoped ? { x: innerWidth / 2, y: innerHeight / 2 } : mouse, innerWidth, innerHeight, run, this.panels.marker, eye);
+    this.hud.update(sim, p, dt, this.cam, this.scoped ? { x: innerWidth / 2, y: innerHeight / 2 } : mouse, innerWidth, innerHeight, run, eye); this.compass.update(sim, own ? p : eye, dt, playing); this.signs.update(flat(eye.x), eye.z);
   }
   /** Sun by day, moon by night, sliding across the sky with the clock. */
   light() {
@@ -386,7 +391,7 @@ $('devpanel').addEventListener('click', e => {
   const a = (e.target as HTMLElement).closest<HTMLElement>('[data-local]')?.dataset.local, g = game; if (!a || !g) return;
   if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
   else if (a === 'sounds') (['guns', 'zombies', 'steps', 'world', 'alerts'] as const).forEach((k, i) => setTimeout(() => { g.hud.message(SETTINGS[k].name); audio.sample(k); }, i * 1400));
-  else if (a in LEVELS) settings.set('quality', a); else if (a === 'fps') settings.set('fps', !opt('fps'));
+  else if (a in LEVELS) settings.set('quality', a); else if (a === 'mapat' || a === 'mapsee') { if (a === 'mapat') settings.set('mapat', opt('mapat') === 'side' ? 'middle' : 'side'); else settings.set('mapsee', !opt('mapsee')); g.panels.map = true; } else if (a === 'fps') settings.set('fps', !opt('fps'));
   else if (a === 'reset') { for (const [t] of TABS) settings.reset(t); g.hud.message('Every setting and key is back to how it started'); }
 });
 

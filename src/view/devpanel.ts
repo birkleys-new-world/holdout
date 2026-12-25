@@ -51,7 +51,12 @@ const SECTIONS: Section[] = [
     ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
     ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],
     ['Cars and gas pumps', [T('Go to a car with fuel', 'car', 'go'), T('Go to gas pumps', 'car', 'pump'), T('Blow up the nearest', 'car', 'blow'), T('Set the nearest alight', 'car', 'burn'), T('Nearest smokes (4 s left)', 'car', 'smoke')]]] },
-  { name: 'World', words: 'teleport map', note: 'With the map open too, Shift-click on it to teleport there.', groups: [['', [T('Reveal map', 'reveal'), T('Supply drop', 'drop'), T('Go to nearest note', 'page')]]] },
+  { name: 'Map', words: 'markers signs explore reveal compass teleport', note: 'With the map open too, Shift-click on it to teleport there.', groups: [
+    ['Explore', [T('Reveal map', 'reveal'), T('Add land all round', 'map', 'far'), T('Forget everything', 'map', 'blank')]],
+    ['Hints', [T('Find a paper map', 'map', 'paper'), T('Go to an unread sign', 'map', 'sign')]],
+    ['Marks', [T('Search nearest building', 'map', 'search'), T('Search 10 buildings', 'map', 'search', 10), T('One of every marker', 'map', 'marks')]],
+    ['Look', [here('Side or middle', 'mapat'), here('See-through', 'mapsee')]]] },
+  { name: 'World', words: 'teleport', groups: [['', [T('Supply drop', 'drop'), T('Go to nearest note', 'page')]]] },
   { name: 'Settings', words: 'sound graphics camera', groups: [
     ['Try', [here('Shake the screen', 'shake'), here('Gun kick', 'kick'), here('Bright flash', 'flash'), here('Play each sound group', 'sounds'), here('Frame rate counter', 'fps')]],
     ['Graphics', [here('Low', 'low'), here('Medium', 'medium'), here('High', 'high'), here('Ultra', 'ultra')]],
