@@ -160,7 +160,7 @@ export class Fire {
   private bodies(dt: number) {
     const { sim } = this, pulse = sim.tick % HALF_STEP === 0, storm = sim.force('storm') > 0.3;
     for (const p of sim.players.values()) {
-      if (!p.alive || p.air > 0 || p.away) { p.fire = 0; continue; }
+      if (!p.alive || p.air > 0 || p.away || p.car >= 0) { p.fire = 0; continue; }
       const f = this.flames.size ? this.flames.get(cellAt(p.x, p.z)) : undefined;
       if (f) { if (p.fire <= 0) sim.emit({ t: 'msg', p: p.id, text: 'You’re on fire! Get out of it and lie down (Z) to put it out' }); p.fire = Math.min(FIRE.clothes, Math.max(0.6, p.fire) + dt * 4); }
       else if (p.fire > 0) p.fire = Math.max(0, p.fire - dt * (p.prone > 0.6 ? FIRE.roll : 1) * (storm && !sim.indoors(p.x, p.z) ? 2 : 1));

@@ -82,7 +82,8 @@ Every feature comes with buttons in the dev tools (F1) for trying it at once.
 The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to remove. It sits beside you or in the middle, solid or see-through (settings `mapat`, `mapsee`, `mapfade`). A new kind of thing on it is one entry in `LAYERS` there; a new marker is one line in `MARKS` (`src/sim/atlas.ts`) and one icon in `src/view/mapicons.ts`. What the squad knows (markers, Xs, signs, paper maps) lives in `src/sim/atlas.ts` and is shared in co-op.
 
 ### Phase 5: world and polish
-- More building types, missions, vehicles
+- Vehicles (done): over half the cars are dead for good but can be stripped, nearly all the rest need repairs, and about one in a hundred just runs. Hold E at a car for its trunk and repairs (engine, battery, each tire, fuel, steel plates), tap E to get in once it runs, up to four of you. W and S drive, A and D steer, Space is the handbrake, F the headlights, V the horn; passengers can shoot. Tires pop on spikes, wire, bullets and hard crashes; weak walls give way to a fast car; every zombie you hit slows you and wears the car; at zero it burns and blows up with most of its trunk. Every number for how it drives and what it survives is in `CAR` at the top of `src/sim/cars.ts`, repairs in `JOBS`; the looks are in `src/view/cars.ts`.
+- More building types, missions
 - Settings menu: sound, graphics, camera, holding or pressing, every key, and a search bar (done)
 - Better characters and animation
 - Desktop build for distribution

@@ -131,7 +131,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const box = (kind: ContainerKind, x: number, z: number, yaw: number) => sim.addContainer(kind, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, kind, rollLoot(r, kind)));
   const prop = (kind: PropKind, x: number, z: number, yaw: number) => sim.stream.addProp(kind, x, z, yaw);
   const car = (x: number, z: number, yaw: number, color = r.pick(CARS)) => {
-    if (hits(x, z, 1.6, 1.6) || sim.cars.some(c => Math.hypot(c.x - x, c.z - z) < 4.8)) return;
+    if (hits(x, z, 1.6, 1.6) || sim.cars.some(c => Math.hypot(c.hx - x, c.hz - z) < 4.8)) return;
     sim.addCar(x, z, yaw, color, r.next() < 0.45);
   };
   const tent = (x: number, z: number, yaw: number, big = false) => {
@@ -556,7 +556,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   for (let z = OZ - 252; z < OZ + 252; z += 3.6) for (let x = OX - 252; x < OX + 252; x += 3.6) {
     const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2), w = woods(px, pz);
     if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * (RG?.dense ?? 1)) continue;
-    if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.x - px, c.z - pz) < 3)) continue;
+    if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.hx - px, c.hz - pz) < 3)) continue;
     if (RG && r.next() < RG.rock) rock(px, pz, region === 'hills' ? r.range(0.6, 1.9) : r.range(0.4, 1));
     else if (RG) { W.trees.push({ x: px, z: pz, s: r.range(RG.tree[0], RG.tree[1]), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
     else if (r.next() < 0.06) { const s = r.range(0.5, 1.1); W.rocks.push({ x: px, z: pz, s, r: r.range(0, 6) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }

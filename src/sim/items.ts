@@ -3,7 +3,7 @@ import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type 
 import { Rng } from './rng.ts';
 
 export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov' | 'battery' | 'tire';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
@@ -56,6 +56,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   fuel: { name: 'Fuel can', kg: 2, stack: 3, kind: 'mat' },
   generator: { name: 'Generator', kg: 12, stack: 1, kind: 'build' },
   flood: { name: 'Floodlight', kg: 2.5, stack: 4, kind: 'build' },
+  battery: { name: 'Car battery', kg: 6, stack: 1, kind: 'mat' },
+  tire: { name: 'Car tire', kg: 6, stack: 1, kind: 'mat' },
   rope: { name: 'Rope', kg: 1, stack: 3, kind: 'build' },
   knife: { name: 'Kitchen knife', kg: 0.3, stack: 1, kind: 'tool' },
   machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
@@ -151,7 +153,7 @@ export function consume(inv: Item[], id: ItemId, n = 1): boolean {
 }
 
 // --- loot ---
-export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench';
+export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench' | 'trunk';
 /** h: half extents. time: seconds to search. */
 export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, number, number]; time: number }> = {
   cabinet: { name: 'Cabinet', h: [0.5, 0.42, 0.24], time: 0.9 }, cupboard: { name: 'Kitchen unit', h: [0.6, 0.45, 0.27], time: 0.9 },
@@ -161,6 +163,7 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   goods: { name: 'Store shelf', h: [0.75, 0.72, 0.22], time: 0.9 }, gunlocker: { name: 'Gun locker', h: [0.5, 0.95, 0.28], time: 1.8 },
   ammobox: { name: 'Ammo crate', h: [0.42, 0.3, 0.28], time: 1.3 }, duffel: { name: 'Duffel bag', h: [0.38, 0.17, 0.2], time: 0.9 },
   crate: { name: 'Crate', h: [0.45, 0.4, 0.38], time: 1.2 }, airdrop: { name: 'Airdrop', h: [0.9, 0.6, 0.6], time: 2.2 }, bag: { name: 'Dropped gear', h: [0.38, 0.17, 0.2], time: 0.5 },
+  trunk: { name: 'Trunk', h: [0.6, 0.3, 0.4], time: 0.9 },
   bench: { name: 'Workbench', h: [0.72, 0.45, 0.34], time: 0.5 },
 };
 type Roll = [what: ItemId | `gun:${GunId}`, weight: number, min?: number, max?: number];
@@ -177,6 +180,7 @@ const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empt
   goods: { empty: 0.35, rolls: [1, 2], t: [['bandage', 9, 1, 2], ['plank', 10, 4, 8], ['shells', 4, 3, 6], ['pistolMag', 5], ['pack1', 3], ['pack2', 1], ['nails', 6, 12, 30], ['cloth', 5, 2, 4], ['scrap', 4, 2, 4]] },
   gunlocker: { empty: 0, rolls: [3, 4], t: [['gun:shotgun', 5], ['gun:smg', 6], ['gun:carbine', 3], ['smgMag', 8, 1, 2], ['rifleMag', 6, 1, 2], ['shells', 7, 6, 12], ['pistolMag', 5, 1, 2], ['vest1', 4], ['vest2', 1.5]] },
   ammobox: { empty: 0, rolls: [2, 4], t: [['rifleMag', 10, 1, 2], ['smgMag', 7, 1, 2], ['frag', 5, 1, 2], ['r308', 4, 5, 10], ['shells', 5, 5, 12], ['medkit', 2], ['vest2', 1.2], ['pack3', 1], ['gun:carbine', 1.6]] },
+  trunk: { empty: 0.35, rolls: [1, 2], t: [['fuel', 5], ['tire', 5], ['scrap', 6, 2, 4], ['cloth', 5, 1, 3], ['bandage', 5], ['bottle', 5, 1, 2], ['plank', 5, 2, 5], ['nails', 4, 8, 16], ['pistolMag', 4], ['shells', 3, 3, 8], ['pack1', 3], ['rope', 2], ['bat', 2], ['axe', 0.7], ['medkit', 0.8], ['gun:shotgun', 0.7], ['gun:rifle', 0.4]] },
   duffel: { empty: 0.05, rolls: [1, 3], t: [...HOME, ['medkit', 2], ['frag', 1.5], ['gun:rifle', 2], ['pack2', 2], ['smgMag', 3]] },
   crate: { empty: 0.1, rolls: [1, 3], t: [['plank', 16, 6, 10], ['nails', 7, 10, 24], ['scrap', 6, 2, 5], ['shells', 5, 4, 10], ['bandage', 5, 1, 2], ['r308', 3, 3, 8], ['frag', 1.5], ['rifleMag', 1.5], ['bottle', 5, 1, 3], ['fuel', 2.5]] },
 };

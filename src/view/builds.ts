@@ -5,6 +5,7 @@ import { apart, lift, shown, up } from './storeys.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellAt } from '../sim/structures.ts';
 import { level } from '../sim/levels.ts';
+import { spot } from '../sim/cars.ts';
 import { FLOOD, footprint, tipOf, yawOf, type Built, type PlaceKind } from '../sim/builds.ts';
 import { Rng } from '../sim/rng.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -63,6 +64,7 @@ export class BuildView {
   private lights: THREE.SpotLight[] = []; private glass: THREE.BufferGeometry | null = null; private cold = new THREE.MeshBasicMaterial({ color: 0x3a3d3e }); private hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.5) });
   private cords: THREE.Mesh | null = null; private cordKey = ''; private wedge: THREE.Mesh;
   private hemp = new THREE.MeshStandardMaterial({ color: 0xb59a68, roughness: 0.95 });
+  /** Where a car is drawn at the moment. */ car: ((id: number) => { x: number; z: number; yaw: number } | null) | null = null;
   beams: Beam[] = Array.from({ length: POOL }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector4() }));
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -75,8 +77,14 @@ export class BuildView {
   private power(sim: Sim, time: number, fx: number, fz: number, dark: number) {
     const { cables } = sim.builds, on = cables.filter(c => c.g.on).map(c => ({ ...c, d: apart(c.l.x, c.l.z, fx, fz) })).filter(c => c.d < 46).sort((a, b) => a.d - b.d);
     const lit = new Set(on.map(c => c.l.id)); for (const [id, m] of this.at) if (m.children[0]) (m.children[0] as THREE.Mesh).material = lit.has(id) ? this.hot : this.cold;
+    // Headlights share the lamps: the nearest win.
+    const cars = sim.cars.filter(c => c.lights && c.battery && !sim.garage.gone(c)).map(c => ({ c, d: Math.hypot(c.x - fx, c.z - fz) - 12 })).filter(o => o.d < 46), all = [...on.map(l => ({ l, d: l.d })), ...cars].sort((a, b) => a.d - b.d);
     this.lights.forEach((s, i) => {
-      const c = on[i], b = this.beams[i]; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
+      const it = all[i], b = this.beams[i]; if (it && 'c' in it) {
+        const o = this.car?.(it.c.id) ?? it.c, q = spot(o, 0, 2.5); b.from.set(q.x, 0.75, q.z); b.off = 0; b.dir.set(Math.sin(o.yaw), -0.06, Math.cos(o.yaw), 1);
+        s.position.copy(b.from); s.target.position.set(q.x + b.dir.x * 5, 0.45, q.z + b.dir.z * 5); s.intensity = 40 + 480 * dark; s.color.set(0xfff0d2); return;
+      }
+      s.color.set(0xe6efff); const c = it?.l; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
       const a = yawOf('flood', c.l.turn), tip = tipOf(level(c.l.x)), h = Math.cos(tip); b.from.set(c.l.x + Math.sin(a) * 0.15, FLOOD.y, c.l.z + Math.cos(a) * 0.15); b.off = c.l.x - flat(c.l.x); lift(b.from); b.dir.set(Math.sin(a) * h, -Math.sin(tip), Math.cos(a) * h, 1);
       const low = c.g.fuel <= 20 ? 0.7 + 0.3 * Math.sign(Math.sin(time * 13) + Math.sin(time * 7.3) + 0.6) : 1; // running on fumes
       s.position.copy(b.from); s.target.position.set(b.from.x + b.dir.x * 5, b.from.y + b.dir.y * 5, b.from.z + b.dir.z * 5); s.intensity = (35 + 190 * dark) * low;

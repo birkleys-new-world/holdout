@@ -14,6 +14,7 @@ import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
+import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
 import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
@@ -23,6 +24,7 @@ import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
 export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'mark'; /** 0 for a new one */ id: number; kind: MarkKind; name: string; x: number; z: number } | { c: 'unmark'; id: number } | { c: 'cross'; b: number; on: boolean } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
+  | { c: 'car'; job: CarJob; /** which wheel */ n: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
 
@@ -45,7 +47,7 @@ export const emptyInput = (): PlayerInput => ({
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
 export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame }
-  | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank }
+  | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank } | { kind: 'car'; c: Car }
   | { kind: 'rope'; u: Built; up: boolean } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
 
 export interface Player {
@@ -75,7 +77,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -88,6 +90,8 @@ export interface Player {
   high: number; highV: number; aimY: number;
   /** On a rope: its id, minus its id on the way down, 0 when not. */
   rope: number;
+  /** The car they are in, -1 for none, and which seat: 0 drives. */
+  car: number; seat: number;
 }
 
 export function createPlayer(sim: Sim, id: number, x: number, z: number): Player {
@@ -102,7 +106,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
     recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
-    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, high: 0, highV: 0, rope: 0, aimY: 1.3, mule: false,
+    lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, high: 0, highV: 0, rope: 0, car: -1, seat: 0, aimY: 1.3, mule: false,
   };
 }
 
@@ -182,6 +186,10 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
       if (p.climb || p.fallen > 0 || p.throwT > 0) break;
       if (!consume(p.inv, 'molotov')) return say(sim, p, 'No molotovs. Make them from bottles, cloth and fuel');
       toss(sim, p, 0.7, 4, 16, true); snd(sim, p, 'light'); break;
+    case 'car': {
+      const k = sim.garage.carOf(p.open), no = k ? sim.garage.no(p, k, c.job, c.n) : 'Too far away'; if (no || !k) return say(sim, p, no ?? '');
+      p.reload = null; p.action = { kind: 'car', t: 0, dur: JOBS[c.job].dur, note: c.job, tank: k.tank, at: [c.n, 0, 0, 0] }; snd(sim, p, c.job === 'fill' || c.job === 'siphon' ? 'pour' : 'click'); break;
+    }
     case 'repack':
       if (p.climb || p.action) break;
       if (!nextRound(p.inv)) return say(sim, p, 'No half-empty magazines to combine');
@@ -304,10 +312,16 @@ function finishStep(sim: Sim, p: Player, step: ReloadStep) {
 
 /** How far behind the muzzle a shot starts: at the shoulder, or a zombie pressed against you could not be hit. */
 export const stock = (g: Gun) => g.def.barrel + handling(g).long - 0.15;
+/** From a seat: metres to just outside the car, that way. */
+function window(sim: Sim, p: Player, yaw: number) {
+  const c = sim.cars[p.car]; if (!c) return 0; const m = c.m ?? c, a = yaw - m.yaw, dx = p.x - m.x, dz = p.z - m.z, s = Math.sin(m.yaw), k = Math.cos(m.yaw), u = dx * k - dz * s, v = dx * s + dz * k, su = Math.sin(a), cu = Math.cos(a);
+  return Math.min(su ? ((su > 0 ? CAR.half[0] : -CAR.half[0]) - u) / su : 99, cu ? ((cu > 0 ? CAR.half[1] : -CAR.half[1]) - v) / cu : 99) + 0.06;
+}
 function shoot(sim: Sim, p: Player) {
   // Randomness follows from the input number, so a client's prediction and the server agree on every shot.
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
   const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
+  if (p.car >= 0) { const l = window(sim, p, p.gunYaw); from.set(p.x + Math.sin(p.gunYaw) * l, m.y + 0.25, p.z + Math.cos(p.gunYaw) * l); } // out of the car window
   if (p.gunPitch < -0.1) { // down out of an upstairs window: over the sill, on the same line
     const o = sim.floors.out(p.x, m.y, p.z, Math.sin(p.gunYaw), Math.cos(p.gunYaw)), gs = Math.sin(p.gunYaw), gc = Math.cos(p.gunYaw), l = o ? (o.x - from.x) * gs + (o.z - from.z) * gc : 0;
     if (o && Math.hypot(o.x - p.x, o.z - p.z) > Math.hypot(m.x - p.x, m.z - p.z)) { from.set(from.x + gs * l, m.y + l * Math.tan(p.gunPitch), from.z + gc * l); while (from.y < 0 && level(from.x) && !sim.floors.floorAt(from.x, from.z)) { from.x -= OFF; from.y += STOREY; } from.y = Math.max(0.05, from.y); if (sim.auth && o.w?.glass) sim.st.breakGlass(o.w, Math.sin(p.yaw), Math.cos(p.yaw)); }
@@ -352,7 +366,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
     consider((cellX(a) + cellX(b)) / 2, (cellZ(a) + cellZ(b)) / 2, () => ({ kind: 'door', d }));
   }
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
-  for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
+  for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && q.car < 0 && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
   for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.5);
   for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
   if (sim.fire.flames.size) { const f = sim.fire.nearest(p.x, p.z, 1.9); if (f) consider(f.x, f.z, () => ({ kind: 'flame', f }), -0.15); }
@@ -377,7 +391,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   }
   for (const k of sim.tanks) if (!sim.wrecks.blown.has(k.id) && Math.abs(k.x - p.x) < 4.2 && Math.abs(k.z - p.z) < 4.2) { // nearest point on its side
     const s = Math.sin(k.yaw), c = Math.cos(k.yaw), dx = p.x - k.x, dz = p.z - k.z, u = clamp(dx * c - dz * s, -k.h[0], k.h[0]), v = clamp(dx * s + dz * c, -k.h[1], k.h[1]);
-    consider(k.x + u * c + v * s, k.z - u * s + v * c, () => ({ kind: 'tank', k }), k.left ? 0 : 0.6);
+    consider(k.x + u * c + v * s, k.z - u * s + v * c, () => k.car ? { kind: 'car', c: sim.cars[k.ref] } : { kind: 'tank', k }, k.car || k.left ? 0 : 0.6);
   }
   for (const o of sim.props) { const t = o.body.translation(); consider(t.x, t.z, () => ({ kind: 'prop', p: o }), 0.1); }
   for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const cell = cellAt(p.x + i * 0.5, p.z + j * 0.5); if (cell >= 0 && sim.st.holed(cell)) consider(cellX(cell), cellZ(cell), () => ({ kind: 'wall', cell }), 0.25); }
@@ -414,8 +428,8 @@ function arc(sim: Sim, p: Player, vy: number) {
 /** Throw a bottle to land near the cursor. */
 function toss(sim: Sim, p: Player, wait: number, vy0: number, far: number, lit = false) {
   p.throwT = wait; p.reload = null; p.action = null;
-  const { vy, air } = arc(sim, p, vy0), dist = clamp(p.aimDist, 2, far), v = (dist - 0.35) / air, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
-  decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], 6, lit));
+  const { vy, air } = arc(sim, p, vy0), dist = clamp(p.aimDist, 2, far), out = p.car >= 0 ? window(sim, p, p.aimYaw) + 0.1 : 0.35, v = (dist - out) / air, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
+  decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + (p.car >= 0 ? Math.sin(p.aimYaw) : sn) * out, 1.5, p.z + (p.car >= 0 ? Math.cos(p.aimYaw) : cs) * out, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3], 6, lit));
 }
 export function throwNade(sim: Sim, id: number, owner: number, x: number, y: number, z: number, v: number[], bottle = 0, lit = false) {
   const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(v[0], v[1], v[2]).setAngvel({ x: 8, y: 3, z: 5 })
@@ -462,7 +476,7 @@ function smash(sim: Sim, p: Player, reach: number, dmg = 0) {
 function decide(sim: Sim, f: () => void) { if (!sim.auth) return; const q = sim.quiet; sim.quiet = 0; f(); sim.quiet = q; }
 
 /** Work the dev build speed applies to. */
-const BUILDING = new Set(['board', 'brace', 'repair', 'pry', 'salvage', 'plate', 'mend', 'fix', 'pickup', 'place', 'crank', 'refuel', 'siphon', 'bar', 'unbar', 'steps']);
+const BUILDING = new Set(['board', 'brace', 'repair', 'pry', 'salvage', 'plate', 'mend', 'fix', 'pickup', 'place', 'crank', 'refuel', 'siphon', 'bar', 'unbar', 'steps', 'car']);
 export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, dt: number) {
   p.px = p.x; p.pz = p.z; p.pyaw = p.yaw;
   if (!inp) return;
@@ -474,6 +488,7 @@ export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, 
     p.air = Math.max(0, p.air - dt); p.vx = p.vz = p.speed = 0; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(inp.ax - p.x, inp.az - p.z) - p.yaw), -3 * dt, 3 * dt)); p.gunYaw = p.yaw; p.last = { ...inp };
   } else if (p.high > 0) drop(sim, p, inp, dt);
   else if (p.down > 0) crawl(sim, p, inp, dt);
+  else if (p.car >= 0) { sim.garage.ride(p, inp, dt, i => act(sim, p, i, dt)); sim.quiet = 0; return; }
   else act(sim, p, inp, dt);
   tread(sim, p);
   sim.quiet = 0;
@@ -640,7 +655,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     const sp = Math.hypot(p.vx, p.vz), fast = sp > PLAYER.walk + 0.2, gain = moving && Math.hypot(tx, tz) > sp - 0.05 && tx * p.vx + tz * p.vz >= -0.01;
     const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel)) * (1 - 0.15 * heavy) * sim.dev.speed * dt;
     const ex = tx - p.vx, ez = tz - p.vz, e = Math.hypot(ex, ez);
-    if (p.carry >= 0) { // someone holding you up moves you along (carry.ts), whatever keys you press
+    if (p.carry >= 0 && p.car < 0) { // someone holding you up moves you along (carry.ts), whatever keys you press
       if (e > a) { p.vx += ex / e * a; p.vz += ez / e * a; } else { p.vx = tx; p.vz = tz; }
       travel(sim, p, dt);
     }
@@ -682,7 +697,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.gunPitch = (far ? clamp(Math.atan2(inp.ay - gy, md), -1.4, 0.75) : 0) + p.recoilPitch + swY * sway * 0.6 - Math.abs(drag) * 0.15;
   p.spread = g.def.spread * (2.6 - (2.6 - ha.spread) * p.ads) * (1 - 0.25 * p.crouch) * (1 - 0.35 * p.prone) + p.speed * 0.011 * (1 - 0.4 * p.ads) + p.bloom + p.pain * 0.03 + ill.arm * INJURY.arm.spread + shaky(p) * INJURY.snap.spread + (oneArm ? CARRY.spread : 0) + (1 - p.steady) * 0.003;
   // A long barrel needs room: up against a wall the muzzle is forced up.
-  const wall = sim.castRay(ox, gy, oz, sn, 0, cs, brl, GROUPS.qBullet);
+  const wall = p.car < 0 && sim.castRay(ox, gy, oz, sn, 0, cs, brl, GROUPS.qBullet);
   p.blocked = approach(p.blocked, wall && !(p.gunPitch < -0.1 && sim.floors.out(p.x, gy, p.z, sn, cs)) ? 1 : 0, dt * 7);
 
   // Switching
@@ -776,8 +791,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (!countOf(p.inv, 'frag')) say(sim, p, 'No grenades left');
     else if (p.throwT <= 0) {
       consume(p.inv, 'frag'); p.throwT = 0.7; p.reload = null; p.action = null;
-      const { vy, air } = arc(sim, p, 4.2), dist = clamp(p.aimDist, 2, 17), v = dist * 0.86 / air;
-      decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + sn * 0.35, 1.5, p.z + cs * 0.35, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3]));
+      const { vy, air } = arc(sim, p, 4.2), dist = clamp(p.aimDist, 2, 17), v = dist * 0.86 / air, out = p.car >= 0 ? window(sim, p, p.aimYaw) + 0.1 : 0.35, a = p.car >= 0 ? p.aimYaw : p.yaw;
+      decide(sim, () => throwNade(sim, sim.nextId++, p.id, p.x + Math.sin(a) * out, 1.5, p.z + Math.cos(a) * out, [Math.sin(p.aimYaw) * v + p.vx * 0.3, vy, Math.cos(p.aimYaw) * v + p.vz * 0.3]));
       snd(sim, p, 'pin');
     }
   }
@@ -792,14 +807,15 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
 
   // Timed actions
   if (hit('bandage')) heal(sim, p);
-  p.interact = p.climb ? null : findInteract(sim, p);
+  p.interact = p.climb || p.car >= 0 ? null : findInteract(sim, p);
   // Tap or hold: doors and windows do different things for each.
   const it = p.interact, tap = !inp.use && L.use && p.useT > 0 && p.useT < 0.25, before = p.useT;
   p.useT = inp.use ? (p.useT < 0 ? -1 : p.useT + dt) : 0;
   const held = p.useT >= 0.25, planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'), first = held && before < 0.25; // the tick a tap turns into a hold
   if (p.open >= 0) {
     const b = sim.containers[p.open];
-    if (Math.hypot(b.x - p.x, b.z - p.z) > 2.3) p.open = -1;
+    const car = b.kind === 'trunk' ? sim.garage.carOf(b.id) : null; // from any side of the car
+    if (car ? sim.garage.speed(car) > 0.5 || sim.garage.side(car, p.x, p.z) > 2 : Math.hypot(b.x - p.x, b.z - p.z) > 2.3) p.open = -1;
     else if (hit('use')) { p.open = -1; p.useT = -1; }
   } else if (it && !p.action) {
     if (it.kind === 'flame') { if (inp.use && !p.carry) { p.action = { kind: 'beat', t: 0, dur: 0.55 }; p.useT = -1; p.reload = null; snd(sim, p, 'shove'); } }
@@ -853,6 +869,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       else if (held && !it.broken && inGap(sim, it.s, it.s.bars[+sim.floors.bars.get(it.cell)!.top], p)) { if (first) say(sim, p, 'Step back a little first'); }
       else if (held && has([p.inv], cost)) { p.action = { kind: it.broken ? 'steps' : 'bar', t: 0, dur: it.broken ? 4 : 2.2, cell: it.cell }; p.reload = null; }
       else if (first) say(sim, p, `You need ${cost.plank} planks and ${cost.nails} nails for that`);
+    } else if (it.kind === 'car') {
+      const c = it.c, no = sim.garage.riders(c).length ? null : sim.garage.fault(c);
+      if (tap && !no) { p.useT = -1; decide(sim, () => { const w = sim.garage.enter(p, c); if (w) say(sim, p, w); }); if (p.car >= 0) { p.last = { ...inp }; return; } }
+      else if ((tap && no) || first) { p.useT = -1; p.reload = null; if (sim.garage.riders(c).length) say(sim, p, 'Someone is in it'); else { p.action = { kind: 'boot', t: 0, dur: c.trunk >= 0 && sim.containers[c.trunk]?.searched ? 0.25 : CONTAINERS.trunk.time, tank: c.tank }; snd(sim, p, 'loot'); } }
     } else if (it.kind === 'tank') {
       if (held && it.k.left) { p.action = { kind: 'siphon', t: 0, dur: 2.4, tank: it.k.id }; p.reload = null; if (first) snd(sim, p, 'pour'); }
     } else if (it.kind === 'built' && it.u.kind === 'generator') {
@@ -881,7 +901,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.action) {
     const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps', q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -919,6 +939,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'crank': sim.builds.switch(a.u!, true); break;
         case 'refuel': if (a.u!.alive && consume(p.inv, 'fuel')) sim.builds.refuel(a.u!); break;
         case 'siphon': { const k = sim.tanks[a.tank!]; if (k?.left) { k.left--; sim.tapped.add(k.id); give([makeItem('fuel')]); say(sim, p, k.left ? 'Got a can of fuel. There is more in there' : 'Got a can of fuel. That was the last of it'); sim.noise(p.x, p.z, 6); } break; }
+        case 'boot': { const c = sim.cars[sim.tanks[a.tank!]?.ref], b = c && !sim.garage.gone(c) && sim.garage.trunk(c); if (!b || b.gone) break; b.searched = true; sim.touched.add(b.id); p.open = b.id; break; }
+        case 'car': { const c = sim.cars[sim.tanks[a.tank!]?.ref], j = a.note as CarJob; if (!c || sim.garage.side(c, p.x, p.z) > 2) break; const no = sim.garage.no(p, c, j, a.at![0]); if (no) say(sim, p, no); else sim.garage.done(p, c, j, a.at![0], give); break; }
         case 'salvage': {
           const o = a.box ? null : sim.props.find(k => k.id === a.prop), bill = a.box ? strippable(a.box) : o && FROM_PROPS[o.kind]; if (!bill) break;
           const at = a.box ?? o!.body.translation(), x = at.x, z = at.z; if (Math.hypot(x - p.x, z - p.z) > 2.5) break;

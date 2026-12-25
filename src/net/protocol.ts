@@ -3,12 +3,13 @@ import { isMark, type AtlasWire } from '../sim/atlas.ts';
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
 import { WOUNDS } from '../sim/injuries.ts';
+import { isJob, type WireCar } from '../sim/cars.ts';
 import { isAtt, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } from '../sim/player.ts';
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 21;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 22;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -53,6 +54,7 @@ function validCmd(c: any, dev: boolean): boolean {
   const n = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   switch (c?.c) {
     case 'take': case 'put': case 'drop': case 'use': return n(c.uid);
+    case 'car': return isJob(c.job) && (c.n === 0 || c.n === 1 || c.n === 2 || c.n === 3);
     case 'craft': return RECIPES.some(r => r.id === c.id);
     case 'place': return n(c.uid) && n(c.x) && n(c.z);
     case 'takeAll': case 'close': case 'repack': case 'molotov': return true;
@@ -102,7 +104,7 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV', 'rope'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV', 'rope', 'car', 'seat'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
 export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
@@ -133,13 +135,13 @@ export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.gun
 export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; p.melee = g.m ? unpackItem(g.m) : null; }
 
 /** What everyone may know about a player, sent when it changes. */
-export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; /** who they hold on to */ carry: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }
+export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; /** who they hold on to */ carry: number; /** the car they are in, and the seat */ car: number; seat: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }
 export const packPublic = (p: Player): Public => ({
-  name: p.name, alive: p.alive, light: p.light, away: p.away, helped: p.helped > 0, kills: p.kills, carry: p.carry, gun: p.guns[p.cur] ? packGun(p.guns[p.cur]!) : null, pack: p.pack?.id, vest: p.vest?.id,
+  name: p.name, alive: p.alive, light: p.light, away: p.away, helped: p.helped > 0, kills: p.kills, carry: p.carry, car: p.car, seat: p.seat, gun: p.guns[p.cur] ? packGun(p.guns[p.cur]!) : null, pack: p.pack?.id, vest: p.vest?.id,
   re: p.reload ? { steps: p.reload.steps, i: p.reload.i } : undefined, act: p.action ? [p.action.kind, p.action.dur] : undefined, climb: p.climb?.dur,
 });
 export function unpackPublic(p: Player, o: Public) {
-  p.name = o.name; p.alive = o.alive; p.light = o.light; p.away = o.away; p.helped = o.helped ? 1 : 0; p.kills = o.kills; p.carry = o.carry;
+  p.name = o.name; p.alive = o.alive; p.light = o.light; p.away = o.away; p.helped = o.helped ? 1 : 0; p.kills = o.kills; p.carry = o.carry; if (o.car < 0 && p.car >= 0) p.col.setEnabled(true); p.car = o.car; p.seat = o.seat;
   p.guns = [null, null, null]; p.cur = 0; if (o.gun) p.guns[0] = unpackGun(o.gun);
   const worn = (id?: ItemId): Item | null => id ? { uid: 0, id, n: 1, dura: 1 } : null; p.pack = worn(o.pack); p.vest = worn(o.vest);
   p.reload = o.re ? { steps: o.re.steps, i: o.re.i, t: p.reload?.t ?? 0 } : null;
@@ -169,13 +171,13 @@ export type WireProp = [id: number, kind: string, x: number, y: number, z: numbe
 /** The clock, the horde and other things there is one of. */
 export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; dev: Sim['dev']; special: Sim['special']; told: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
 export interface Tail {
-  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[]; /** stairs broken or rebuilt */ st?: number[];
+  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; /** cars that changed */ c?: WireCar[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[]; /** stairs broken or rebuilt */ st?: number[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
   /** the squad's map, whole, when it changed */ m?: AtlasWire;
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

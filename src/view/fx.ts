@@ -143,6 +143,11 @@ export class Fx {
         for (let i = 0; i < 5; i++) soft.add(e.x + rnd(-0.5, 0.5), 0.05, e.z + rnd(-0.5, 0.5), rnd(-0.9, 0.9), rnd(0, 0.7), rnd(-0.9, 0.9), rnd(0.25, 0.5), rnd(0.9, 2.2), DUST.wood, 0.32, -0.01, 1.8, 0.6);
         this.addShake(0.12, e.x, e.z, px, pz); break;
       }
+      case 'crash': {
+        const k = Math.min(1, e.v / 14); this.addShake(0.15 + 0.9 * k, e.x, e.z, px, pz);
+        for (let i = 0; i < 6 + 22 * k; i++) hot.add(e.x, rnd(0.3, 0.8), e.z, rnd(-5, 5) * (0.4 + k), rnd(0.5, 4), rnd(-5, 5) * (0.4 + k), rnd(0.02, 0.045), rnd(0.2, 0.6), 0xffb060, 1, 1, 0.8, 0, 4);
+        for (let i = 0; i < 4 + 12 * k; i++) soft.add(e.x + rnd(-0.5, 0.5), rnd(0.2, 0.8), e.z + rnd(-0.5, 0.5), rnd(-1.6, 1.6), rnd(0.1, 1.2), rnd(-1.6, 1.6), rnd(0.2, 0.4), rnd(0.6, 1.6), 0x6a655c, 0.3, -0.01, 1.8, 0.7); break;
+      }
       case 'collapse': this.addShake(Math.min(0.6, e.n * 0.03), e.x, e.z, px, pz); break;
       case 'break': for (let i = 0; i < 14 * e.size; i++) soft.add(e.x + rnd(-0.4, 0.4), e.y + rnd(-0.3, 0.3), e.z + rnd(-0.4, 0.4), rnd(-1.6, 1.6), rnd(0, 1.8), rnd(-1.6, 1.6), rnd(0.06, 0.25), rnd(0.5, 1.4), DUST[e.mat], 0.4, 0.15, 2, 0.4); break;
       case 'bash': for (let i = 0; i < 6; i++) soft.add(e.x + rnd(-0.25, 0.25), rnd(0.8, 1.6), e.z + rnd(-0.25, 0.25), rnd(-1, 1), rnd(0, 1), rnd(-1, 1), rnd(0.05, 0.14), rnd(0.4, 0.9), DUST[e.mat], 0.45, 0.3, 2, 0.3); break;

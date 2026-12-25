@@ -13,7 +13,7 @@ import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
 import type { Tall } from '../sim/floors.ts';
 import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh, flightMesh, flooring, landingMesh, scrapeMesh } from './storeys.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
+import { boxGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
 import { blockTexture, noiseNormal, roofTexture } from './textures.ts';
 
@@ -180,7 +180,6 @@ export class WorldView {
     }
     for (const s of c.solids) {
       if (s.kind === 'container') { this.addBox(sim.containers[s.ref!], at(s.x, s.z)); v.boxes.push(s.ref!); }
-      else if (s.kind === 'car') { const car = sim.cars[s.ref!], m = mesh(this.geo('car' + car.color, () => carGeo(car.color)), this.metal); m.position.set(car.x, 0, car.z); m.rotation.y = car.yaw; group.add(m); m.name = `car${s.ref}`; }
       else if (s.look === 'radio') { const m = mesh(this.geo('radio', radioGeo), this.plain); m.position.set(s.x, 0, s.z); const b = new THREE.Mesh(this.geo('led', () => { const g = new THREE.BoxGeometry(0.18, 0.1, 0.01); g.translate(-0.2, 0.92, 0.158); return g; }), this.dial); m.add(b); group.add(m); }
       else if (s.look && LOOKS[s.look]) { const m = mesh(this.geo('look:' + s.look, LOOKS[s.look]), this.plain); m.position.set(s.x, 0, s.z); m.rotation.y = s.yaw; group.add(m); }
       else if (s.look === 'pump') { const m = mesh(this.geo('pump', pumpGeo), this.metal); m.position.set(s.x, 0, s.z); group.add(m); m.name = 'pump'; }
@@ -266,11 +265,11 @@ export class WorldView {
   }
 
   private stump(x: number, z: number, group: THREE.Group) { const m = mesh(this.geo('stump', stumpGeo), this.plain); m.position.set(x, 0, z); m.rotation.y = 0.1; group.add(m); }
-  /** A car or pump blew up: take its model away. A wreck is drawn with the furniture. */
+  /** A pump blew up: take its model away. Cars are drawn in cars.ts, and their wrecks with the furniture. */
   private wrecked(id: number) {
-    const k = this.sim.tanks[id], g = k && this.views.get(chunkAt(k.x, k.z))?.group; if (!g) return;
-    const m = g.children.find(o => k.car ? o.name === `car${k.ref}` : o.name === 'pump' && Math.hypot(o.position.x - k.x, o.position.z - k.z) < 0.1);
-    if (m) g.remove(m); if (!k.car) this.stump(k.x, k.z, g);
+    const k = this.sim.tanks[id], g = k && !k.car && this.views.get(chunkAt(k.x, k.z))?.group; if (!g) return;
+    const m = g.children.find(o => o.name === 'pump' && Math.hypot(o.position.x - k.x, o.position.z - k.z) < 0.1);
+    if (m) g.remove(m); this.stump(k.x, k.z, g);
   }
   onEvent(e: SimEvent) {
     switch (e.t) {
@@ -280,7 +279,7 @@ export class WorldView {
       case 'blockFix': { const b = this.sim.st.plan.get(e.c)?.[0]; if (b) { const c = this.sim.stream.at(b.x, b.z), v = this.views.get(c.i); if (v) { this.drop(c.i, v); this.build(c); } } break; } // a mended wall may have blocks the picture never had
       case 'window': this.buildWindow(e.w); break;
       case 'brace': this.buildDoor(e.d); break;
-      case 'container': this.extra.push(e.c); break;
+      case 'container': if (e.c.kind !== 'trunk') this.extra.push(e.c); break;
     }
   }
 

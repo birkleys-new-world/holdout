@@ -1,3 +1,4 @@
+import { CarView } from './view/cars.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Compass } from './view/compass.ts';
 import { SignView } from './view/signs.ts';
@@ -128,10 +129,12 @@ const A = new THREE.Color(), B = new THREE.Color();
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
+  cars: CarView;
   sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
+  /** How far the camera pulls back and looks ahead for a moving car. */ private pull = 0; private ahead = { x: 0, z: 0 };
   /** How much a blow to the head blurs your sight, eased. */
   private dizzy = 0;
   /** Tests and bots can replace the human here. */
@@ -163,12 +166,12 @@ class Game {
     this.rep = rep; this.id = rep?.id ?? 1;
     const sim = this.sim = rep?.sim ?? new Sim(seed), { scene } = this;
     if (!rep) sim.addPlayer(this.id);
-    this.pipe = new Pipeline(canvas, sim);
+    this.pipe = new Pipeline(canvas, sim); this.cars = new CarView(scene, sim);
     scene.background = new THREE.Color(0x070a0e); scene.fog = new THREE.Fog(0x070a0e, 26, 60);
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
-    this.world = new WorldView(sim, scene); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
+    this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
@@ -308,11 +311,13 @@ class Game {
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, viewer.base, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
     this.weather.update(run ? dt : 0, this.focus.x, this.focus.z, this.fx, far, sim.indoors(ex, z)); this.world.power = this.weather.power; this.hud.deaf = 1 - (1 - STORM.noise) * this.weather.storm; audio.weather(run ? this.weather.storm : 0, sim.indoors(ex, z));
+    this.cars.update(a, run ? dt : 0, this.focus.x, this.focus.z, own && p.seat === 0 ? p.car : -1, off, this.fx);
+    audio.car(run ? [...sim.garage.live].map(c => ({ x: c.x, z: c.z, v: sim.garage.speed(c), gas: Math.abs(c.m!.gas), skid: c.m!.skid, on: !!sim.garage.driver(c) && !sim.garage.fault(c), rough: ![1, 3, 6].includes(sim.groundAt(cellAt(c.x, c.z))), sick: c.engine < 35 || sim.garage.fuel(c) < 0.15, inside: eye.car === c.id })) : []);
     this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
-    this.me.update(p, a, dt, sim.time, off, partner(sim, p));
+    this.me.ride = this.cars.seat(p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
-    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) v.update(q, a, dt, sim.time, undefined, partner(sim, q)); else v.light.intensity = 0; }
+    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.ride = this.cars.seat(q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.horde.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
@@ -320,10 +325,12 @@ class Game {
     if (run || !sim.wrecks.hot.size) audio.fuming(this.fx.fumes([...sim.wrecks.hot].map(i => sim.tanks[i]), WRECK.warn, run ? dt : 0)); else audio.fuming([]);
 
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
-    const lead = own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
+    // In a car it looks ahead, further the faster you go, and pulls back.
+    const ride = sim.cars[eye.car]?.m, wheel = !!ride && eye.seat === 0, pace = ride ? Math.hypot(ride.vx, ride.vz) : 0; this.pull += ((ride ? 3 + pace * 0.42 : 0) - this.pull) * (1 - Math.exp(-dt * 1.4)); this.ahead.x += ((ride ? ride.vx * 0.5 : 0) - this.ahead.x) * (1 - Math.exp(-dt * 2.2)); this.ahead.z += ((ride ? ride.vz * (ride.vz > 0 ? 0.62 : 0.45) : 0) - this.ahead.z) * (1 - Math.exp(-dt * 2.2));
+    const lead = wheel ? 0 : own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
-    this.focus.x += (x + lx - this.focus.x) * k; this.focus.z += (z + lz - this.focus.z) * k; this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
-    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest());
+    if (ride) { const f = 1 - Math.exp(-dt * 18); this.focus.x += (x + lx * 0.6 + this.ahead.x - this.focus.x) * f; this.focus.z += (z + lz * 0.6 + this.ahead.z - this.focus.z) * f; } else { this.focus.x += (x + lx + this.ahead.x - this.focus.x) * k; this.focus.z += (z + lz + this.ahead.z - this.focus.z) * k; } this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
+    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest()) + this.pull;
     this.cam.position.set(this.focus.x, fy + Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
     const q = this.punch, zs = dist / 22, kick = zs * opt('kick') / 100, sway = zs * opt('sway') / 100; q.t += dt; // same size on screen at any zoom
     const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * kick, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * kick, roll = Math.sin(q.t * 71) * q.jitter * 0.045 * opt('kick') / 100;

@@ -44,7 +44,7 @@ export const boxGeo: Record<ContainerKind, () => THREE.BufferGeometry> = {
   duffel: () => new Kit().round(0.76, 0.3, 0.38, 0.13, 0, 0.16, 0, 0x3f4a56).box(0.7, 0.015, 0.03, 0, 0.312, 0, 0x1c2024).box(0.05, 0.02, 0.4, -0.18, 0.31, 0, 0x22272c).box(0.05, 0.02, 0.4, 0.18, 0.31, 0, 0x22272c).build(),
   crate: () => { const k = new Kit().box(0.86, 0.74, 0.72, 0, 0.38, 0, 0x98764c); for (const a of [-1, 1]) { k.box(0.9, 0.1, 0.03, 0, 0.4 + a * 0.3, 0.365, 0x7a5c39).box(0.9, 0.1, 0.03, 0, 0.4 + a * 0.3, -0.365, 0x7a5c39).box(0.1, 0.03, 0.76, a * 0.36, 0.765, 0, 0x7a5c39); } return k.box(0.5, 0.01, 0.22, 0, 0.757, 0, 0x2d2418).build(); },
   airdrop: () => new Kit().box(1.8, 0.1, 1.2, 0, 0.05, 0, 0x5c4a32).box(1.7, 0.95, 1.1, 0, 0.58, 0, 0x4f5d3e).box(1.74, 0.05, 1.14, 0, 1.08, 0, 0x66764f).box(0.1, 1.1, 1.22, -0.5, 0.57, 0, 0xd8702a).box(0.1, 1.1, 1.22, 0.5, 0.57, 0, 0xd8702a).box(0.7, 0.01, 0.16, 0, 1.11, 0, 0xe8e3d0).build(),
-  bag: () => boxGeo.duffel(),
+  bag: () => boxGeo.duffel(), trunk: () => boxGeo.duffel(), // a car's trunk is part of the car (cars.ts)
   bench: () => {
     const k = new Kit().box(1.44, 0.07, 0.68, 0, 0.86, 0, 0x9a774c).box(1.3, 0.04, 0.56, 0, 0.26, 0, 0x7a5c39).box(1.3, 0.1, 0.03, 0, 0.77, 0.29, 0x6a4f33).box(1.3, 0.1, 0.03, 0, 0.77, -0.29, 0x6a4f33);
     for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.08, 0.84, 0.08, a * 0.62, 0.42, b * 0.27, 0x6a4f33);
@@ -58,15 +58,6 @@ export const boxGeo: Record<ContainerKind, () => THREE.BufferGeometry> = {
 export const radioGeo = () => { const k = new Kit().box(0.84, 0.04, 0.5, 0, 0.74, 0, 0x59603f); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box(0.04, 0.72, 0.04, a * 0.36, 0.36, b * 0.2, 0x3b3f36);
   return k.round(0.5, 0.26, 0.28, 0.03, -0.1, 0.9, 0, 0x3a4434).box(0.2, 0.12, 0.02, -0.2, 0.92, 0.145, 0x11150f).cyl(0.03, 0.03, 0.03, 0, 0.95, 0.15, 0xb9b59c, Math.PI / 2).cyl(0.03, 0.03, 0.03, 0.08, 0.95, 0.15, 0xb9b59c, Math.PI / 2).cyl(0.006, 0.012, 1.5, -0.3, 1.75, -0.08, 0xb8bcb8).round(0.07, 0.05, 0.2, 0.02, 0.28, 0.79, 0.05, 0x1b1e1c).build(); };
 export const METAL = new Set<string>(['barrel', 'fridge', 'locker', 'toolbox', 'gunlocker', 'medcab']);
-
-export function carGeo(color: number) {
-  const dark = 0x14181b, k = new Kit()
-    .round(1.8, 0.5, 4.3, 0.12, 0, 0.62, 0, color).round(1.62, 0.5, 2.0, 0.14, 0, 1.08, -0.25, dark).round(1.5, 0.06, 1.55, 0.03, 0, 1.34, -0.28, color)
-    .box(0.05, 0.5, 0.08, 0.76, 1.1, 0.5, color, -0.4).box(0.05, 0.5, 0.08, -0.76, 1.1, 0.5, color, -0.4)
-    .box(1.7, 0.02, 0.02, 0, 0.88, 0.92, 0x0c0c0c).box(1.3, 0.16, 0.05, 0, 0.6, 2.14, 0x1c1f21).box(1.74, 0.12, 0.1, 0, 0.42, 2.14, 0x2a2d2f).box(1.74, 0.12, 0.1, 0, 0.42, -2.14, 0x2a2d2f);
-  for (const a of [-1, 1]) { k.box(0.3, 0.12, 0.05, a * 0.68, 0.7, 2.14, 0xcfcab2).box(0.3, 0.1, 0.05, a * 0.68, 0.7, -2.14, 0x6a1a14); for (const b of [-1.35, 1.35]) k.cyl(0.33, 0.33, 0.22, a * 0.82, 0.33, b, 0x0e0e0f, 0, 0, Math.PI / 2, 16).cyl(0.17, 0.17, 0.23, a * 0.825, 0.33, b, 0x6f7275, 0, 0, Math.PI / 2, 10); }
-  return k.build();
-}
 
 export function treeGeo(r: Rng) { // bare trees: they keep the top-down view clear
   const k = new Kit(), col = new THREE.Color(0x3a3128);
@@ -184,6 +175,8 @@ export function gunModels(mat: THREE.Material): Record<string, GunModel> {
 
 const magGeo = (w: number, l: number) => () => new Kit().box(w, 0.04, l, 0, 0.02, 0, 0x3a3d40).box(w * 0.7, 0.03, 0.03, 0, 0.03, l / 2, 0xc39a45).build();
 const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
+  battery: () => new Kit().box(0.3, 0.2, 0.19, 0, 0.1, 0, 0x1d2023).box(0.31, 0.03, 0.2, 0, 0.2, 0, 0x2f5f9a).cyl(0.018, 0.018, 0.04, 0.1, 0.23, 0.05, 0xa33a2a).cyl(0.018, 0.018, 0.04, -0.1, 0.23, 0.05, 0x9a9d9c).box(0.2, 0.012, 0.03, 0, 0.225, -0.05, 0x111111).build(),
+  tire: () => new Kit().cyl(0.33, 0.33, 0.22, 0, 0.11, 0, 0x121213, 0, 0, 0, 20).cyl(0.19, 0.19, 0.235, 0, 0.11, 0, 0x74787a, 0, 0, 0, 12).cyl(0.06, 0.06, 0.25, 0, 0.11, 0, 0x2a2c2d).build(),
   pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22), akMag: magGeo(0.08, 0.25), pistolMagX: magGeo(0.05, 0.24), akMagX: magGeo(0.09, 0.34),
   smgMagX: () => new Kit().cyl(0.09, 0.09, 0.05, 0, 0.03, 0, 0x3a3d40, 0, 0, 0, 16).box(0.05, 0.04, 0.1, 0, 0.03, 0.1, 0x2c2f31).build(), rifleMagX: () => new Kit().cyl(0.11, 0.11, 0.07, 0, 0.04, 0, 0x2f3234, 0, 0, 0, 16).box(0.07, 0.05, 0.12, 0, 0.04, 0.13, 0x3a3d40).build(),
   lmgBox: () => new Kit().box(0.24, 0.16, 0.13, 0, 0.08, 0, 0x4b5237).box(0.12, 0.02, 0.04, 0, 0.165, 0, 0xc39a45).build(), r357: () => new Kit().box(0.13, 0.08, 0.09, 0, 0.04, 0, 0x7a5a2c).box(0.135, 0.025, 0.095, 0, 0.045, 0, 0xc9c1a2).build(),

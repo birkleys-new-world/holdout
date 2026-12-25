@@ -31,8 +31,12 @@ const fuelled = (sim: Sim, x: number, z: number, secs: number) => { const g = si
 
 test('fuel comes out of cars and pumps, until they are dry', () => {
   const { sim, p, run } = yard(), cans = sim.tanks.reduce((n, t) => n + t.left, 0); console.log(`   ${sim.cars.length} cars and ${sim.tanks.length - sim.cars.length} pumps hold ${cans} cans`); assert.ok(cans > 12);
-  const t = sim.tanks.find(k => k.car && k.left === 1 && [1.5, -1.5].some(s => { const x = k.x + Math.cos(k.yaw) * s, z = k.z - Math.sin(k.yaw) * s; if (!sim.nav.isOpen(x, z)) return false; sim.teleport(p, x, z); quiet(sim); run(0.2, { ax: k.x, az: k.z }); return p.interact?.kind === 'tank'; }))!; assert.ok(t);
+  // A pump: hold E.
+  const t = sim.tanks.find(k => !k.car && k.left && [0, 1, 2, 3].some(q => { const x = k.x + Math.sin(q * 1.571) * 1.1, z = k.z + Math.cos(q * 1.571) * 1.1; if (!sim.nav.isOpen(x, z)) return false; sim.teleport(p, x, z); quiet(sim); run(0.2, { ax: k.x, az: k.z }); return p.interact?.kind === 'tank'; }))!; assert.ok(t); t.left = 1;
   const face = { ax: t.x, az: t.z }; run(1, { ...face, use: true }); run(0.2, face); assert.equal(t.left, 1, 'letting go stops it'); run(3, { ...face, use: true }); assert.equal(t.left, 0); assert.equal(countOf(p.inv, 'fuel'), 1); run(0.2, face); run(3, { ...face, use: true }); assert.equal(countOf(p.inv, 'fuel'), 1, 'dry');
+  // A car: in its window.
+  const c = sim.cars.find(q => sim.garage.fuel(q) === 1 && sim.garage.fault(q) && [1.5, -1.5].some(s => { const x = q.x + Math.cos(q.yaw) * s, z = q.z - Math.sin(q.yaw) * s; if (!sim.nav.isOpen(x, z)) return false; sim.teleport(p, x, z); quiet(sim); run(0.2, { ax: q.x, az: q.z }); return p.interact?.kind === 'car' && p.interact.c === q; }))!; assert.ok(c);
+  const at = { ax: c.x, az: c.z }; run(1.8, { ...at, use: true }); run(0.2, at); assert.ok(p.open >= 0); for (let i = 0; i < 2; i++) { run(0.1, { ...at, cmds: [{ c: 'car', job: 'siphon', n: 0 }] }); run(3, at); } assert.equal(sim.garage.fuel(c), 0); assert.equal(countOf(p.inv, 'fuel'), 2, 'one can, then dry');
 });
 
 test('a generator is filled, started, lights its lamps, runs dry, and packs away', () => {

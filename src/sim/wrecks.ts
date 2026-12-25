@@ -70,7 +70,7 @@ export class Wrecks {
   remove(id: number) {
     const { sim } = this, k = sim.tanks[id]; if (!k || this.blown.has(id)) return;
     this.blown.add(id); this.heat.delete(id); this.hot.delete(id); k.left = 0;
-    if (k.car) { sim.cars[k.ref].alarm = -1; sim.stream.take(k.x, k.z, s => s.kind === 'car' && s.ref === k.ref); }
+    if (k.car) { const c = sim.cars[k.ref]; c.alarm = -1; sim.garage.blown(c); sim.stream.take(k.x, k.z, s => s.kind === 'car' && s.ref === k.ref); }
     else if (sim.stream.take(k.x, k.z, s => s.look === 'pump' && Math.hypot(s.x - k.x, s.z - k.z) < 0.1)) sim.stream.addSolid({ x: k.x, z: k.z, yaw: k.yaw, mat: 'metal', kind: 'static', boxes: [[0.3, 0.2, 0.5, 0.2]], look: 'stump' });
     sim.emit({ t: 'wrecked', id });
   }
@@ -81,9 +81,9 @@ export class Wrecks {
     for (const k of sim.tanks) {
       if (this.blown.has(k.id)) continue; let f = null;
       for (const o of F.flames.values()) if (Math.abs(o.x - k.x) < 3.2 && Math.abs(o.z - k.z) < 3.2 && this.side(k, o.x, o.z) < 0.6) { f = o; break; }
-      const h = this.heat.get(k.id); if (!f) { if (h && (h.t -= s * 0.5) <= 0) this.heat.delete(k.id); this.hot.delete(k.id); continue; }
-      const n = h ?? { t: 0, owner: f.owner }, end = !k.left ? WRECK.heat.dry : k.car ? WRECK.heat.car : WRECK.heat.pump; if (!h) this.heat.set(k.id, n);
-      n.t += s; if (f.owner) n.owner = f.owner;
+      const h = this.heat.get(k.id), done = k.car && !sim.cars[k.ref].hull; /* its engine is on fire */ if (!f && !done) { if (h && (h.t -= s * 0.5) <= 0) this.heat.delete(k.id); this.hot.delete(k.id); continue; }
+      const n = h ?? { t: 0, owner: f?.owner ?? 0 }, end = !k.left ? WRECK.heat.dry : k.car ? WRECK.heat.car : WRECK.heat.pump; if (!h) this.heat.set(k.id, n);
+      n.t += s; if (f?.owner) n.owner = f.owner;
       if (n.t >= WRECK.catches && !wet) for (let i = 0; i < 3; i++) this.alight(k.x, k.z, k.yaw, k.h[0] - 0.3, k.h[1] - 0.3, n.owner);
       if (k.left && n.t >= end - WRECK.warn && !this.hot.has(k.id)) { this.hot.add(k.id); sim.emit({ t: 'sound', id: 'strain', x: k.x, z: k.z }); }
       if (n.t >= end) this.due.push({ id: k.id, t: this.r.range(0, 0.8), x: k.x, z: k.z, owner: n.owner });

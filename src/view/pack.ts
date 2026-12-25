@@ -1,5 +1,6 @@
 // What the inventory shows: worn gear, the pack in sections or what you can build, and a window for the box you are searching.
 // Only builds the page as text; panels.ts puts it on screen and turns clicks into commands.
+import { CAR, JOBS, type Car, type CarJob } from '../sim/cars.ts';
 import { benchAt, isPlaceable, RECIPES } from '../sim/builds.ts';
 import { CONTAINERS, countOf, hasAtt, ITEMS, itemKg, itemName, magCap, MELEE, PACKS, VESTS, weightOf, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { capacityOf, type Player } from '../sim/player.ts';
@@ -23,6 +24,7 @@ export const NOTE: Record<ItemId, string> = {
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
+  battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',
   knife: 'Kills quietly from behind.', bat: 'Rocks them back.', machete: 'A heavy blade.', axe: 'The hardest hit, and the most tiring.',
   vest1: 'Light armour.', vest2: 'Heavy armour.', pack1: 'Carries 15 kg.', pack2: 'Carries 22 kg.', pack3: 'Carries 32 kg.', gun: 'A gun.',
 };
@@ -75,9 +77,25 @@ export function packPage(sim: Sim, p: Player, v: PackView) {
   const tabs = `<button data-act="tab" data-id="all" class="${tab === 'all' ? 'on' : ''}">All</button>` + SECTIONS.map(([s, name, ic]) => `<button data-act="tab" data-id="${s}" title="${name}" class="${tab === s ? 'on' : ''}">${svg(ic)}</button>`).join('') + `<button data-act="make" class="end${v.make ? ' on' : ''}">Build</button>`;
   return `<section class="worn">${gear(p)}</section><section class="mine"><div class="head"><h2>Your pack</h2><div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%${kg > cap ? ';background:var(--red)' : ''}"></u></i></div></div><div class="tabs">${tabs}</div><div class="scroll">${v.make ? recipes(sim, p) : groups(p.inv, 'mine', v.tab, nextRound(p.inv) ? '<button class="quiet" data-act="repack">Repack half-empty (L)</button>' : '')}</div></section>`;
 }
+const WHEEL = ['Front left', 'Front right', 'Rear left', 'Rear right'];
+/** The state of a car, with a button for everything that can be done about it. A button that can't be used says why. */
+function carPage(sim: Sim, p: Player, c: Car) {
+  const G = sim.garage, busy = p.action?.kind === 'car' ? p.action : null, word = (v: number) => v >= 75 ? 'Good' : v >= 40 ? 'Worn' : v >= CAR.runs ? 'Bad' : 'Dead', tone = (v: number) => v >= 60 ? '' : v >= 25 ? 'warn' : 'bad';
+  const btn = (job: CarJob, text: string, n = 0, needs = '') => { const no = busy ? 'Busy' : G.no(p, c, job, n); return `<button data-act="car" data-job="${job}" data-n="${n}"${no ? ' disabled' : ''} title="${no ?? ''}">${text}${needs ? `<small>${needs}</small>` : ''}</button>`; };
+  const row = (name: string, state: string, cls: string, buttons = '') => `<div class="cr"><b>${name}</b><em class="${cls}">${state}</em><span>${buttons}</span></div>`, fuel = G.fuel(c), fault = G.fault(c);
+  const rows = [
+    row('Engine', c.dead ? 'Beyond repair' : `${word(c.engine)}, ${Math.round(c.engine)}%`, tone(c.engine), c.dead || c.engine >= 100 ? '' : btn('engine', 'Repair', 0, `${JOBS.engine.cost!.scrap} scrap`)),
+    row('Battery', c.battery ? 'Fitted' : 'Missing', c.battery ? '' : 'bad', c.battery ? btn('unbattery', 'Take out') : c.dead ? '' : btn('battery', 'Fit battery')),
+    row('Fuel', fuel > 0 && fuel < 0.1 ? 'Fumes' : `${fuel.toFixed(1)} of ${CAR.tank} cans`, fuel <= 0 ? 'bad' : fuel < 0.7 ? 'warn' : '', (fuel >= 0.95 ? btn('siphon', 'Siphon') : '') + (c.dead ? '' : btn('fill', 'Add can'))),
+    row('Body', `${Math.round(c.hull)}%${c.glass > 0 ? '' : ', no glass'}`, tone(c.hull), c.dead ? c.bare ? '' : btn('strip', 'Strip for scrap') : c.plates < CAR.plates ? btn('plate', `Weld plate ${c.plates + 1} of ${CAR.plates}`, 0, '+ 1 scrap') : 'Fully plated'),
+    `<div class="tires">${WHEEL.map((w, i) => { const t = c.tires[i]; return `<div><b>${w}</b><em class="${t === 2 ? '' : t ? 'warn' : 'bad'}">${t === 2 ? 'Good' : t ? 'Flat' : 'Missing'}</em>${t === 2 ? btn('untire', 'Take', i) : c.dead ? '' : btn('tire', 'Fit', i)}</div>`; }).join('')}</div>`,
+  ];
+  return `<h2>Car</h2><p class="cs ${fault ? c.dead ? 'bad' : 'warn' : 'ok'}">${busy ? JOBS[busy.note as CarJob]?.doing ?? '' : fault ? c.dead ? 'Will never run again, but it has parts' : fault : 'Ready to drive. Close this and tap E to get in'}</p><i class="cb"><u></u></i><div class="car">${rows.join('')}</div>`;
+}
 /** The window beside whatever you are searching, or nothing. */
 export function lootPage(sim: Sim, p: Player) {
   const box = p.open >= 0 ? sim.containers[p.open] : null; if (!box) return '';
+  const car = sim.garage.carOf(box.id); if (car) return `<div class="two"><div>${carPage(sim, p, car)}</div><div class="boot"><h2>Trunk</h2><div class="scroll">${box.items.length ? groups(box.items, 'take', 'all') : '<p class="none">Empty</p>'}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}</div></div>`;
   return `<h2>${CONTAINERS[box.kind].name}</h2><div class="scroll">${groups(box.items, 'take', 'all')}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}`;
 }
 

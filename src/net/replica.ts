@@ -7,6 +7,7 @@ import { GROUPS, TICK, ZOMBIES } from '../sim/config.ts';
 import { launch, stepProjectiles } from '../sim/ballistics.ts';
 import { uidsFrom } from '../sim/items.ts';
 import { tow } from '../sim/carry.ts';
+import { MOVE } from '../sim/cars.ts';
 import { throwNade, updatePlayer, type Player, type PlayerInput } from '../sim/player.ts';
 import { spawnRagdoll, updateCorpses } from '../sim/ragdoll.ts';
 import { flat, level, OFF, onto } from '../sim/levels.ts';
@@ -16,7 +17,8 @@ import { Sim } from '../sim/sim.ts';
 import { build, zombiePose, type Zombie } from '../sim/zombies.ts';
 import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, Reader, readZombie, unpackBusy, unpackGear, unpackInput, unpackItem, unpackPublic, type Full, type Gear, type Tail, type ToServer, type WireInput, type ZState } from './protocol.ts';
 
-interface Snap { tick: number; /** where the server had us */ at: number[]; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]> }
+const far1 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+interface Snap { tick: number; /** where the server had us */ at: number[]; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]>; cars: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
 const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
@@ -52,7 +54,7 @@ export class Replica {
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m);
     applyStoryWire(sim, f.story);
-    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
+    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, c: f.c, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
@@ -66,10 +68,11 @@ export class Replica {
   receive(buf: Uint8Array) {
     const r = new Reader(buf); if (r.u8() !== 1) return;
     const { sim, me: p } = this, tick = r.u32(), ack = r.u32(), mine = ME_NUM.map(() => r.f64()), bits = r.u8();
-    const snap: Snap = { tick, at: [mine[0], mine[1]], z: new Map(), mates: new Map(), props: new Map() };
+    const snap: Snap = { tick, at: [mine[0], mine[1]], z: new Map(), mates: new Map(), props: new Map(), cars: new Map() };
     for (let n = r.u8(); n > 0; n--) snap.mates.set(r.u8(), Array.from({ length: MATE_ALL }, () => r.f32()));
     for (let n = r.u16(); n > 0; n--) { const z = readZombie(r); snap.z.set(z.id, z); }
     for (let n = r.u16(); n > 0; n--) snap.props.set(r.u32(), Array.from({ length: 7 }, () => r.f32()));
+    for (let n = r.u8(); n > 0; n--) snap.cars.set(r.u16(), MOVE.map(() => r.f32())); const wheel = r.u8() ? MOVE.map(() => r.f64()) : null;
     const tail: Tail = JSON.parse(r.text()), busy = r.text();
     this.snaps.push(snap); if (this.snaps.length > 40) this.snaps.shift();
     this.pace(tick);
@@ -83,10 +86,12 @@ export class Replica {
     const last = this.pending.find(i => i.n === ack); if (last) p.last = { ...last };
     this.pending = this.pending.filter(i => i.n! > ack); p.n = ack;
     const t = this.sent.get(ack); if (t) { const ms = performance.now() - t; this.ping += (ms - this.ping) * (this.ping ? 0.1 : 1); for (const n of this.sent.keys()) if (n <= ack) this.sent.delete(n); }
+    if (p.car < 0 && !p.col.isEnabled()) p.col.setEnabled(true);
+    const drive = wheel && sim.cars[p.car]?.m; if (drive) { MOVE.forEach((k, i) => { drive[k] = wheel[i]; }); drive.px = drive.x; drive.pz = drive.z; drive.pyaw = drive.yaw; }
     sim.replaying = true; sim.place(p);
     for (const i of this.pending) { updatePlayer(sim, p, i, TICK); sim.place(p); }
     sim.replaying = false;
-    if (p.carry < 0 && !first) { p.x = was.x; p.z = was.z; p.px = was.px; p.pz = was.pz; sim.place(p); } // being helped along: see step
+    if ((p.carry < 0 || (p.car >= 0 && p.seat > 0)) && !first && far1(was, p) < 6) { p.x = was.x; p.z = was.z; p.px = was.px; p.pz = was.pz; sim.place(p); } // being helped along: see step
     else if (!this.pending.length) { p.px = p.x; p.pz = p.z; p.pyaw = p.yaw; }
     const ex = was.x - p.x, ez = was.z - p.z, far = Math.hypot(ex, ez);
     if (first || far > 3) { this.err.x = this.err.z = this.err.yaw = 0; if (far > 3) { this.look(); sim.stream.update(true); } }
@@ -114,6 +119,7 @@ export class Replica {
       if ((!c || c.pad) && b.n) { c = sim.addContainer(b.n[0] as any, b.n[1], b.n[2], b.n[3], [], b.id); sim.emit({ t: 'container', c }); if (c.kind === 'airdrop') sim.drop = null; }
       if (c && b.s === 2) sim.removeContainer(c); else if (c) { c.searched = !!b.s; c.items = (b.i ?? []).map(unpackItem); if (!b.s) c.items.length = 0; }
     }
+    for (const c of o.c ?? []) sim.garage.sync(c);
     for (const [id, i, x, z, yaw] of o.g ?? []) sim.ground.push({ id, item: unpackItem(i), x, z, yaw, auto: -1 });
     if (o.gx) { const x = new Set(o.gx); sim.ground = sim.ground.filter(g => !x.has(g.id)); }
     for (const [id, kind, x, y, z, qx, qy, qz, qw] of o.p ?? []) {
@@ -195,6 +201,7 @@ export class Replica {
     // Helping someone, we bring them along here ourselves: the server's word on where they are comes too late to look right.
     const q = me.carry > 0 ? sim.players.get(me.carry) : null; if (q) { sim.place(q); tow(sim, me, q, dt); }
     const k = Math.exp(-dt * 11); this.err.x *= k; this.err.z *= k; this.err.yaw *= k;
+    for (const m of sim.players.values()) if (m !== me && m.car >= 0) sim.garage.seat(m); if (me.car >= 0 && me.seat === 0 && sim.cars[me.car]?.m) sim.garage.place(sim.cars[me.car]);
     if (this.look()) sim.stream.update(true);
     stepProjectiles(sim, dt); sim.st.update(dt); sim.fire.update(dt); sim.stream.update();
     if (sim.tick % 30 === 3) for (const p of sim.players.values()) if (p.alive) sim.explore(p);
@@ -242,6 +249,7 @@ export class Replica {
       if (Math.hypot(q.x - q.px, q.z - q.pz) > 3) { q.px = q.x; q.pz = q.z; }
       const n = MATE_NUM.length; if (q.reload) q.reload.t = v[n]; if (q.action) q.action.t = v[n + 1]; if (q.climb) q.climb.t = v[n + 2];
     }
+    for (const c of sim.garage.live) { if (this.me.car === c.id && this.me.seat === 0) continue; const from = a.cars.get(c.id), to = b.cars.get(c.id) ?? from; if (from && to) sim.garage.show(c, from.map((x, i) => i === 2 ? wrap(x + wrap(to[i] - x) * k) : mix(x, to[i]))); }
     for (const p of sim.props) {
       const from = a.props.get(p.id) ?? this.propAt.get(p.id), to = b.props.get(p.id) ?? from; if (!from || !to || (from === to && !a.props.has(p.id))) continue;
       const fell = Math.abs(from[0] - to[0]) > OFF / 2, g = from[3] * to[3] + from[4] * to[4] + from[5] * to[5] + from[6] * to[6] < 0 ? -1 : 1, v = from.map((x, i) => fell ? to[i] : mix(x, i > 2 ? to[i] * g : to[i]));

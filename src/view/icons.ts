@@ -3,7 +3,7 @@ import { ITEMS, type Item, type ItemId } from '../sim/items.ts';
 
 /** Small silhouettes, 20 x 20. */
 const ICON: Record<string, string> = {
-  mag: 'M6 2h8l-1 16H7z', shells: 'M3 6h4v11H3zM8 6h4v11H8zM13 6h4v11h-4zM3 3h4v2H3zM8 3h4v2H8zM13 3h4v2h-4z', bandage: 'M3 8a4 4 0 0 1 8-2h6v8h-6a4 4 0 0 1-8-2zm3 2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', medkit: 'M3 5h14v11H3zM9 7v2H7v3h2v2h2v-2h2V9h-2V7z',
+  mag: 'M6 2h8l-1 16H7z', battery: 'M4 4h3v2h6V4h3v2h2v11H2V6h2zM5 10v1.6h4V10zM12.2 8.8v1.2H11v1.6h1.2v1.2h1.6v-1.2H15V10h-1.2V8.8z', tire: 'M10 1a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM10 5a5 5 0 1 1 0 10a5 5 0 1 1 0-10zM10 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4z', shells: 'M3 6h4v11H3zM8 6h4v11H8zM13 6h4v11h-4zM3 3h4v2H3zM8 3h4v2H8zM13 3h4v2h-4z', bandage: 'M3 8a4 4 0 0 1 8-2h6v8h-6a4 4 0 0 1-8-2zm3 2a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', medkit: 'M3 5h14v11H3zM9 7v2H7v3h2v2h2v-2h2V9h-2V7z',
   molotov: 'M7 9h6l1 2v8H6v-8zM8 6h4v2H8zM10 0c3 2 2 4 0 5c-2-1-2-3 0-5z',
   frag: 'M6 8a4.5 5 0 1 0 8 0V6h-2V3H8v3H6z', plank: 'M1 5h18v4H1zM1 11h18v4H1z', vest: 'M5 2l2 3h6l2-3 2 5v11H3V7z', pack: 'M7 3h6v2h2v13H5V5h2zM7 10v4h6v-4z', long: 'M1 8h13l1-1h4v2h-4v1h-3l-1 2H9l-1 3H6l1-4-5 2H1z', pistol: 'M2 5h16v4H9l-1 7H4l1-7H2z',
   nails: 'M3 2h4v2H6v12l-1 2-1-2V4H3zM8 2h4v2h-1v12l-1 2-1-2V4H8zM13 2h4v2h-1v12l-1 2-1-2V4h-1z', scrap: 'M2 6l7-4 3 5 6-1-2 10-7 2-2-5-4 1z', cloth: 'M3 4h11l3 3v9H6l-3-3zM6 7v6h8V7z', plate: 'M2 4h16v12H2zM4 6v2h2V6zM14 6v2h2V6zM4 12v2h2v-2zM14 12v2h2v-2z', benchkit: 'M1 5h18v3h-2v9h-2v-5H5v5H3V8H1z', sandbag: 'M2 11h7v5H2zM10 11h8v5h-8zM5 5h9v5H5z',

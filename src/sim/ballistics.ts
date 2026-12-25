@@ -31,9 +31,9 @@ export function launch(sim: Sim, s: Shot, lag = 0) {
 }
 /** First teammate in a bullet's way. */
 function pickPlayer(sim: Sim, o: Vector3, dir: Vector3, max: number, owner: number): { q: Player; t: number } | null {
-  let best = max, q: Player | null = null;
+  let best = max, q: Player | null = null; const ride = sim.players.get(owner)?.car ?? -1;
   for (const p of sim.players.values()) {
-    if (p.id === owner || !p.alive || p.air > 0) continue;
+    if (p.id === owner || !p.alive || p.air > 0 || (ride >= 0 && p.car === ride)) continue;
     const l = dir.x * dir.x + dir.z * dir.z; if (l < 1e-6) continue;
     const t = ((p.x - o.x) * dir.x + (p.z - o.z) * dir.z) / l; if (t < 0 || t > best) continue;
     const y = o.y + dir.y * t, top = p.down || p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 1.2 : 1.78;
@@ -106,7 +106,7 @@ export function stepProjectiles(sim: Sim, dt: number) {
         case 'board': sim.st.damageBoard(tag.w, tag.board, p.structural, d.x, d.z); break;
         case 'door': sim.st.damageDoor(tag.d, p.structural, d.x, d.z); break;
         case 'built': sim.builds.damage(tag.u, p.structural * 0.5, d.x, d.z); break;
-        case 'car': sim.hitCar(tag.car); break;
+        case 'car': sim.hitCar(tag.car); sim.garage.shot(sim.cars[tag.car], p.pos.x, p.pos.y, p.pos.z, p.damage); break;
         case 'prop': {
           const f = p.impulse * 0.8;
           tag.p.body.applyImpulseAtPoint({ x: d.x * f, y: d.y * f, z: d.z * f }, p.pos, true);

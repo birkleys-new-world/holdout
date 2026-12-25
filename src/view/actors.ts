@@ -211,8 +211,9 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
+  /** Set while they sit in a car: where the seat is drawn, which one, and how the car stands. */ ride: { x: number; z: number; yaw: number; steer: number; seat: number } | null = null;
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
-    const gx = p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = p.pz + (p.z - p.pz) * alpha + off.z, yaw = p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
+    const car = p.alive ? this.ride : null, wheel = car?.seat === 0, gx = car ? car.x : p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = car ? car.z : p.pz + (p.z - p.pz) * alpha + off.z, yaw = wheel ? car!.yaw : p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
     const rise = floorY(gx, z0) + p.high; this.group.position.y = p.air * 1.5 + rise; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
     const { pose } = this, sn = Math.sin(p.phase), cs = Math.cos(p.phase), g = clamp(p.speed / 3, 0, 1.5), cr = p.crouch, run = 1 - p.ready, pr = flat ? 0 : p.prone;
     const up = p.climb ? Math.sin(Math.min(1, p.climb.t / p.climb.dur) * Math.PI) : 0;
@@ -220,11 +221,11 @@ export class PlayerView {
     const mv = Math.hypot(p.vx, p.vz) > 0.3 ? wrap(Math.atan2(p.vx, p.vz) - yaw) : 0, back = Math.abs(mv) > 1.9, hipYaw = back ? wrap(mv + Math.PI) * 0.6 : mv * 0.55;
     if (flat) this.deadT = Math.min(1, this.deadT + dt * 2.2); else this.deadT = Math.max(0, this.deadT - dt * 2.5);
     const dd = this.deadT * this.deadT;
-    const legYaw = p.carry < 0 && this.sit > 0.05 && mate ? Math.atan2(x0 - mate.x, z0 - mate.z) : yaw + hipYaw * (1 - cr * 0.5) * (1 - pr);
+    const legYaw = car ? car.yaw : p.carry < 0 && this.sit > 0.05 && mate ? Math.atan2(x0 - mate.x, z0 - mate.z) : yaw + hipYaw * (1 - cr * 0.5) * (1 - pr);
     // On your feet, each foot stays planted until its turn to step; the hips ride on whatever the legs can reach.
     const towed = !!mate && p.carry < 0 && legsBroken(p) > 1, tows = !!mate && p.carry > 0 && legsBroken(mate) > 1; // on the ground behind someone, or pulling someone
     const mx = mate ? ground(mate.px + (mate.x - mate.px) * alpha) : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
-    this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); const sit = this.sit;
+    this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); if (car) this.sit = 1; const sit = this.sit;
     const upright = !flat && p.air <= 0 && !p.climb && !p.rope && pr < 0.02 && sit < 0.05, base = Math.min(0.92, 0.95 - cr * 0.34 - (tows ? 0.2 : 0));
     let x = x0, z = z0, hipY: number;
     if (upright) {
@@ -246,12 +247,12 @@ export class PlayerView {
     } else {
       this.planted = false; this.bob = this.shiftX = this.shiftZ = this.lurch = 0;
       hipY = (0.95 - cr * 0.34 - Math.abs(sn) * 0.03 * g + up * 0.8) * (1 - dd) + 0.14 * dd;
-      hipY += (0.17 - hipY) * pr; hipY += (0.19 - hipY) * sit;
+      hipY += (0.17 - hipY) * pr; hipY += ((car ? 0.74 : 0.19) - hipY) * sit;
     }
     // Leaning tips the upper body so the head moves out by p.lean; a stumble pitches it forward.
     const leanA = Math.asin(clamp(p.lean / 0.62, -0.9, 0.9)) * (1 - pr), st = clamp(p.stumble / 0.35, 0, 1), fall = p.fallen > 0 ? 1 : 0;
     const lame = this.lurch, sore2 = upright ? Math.max(this.limp[0], this.limp[1]) : 0, hang = mate && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
-    setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25 + sore2 * 0.08 + Math.abs(lame) * 0.1) * (1 - sit) - 0.6 * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + lame * 0.16 + hang * 0.5);
+    setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25 + sore2 * 0.08 + Math.abs(lame) * 0.1) * (1 - sit) - (car ? 0.12 : 0.6) * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + lame * 0.16 + hang * 0.5);
     const swing = p.melee && SWINGS[p.melee.id] && p.shoveT > 0 && !idle && !p.climb ? SWINGS[p.melee.id] : null, hit = this.hit; if (swing) strike(swing, 1 - Math.max(0, p.shoveT - TICK * alpha) / 0.65, yaw, hit); else hit.out = hit.twist = hit.bend = 0;
     this.stoop += ((p.gunPitch < -0.25 && !run ? clamp(-p.gunPitch - 0.25, 0, 0.9) * 0.45 : 0) * (1 - pr) * (idle ? 0 : 1) - this.stoop) * Math.min(1, dt * 10); // bending to look down
     setJoint(pose, P.chest, this.stoop + hit.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + Math.abs(lame) * 0.1 + (tows ? 0.3 : 0), (hit.twist + (-hipYaw * (1 - cr * 0.5) + 0.22 * (1 - run) * (1 - dd)) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + lame * 0.34 + hang, 1);
@@ -259,7 +260,7 @@ export class PlayerView {
     if (upright) {
       for (let i = 0; i < 2; i++) { const f = this.feet[i]; legIK(pose, i ? P.thighR : P.thighL, i ? P.shinR : P.shinL, T.set(f.x, 0.02 + f.lift, f.z), f.yaw); }
     } else if (sit > 0.05 && !flat) { // sat up, legs trailing out in front along the ground
-      const w = Math.sin(time * 5) * 0.03 * g; setJoint(pose, P.thighL, -0.95 + w, 0, 0.12, 1); setJoint(pose, P.shinL, 0.12, 0, 0, 1); setJoint(pose, P.thighR, -1.05 - w, 0, -0.16, 1); setJoint(pose, P.shinR, 0.28, 0, 0, 1);
+      const w = Math.sin(time * 5) * 0.03 * g; setJoint(pose, P.thighL, -(car ? 1.4 : 0.95) + w, 0, 0.12, 1); setJoint(pose, P.shinL, car ? 0.75 : 0.12, 0, 0, 1); setJoint(pose, P.thighR, -(car ? 1.42 : 1.05) - w, 0, -0.16, 1); setJoint(pose, P.shinR, car ? 0.7 : 0.28, 0, 0, 1);
     } else if (p.rope && !flat) { // knees up, feet on the rope, one after the other
       setJoint(pose, P.thighL, -1.15 + sn * 0.35, 0, 0.18, 1); setJoint(pose, P.shinL, 1.5 - sn * 0.35, 0, 0, 1); setJoint(pose, P.thighR, -1.15 - sn * 0.35, 0, -0.18, 1); setJoint(pose, P.shinR, 1.5 + sn * 0.35, 0, 0, 1);
     } else if (pr > 0.02 && !p.climb && p.air <= 0) { // getting down, lying flat, crawling
@@ -274,7 +275,7 @@ export class PlayerView {
 
     // Gun placement
     const gun = gunOf(p), gm = this.guns[gun.def.id]; dressGun(gm, gun);
-    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle);
+    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !wheel;
     const gy = gunY(p), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0;
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9);
     const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9);
@@ -319,6 +320,9 @@ export class PlayerView {
         if (!left) reach(pose, P.uarmL, P.farmL, grip.copy(gm.root.position).add(V.set(0, -0.06, 0)), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
         reach(pose, left ? P.uarmL : P.uarmR, left ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * k, tows ? -0.3 : 0.2, -sY * 0.7 * k).clone());
       }
+      if (wheel) for (const s of [1, -1]) { // hands on the steering wheel, turning with it
+        const t = car!.steer * 2.2, u = Math.cos(t) * 0.16 * s, h = 0.95 + Math.sin(t) * 0.14 * s, f = 0.43 + (h - 0.95) * 0.5; T.set(x0 + cY * u + sY * f, h, z0 - sY * u + cY * f); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * s, -0.8, -sY * 0.7 * s).clone());
+      }
       for (const k in this.arms) this.arms[k].visible = !!swing && k === p.melee!.id;
       if (swing) { // the weapon in the right hand, as far out as the arm goes; the big ones take both
         const m = this.arms[p.melee!.id], y = gy - PLAYER.gunY + hit.at[1]; T.set(x - cY * hit.at[0] + sY * hit.at[2], y, z + sY * hit.at[0] + cY * hit.at[2]);
@@ -333,7 +337,7 @@ export class PlayerView {
     for (const k in this.worn) { const m = this.worn[k]; m.visible = p.pack?.id === k || p.vest?.id === k; m.position.copy(pose.p[P.chest]); m.quaternion.copy(pose.q[P.chest]); }
     for (let i = 0; i < PARTS; i++) { this.parts[i].position.copy(pose.p[i]); this.parts[i].quaternion.copy(pose.q[i]); }
 
-    this.light.intensity = !idle && !p.away && p.light ? (hasAtt(gun, 'gunlight') ? 430 : 250) : 0; // never toggle visibility: that recompiles every shader mid-fight
+    this.light.intensity = !idle && !p.away && p.light && !wheel ? (hasAtt(gun, 'gunlight') ? 430 : 250) : 0; // never toggle visibility: that recompiles every shader mid-fight
     const shine = hasAtt(gun, 'gunlight') ? ATTACH.gunlight.range : BEAM.range; this.light.distance = shine; this.light.angle = beamAngle(shine);
     this.muzzle.y += rise; this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
     V.set(0, -0.13, 1).applyQuaternion(this.gunQ); this.light.target.position.copy(this.muzzle).addScaledVector(V, 10);

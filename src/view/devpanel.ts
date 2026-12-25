@@ -47,6 +47,10 @@ const SECTIONS: Section[] = [
     ['Break', [T('Floor caves in ahead of you', 'floor', 'cave'), T('Cut a piece of floor loose', 'floor', 'loose'), T('Blow out the wall below', 'floor', 'wall'), T('Collapse the building', 'floor', 'fall')]],
     ['Nearest stairs', [T('Barricade', 'floor', 'block'), T('Break', 'floor', 'break'), T('Rebuild', 'floor', 'rebuild')]],
     ['Try it', [T('6 walkers come up the stairs', 'floor', 'stairs'), T('3 crawlers climb the walls', 'floor', 'crawl'), T('2 ropes', 'floor', 'rope')]]] },
+  { name: 'Vehicles', words: 'car cars drive driving engine battery tire fuel', note: 'Tap E at a car that runs to get in, hold E for its trunk and repairs. "Player speed" makes cars faster too.', groups: [
+    ['Bring a car to me', [T('Working car', 'car', 'good'), T('Broken car', 'car', 'broken'), T('Dead car', 'car', 'dead'), T('Parts for repairs', 'car', 'parts')]],
+    ['Nearest car', [T('Get in', 'car', 'in'), T('Fix everything', 'car', 'fix'), T('Pop a tire', 'car', 'pop'), T('Fill the tank', 'car', 'fill'), T('Empty the tank', 'car', 'empty'), T('Break the glass', 'car', 'glass'), T('Damage it', 'car', 'hurt'), T('4 plates', 'car', 'plates')]],
+    ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
   { name: 'Fire and explosions', words: 'burn blast grenade', groups: [
     ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
     ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],

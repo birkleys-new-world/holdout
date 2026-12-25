@@ -7,6 +7,7 @@ import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
 import { countOf, ITEMS, type ItemId } from '../sim/items.ts';
 import type { Cmd, Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
+import type { CarJob } from '../sim/cars.ts';
 import { lootPage, packInfo, packPage, type Over, type PackView } from './pack.ts';
 import { DevPanel } from './devpanel.ts';
 import { MapView } from './map.ts';
@@ -34,6 +35,7 @@ export class Panels {
       if (a === 'tab') { this.view.tab = b.dataset.id as PackView['tab']; this.view.make = false; } else if (a === 'make') this.view.make = !this.view.make;
       else if (a === 'fit') this.queue.push({ c: 'use', uid, slot });
       else if (a === 'clean') this.queue.push({ c: 'clean', slot }); else if (a === 'repack') this.queue.push({ c: 'repack' });
+      else if (a === 'car') this.queue.push({ c: 'car', job: b.dataset.job as CarJob, n: Number(b.dataset.n) });
       else if (a === 'craft') this.queue.push({ c: 'craft', id: b.dataset.id as ItemId });
       else if (a === 'mine' && !right && !this.open && isPlaceable(b.dataset.id as ItemId)) { this.placing = b.dataset.id as PlaceKind; this.closeAll(); }
       else if (a === 'take') this.queue.push({ c: 'take', uid }); else if (a === 'all') this.queue.push({ c: 'takeAll' });
@@ -64,7 +66,8 @@ export class Panels {
       // Rewriting a list would lose how far down it was scrolled.
       const put = (id: string, html: string) => { const l = $(id).querySelectorAll('.scroll'), top = [...l].map(x => x.scrollTop); $(id).innerHTML = settings.tags(html); $(id).querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); };
       const html = packPage(sim, p, this.view), loot = lootPage(sim, p);
-      if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot);
+      if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot); $('loot').classList.toggle('wide', loot.includes('class="car"'));
+      const bar = $('loot').querySelector<HTMLElement>('.cb u'); if (bar) bar.style.width = p.action?.kind === 'car' ? `${Math.min(100, p.action.t / p.action.dur * 100)}%` : '0';
       const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = settings.tags(this.info = info);
     }
     if (this.dev) this.tools.update();
@@ -73,7 +76,7 @@ export class Panels {
 
   /** Keep the loot window beside the box being searched: on the side away from you when there is room, and clear of the inventory. */
   placeLoot(p: Player, cam: Camera) {
-    const c = this.shown && this.open ? this.sim.containers[p.open] : null; if (!c) return;
+    const box = this.shown && this.open ? this.sim.containers[p.open] : null, c = box && (this.sim.garage.carOf(box.id) ?? box); if (!c) return;
     const el = $('loot'), at = (x: number, z: number) => { const v = cam.position.clone().set(flat(x), 0.7 + up(x, z), z).project(cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
     const m = at(c.x, c.z), gap = Math.abs(at(c.x + 0.6, c.z).x - m.x) + 14, w = el.offsetWidth, h = el.offsetHeight, inv = $('packmain').getBoundingClientRect();
     let right = m.x >= at(p.x, p.z).x - 4; if (right && m.x + gap + w > innerWidth - 8) right = false; if (!right && m.x - gap - w < 8) right = true;

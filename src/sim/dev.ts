@@ -1,4 +1,5 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
+import { CAR } from './cars.ts';
 import { tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
@@ -103,7 +104,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       if (a === 'wall') { const w = sim.st.blocks.filter(q => q.alive && !q.row && (q.mat === 'wood' || q.mat === 'siding')).reduce<{ x: number; z: number; d: number } | null>((m, q) => { const d = Math.hypot(q.x - p.x, q.z - p.z); return !m || d < m.d ? { x: q.x, z: q.z, d } : m; }, null); if (!w || w.d > 60) { sim.emit({ t: 'msg', p: p.id, text: 'No wooden wall near here' }); break; } x = w.x; z = w.z; }
       sim.fire.splash(x, z, undefined, p.id); break;
     }
-    case 'car': { // 'go' and 'pump' take you to one with fuel in it; 'blow' and 'burn' see to the nearest within 40 m
+    case 'car': if (garage(sim, p, String(a))) break; else { // 'go' and 'pump' take you to one with fuel in it; 'blow' and 'burn' see to the nearest within 40 m
       const go = a === 'go' || a === 'pump', d = (k: { x: number; z: number }) => Math.hypot(k.x - p.x, k.z - p.z);
       const k = sim.tanks.filter(t => !sim.wrecks.blown.has(t.id) && (go ? t.left > 0 && t.car === (a === 'go') : d(t) < 40)).sort((x, y) => d(x) - d(y))[0];
       if (!k) sim.emit({ t: 'msg', p: p.id, text: go ? a === 'go' ? 'No car with fuel left' : 'No gas pump left' : 'No car or pump near here' });
@@ -164,4 +165,32 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'tp': sim.teleport(p, n, b ?? 0); break;
     case 'drop': sim.drop = null; sim.callDrop(); break;
   }
+}
+
+/** The vehicle buttons. False for one it doesn't know. */
+function garage(sim: Sim, p: Player, a: string) {
+  const G = sim.garage, say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), at = { x: p.x + Math.sin(p.yaw) * 6, z: p.z + Math.cos(p.yaw) * 6 };
+  if (a === 'good' || a === 'broken' || a === 'dead') { // one from somewhere far off, so that the street here stays as it is
+    if (level(p.x)) { say('Go down to the street first'); return true; } const c = sim.cars.filter(q => !q.m && !G.gone(q) && !G.known.has(q.id)).sort((x, y) => Math.hypot(y.x - p.x, y.z - p.z) - Math.hypot(x.x - p.x, x.z - p.z))[0]; if (!c) { say('No cars left'); return true; }
+    let best = { x: at.x, z: at.z, yaw: 0 }, most = -1; for (let i = 0; i < 48; i++) { // the clearest place close by
+      const t = i / 16 * 6.283, d = 3.2 + (i >> 4) * 2, x = flat(p.x) + Math.sin(t) * d, z = p.z + Math.cos(t) * d; if (!sim.indoors(x, z)) for (const yaw of [0, Math.PI / 2]) { let n = 0; for (let u = -1; u <= 1; u += 0.5) for (let v = -2.5; v <= 7; v += 0.5) if (sim.nav.isOpen(x + u * Math.cos(yaw) + v * Math.sin(yaw), z - u * Math.sin(yaw) + v * Math.cos(yaw))) n += v < 2.6 ? 4 : 1; if (n > most) { most = n; best = { x, z, yaw }; } }
+    }
+    if (most < 220 || sim.indoors(best.x, best.z)) { say('No room for a car here. Go out to the street'); return true; } G.bring(c, best.x, best.z, best.yaw); G.mend(c, a); return true;
+  }
+  if (a === 'parts') { for (const [id, n] of [['battery', 1], ['tire', 1], ['tire', 1], ['fuel', 2], ['scrap', 12], ['plate', 4]] as const) stash(p.inv, makeItem(id, n)); return true; }
+  if (a === 'crowd') { const m = sim.cars[p.car]?.m, yaw = m?.yaw ?? p.yaw; for (let i = 0; i < 15; i++) spawnZombie(sim, 'walker', p.x + Math.sin(yaw) * (22 + i * 1.6) + Math.cos(yaw) * (i % 4 - 1.5), p.z + Math.cos(yaw) * (22 + i * 1.6) - Math.sin(yaw) * (i % 4 - 1.5), false); return true; }
+  if (!['in', 'fix', 'pop', 'fill', 'empty', 'glass', 'hurt', 'plates', 'friend'].includes(a)) return false;
+  const c = sim.cars[p.car] ?? G.near(p.x, p.z, 40, q => a !== 'in' || !q.dead); if (!c) { say('No car near here'); return true; } const tank = G.tank(c);
+  switch (a) {
+    case 'in': { if (p.car >= 0) break; if (G.fault(c)) G.mend(c, 'good'); sim.teleport(p, c.x, c.z); const no = G.enter(p, c); if (no) say(no); break; }
+    case 'fix': G.mend(c, 'good'); break;
+    case 'pop': { const i = c.tires.findIndex(t => t === 2); if (i >= 0) G.pop(c, i); else say('No good tires left'); break; }
+    case 'fill': tank.left = CAR.tank; c.burnt = 0; sim.tapped.add(tank.id); break;
+    case 'empty': tank.left = 0; c.burnt = 0; sim.tapped.add(tank.id); break;
+    case 'glass': c.glass = 0; sim.emit({ t: 'glass', x: c.x, y: 1.1, z: c.z, axis: 'x', len: 1.4, dx: 0, dz: 0 }); break;
+    case 'hurt': G.hurt(c, 25, true); break;
+    case 'plates': c.plates = CAR.plates; break;
+    case 'friend': { const l = [...sim.players.values()].filter(o => o !== p && o.alive && !o.down), q = l.find(o => o.car < 0) ?? l[0]; if (!q) say('Add a test friend first, under Injuries and friends'); else if (q.car >= 0) G.leave(q); else if (!c.m) say('Get in first'); else { const no = G.enter(q, c); if (no) say(no); } }
+  }
+  G.changed(c); return true;
 }

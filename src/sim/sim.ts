@@ -26,6 +26,7 @@ import { Fire } from './fire.ts';
 import { Floors } from './floors.ts';
 import { EDGE, flat, levelOf, OFF } from './levels.ts';
 import { Wrecks } from './wrecks.ts';
+import { Cars, newCar, type Car } from './cars.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck';
@@ -48,7 +49,6 @@ export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: nu
 export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean; lit?: boolean; /** a bottle's velocity a tick ago */ v?: { x: number; y: number; z: number } }
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
-export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
 /** Somewhere to siphon fuel from: a car or a pump. h: half its size. left: cans still in it. */
 export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number; /** which car */ ref: number }
 export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
@@ -74,6 +74,7 @@ export type SimEvent =
   | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
   | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
+  | { t: 'crash'; x: number; z: number; /** metres a second */ v: number }
   | { t: 'wrecked'; id: number } | { t: 'floor'; x: number; z: number }
   | { t: 'explosion'; x: number; y: number; z: number; r: number; /** petrol went up */ fuel?: boolean }
   | { t: 'sound'; id: string; x: number; z: number; p?: number }
@@ -104,7 +105,7 @@ export class Sim {
   kcc: RAPIER.KinematicCharacterController;
   rng: Rng;
   tick = 0; time = 0;
-  st: Structures; nav: Nav; builds: Builds; fire: Fire; wrecks: Wrecks; /** upper storeys and stairs */ floors: Floors;
+  st: Structures; nav: Nav; builds: Builds; fire: Fire; wrecks: Wrecks; /** what the cars are like, and driving them */ garage: Cars; /** upper storeys and stairs */ floors: Floors;
   tags = new Map<number, Tag>();
   players = new Map<number, Player>();
   zombies: Zombie[] = [];
@@ -175,7 +176,7 @@ export class Sim {
     this.kcc = this.world.createCharacterController(0.02);
     this.kcc.setApplyImpulsesToDynamicBodies(true);
     this.kcc.setCharacterMass(85);
-    this.floors = new Floors(this); this.builds = new Builds(this); this.fire = new Fire(this); this.wrecks = new Wrecks(this);
+    this.floors = new Floors(this); this.builds = new Builds(this); this.fire = new Fire(this); this.wrecks = new Wrecks(this); this.garage = new Cars(this);
     this.st = new Structures(this);
     this.nav = new Nav(this.st);
     this.stream = new Stream(this);
@@ -251,7 +252,7 @@ export class Sim {
   }
   /** Stand-in friends made with the dev tools, by id. They have no player behind them. */
   bots = new Set<number>();
-  removePlayer(id: number) { const p = this.players.get(id); if (!p) return; letGo(this, p); this.world.removeRigidBody(p.body); this.players.delete(id); this.bots.delete(id); }
+  removePlayer(id: number) { const p = this.players.get(id); if (!p) return; if (p.car >= 0) this.garage.leave(p); letGo(this, p); this.world.removeRigidBody(p.body); this.players.delete(id); this.bots.delete(id); }
   /** Move a body at once instead of waiting for the next physics step, to run several inputs in one tick. */
   place(p: Player) { p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, false); this.world.propagateModifiedBodyPositionsToColliders(); }
   /** Points the world is kept loaded around. */
@@ -263,6 +264,7 @@ export class Sim {
   /** Load the surroundings at once, after a spawn or a teleport. */
   private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
   teleport(p: Player, x: number, z: number) {
+    if (p.car >= 0) this.garage.leave(p);
     const s = this.openNear(x, z);
     p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1; p.high = p.highV = p.rope = 0;
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
@@ -283,7 +285,7 @@ export class Sim {
   /** Who a zombie goes for: the nearest, but it prefers people who are still standing. */
   prey(x: number, z: number) {
     let best: Player | null = null, bs = 1e9, d = 1e9; if (this.dev.ghost) return { p: best as Player | null, d };
-    for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = this.floors.gap(p.x, p.z, x, z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
+    for (const p of this.players.values()) if (p.alive && !p.away && p.air <= 0) { const l = p.car >= 0 ? this.garage.reach(p, x, z) : this.floors.gap(p.x, p.z, x, z), s = p.down ? l * 2.5 + 5 : l; if (s < bs) { bs = s; d = l; best = p; } }
     return { p: best as Player | null, d };
   }
   indoors(x: number, z: number) { const g = this.groundAt(cellAt(x, z)); return g >= 4 && g <= 6; }
@@ -347,21 +349,21 @@ export class Sim {
   addTank(x: number, z: number, yaw: number, h: [number, number], car: boolean, left: number, ref = -1) { this.tanks.push({ id: this.tanks.length, x, z, yaw, h, car, left, ref }); }
   addCar(x: number, z: number, yaw: number, color: number, alarm: boolean) {
     const id = this.cars.length;
-    this.cars.push({ id, x, z, yaw, color, alarm: alarm ? 0 : -1, hits: 0 });
+    this.cars.push(newCar(id, this.tanks.length, x, z, yaw, color, alarm));
     const h = Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663); this.addTank(x, z, yaw, [0.9, 2.15], true, [0, 1, 1, 2][(h >>> 9) & 3], id); // its own dice, so it changes nothing else about the world
-    this.stream.addSolid({ x, z, yaw, mat: 'metal', kind: 'car', ref: id, boxes: [[0.9, 0.36, 2.15, 0.6], [0.78, 0.26, 1.05, 1.2, -0.25]] });
+    this.garage.solid(this.cars[id]);
   }
   /** at: put it in that slot (a client filling in a stand-in), instead of at the end. */
   addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[], at = this.containers.length) {
     const h = CONTAINERS[kind].h, c: Container = { id: Math.min(at, this.containers.length), kind, x, z, yaw, items, searched: false };
     this.containers[c.id] = c; this.touched.add(c.id);
-    if (kind !== 'bag') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
+    if (kind !== 'bag' && kind !== 'trunk') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
   /** Break an empty container up: it is gone for good. */
   removeContainer(c: Container) {
     if (c.gone) return;
-    c.gone = c.searched = true; c.items = []; this.touched.add(c.id); if (c.kind !== 'bag') this.stream.removeBox(c.x, c.z, c.id);
+    c.gone = c.searched = true; c.items = []; this.touched.add(c.id); if (c.kind !== 'bag' && c.kind !== 'trunk') this.stream.removeBox(c.x, c.z, c.id);
     for (const p of this.players.values()) if (p.open === c.id) p.open = -1;
   }
   dropItem(item: Item, x: number, z: number, auto = -1) {
@@ -490,12 +492,12 @@ export class Sim {
     if (!this.auth) { p.hp = 0.01; return; }
     const ps = [...this.players.values()];
     if (!ps.some(q => q !== p && q.alive && !q.down && !this.bots.has(q.id))) { for (const q of ps) if (q.alive) this.killPlayer(q); return; }
-    p.hp = 0; p.bleed = 0; p.down = Math.max(DOWN.least, DOWN.time - DOWN.less * p.downs++); p.helped = 0;
+    if (p.car >= 0) this.garage.leave(p, true); p.hp = 0; p.bleed = 0; p.down = Math.max(DOWN.least, DOWN.time - DOWN.less * p.downs++); p.helped = 0;
     p.open = -1; p.reload = null; p.action = null; p.climb = null;
     this.emit({ t: 'down', p: p.id });
   }
   killPlayer(p: Player) {
-    p.hp = 0; p.alive = false; p.down = 0; p.open = -1; p.action = null; p.reload = null; p.climb = null;
+    if (p.car >= 0) this.garage.leave(p, true); p.hp = 0; p.alive = false; p.down = 0; p.open = -1; p.action = null; p.reload = null; p.climb = null;
     this.emit({ t: 'died', p: p.id });
     if (![...this.players.values()].some(q => q.alive)) { this.over = true; this.emit({ t: 'over' }); return; }
     // The gear stays where they fell.
@@ -659,7 +661,7 @@ export class Sim {
       const i = inputs.get(p.id) ?? (this.bots.has(p.id) ? botInput(inputs, p) : undefined);
       if (Array.isArray(i)) i.forEach((one, k) => { if (k) this.place(p); updatePlayer(this, p, one, dt); }); else updatePlayer(this, p, i, dt);
     }
-    updateCarry(this, dt);
+    updateCarry(this, dt); this.garage.update(dt);
     stepProjectiles(this, dt);
     this.st.update(dt); this.builds.update(dt);
 

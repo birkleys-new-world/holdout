@@ -144,6 +144,27 @@ export class Audio {
   }
   private motor: { out: GainNode; pan: StereoPannerNode; lp: BiquadFilterNode; key: number } | null = null; private motorT = 0;
   /** The nearest running generator: a single-cylinder engine, muffled by walls and distance. Call every frame. */
+  private motorV: { out: GainNode; pan: StereoPannerNode; lp: BiquadFilterNode; tones: [OscillatorNode, number][]; hiss: BiquadFilterNode; skid: GainNode; road: GainNode } | null = null; private carT = 0; private rev = 0.2; private gear = 0;
+  /** The nearest running car: its engine through the gears, the tires on the road and any squeal. v: m/s. inside: we sit in it. */
+  car(list: { x: number; z: number; v: number; gas: number; skid: number; on: boolean; rough: boolean; sick: boolean; inside: boolean }[]) {
+    const c = this.ctx; if (!c || c.state !== 'running' || (!list.length && !this.motorV)) return; const now = c.currentTime; if (now - this.carT < 0.03) return; const dt = Math.min(0.2, now - this.carT); this.carT = now;
+    if (!this.motorV) {
+      const out = c.createGain(), pan = c.createStereoPanner(), lp = c.createBiquadFilter(), mix = c.createGain(); out.gain.value = 0; lp.type = 'lowpass'; lp.Q.value = 1.1; mix.connect(lp); lp.connect(pan); pan.connect(out); out.connect(this.ambient); const tones: [OscillatorNode, number][] = [];
+      for (const [k, v, type] of [[1, 0.5, 'sawtooth'], [2.01, 0.34, 'sawtooth'], [0.5, 0.42, 'triangle'], [3.02, 0.1, 'square']] as const) { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = 40 * k; g.gain.value = v; o.connect(g); g.connect(mix); o.start(); tones.push([o, k]); }
+      const n = c.createBufferSource(), hiss = c.createBiquadFilter(), ng = c.createGain(), road = c.createGain(), rf = c.createBiquadFilter(), sf = c.createBiquadFilter(), skid = c.createGain(); n.buffer = this.noise; n.loop = true; hiss.type = 'bandpass'; hiss.Q.value = 0.8; ng.gain.value = 0.35; n.connect(hiss); hiss.connect(ng); ng.connect(mix);
+      rf.type = 'lowpass'; rf.frequency.value = 420; road.gain.value = 0; n.connect(rf); rf.connect(road); road.connect(pan); sf.type = 'bandpass'; sf.frequency.value = 1050; sf.Q.value = 9; skid.gain.value = 0; n.connect(sf); sf.connect(skid); skid.connect(pan); n.start();
+      this.motorV = { out, pan, lp, tones, hiss, skid, road };
+    }
+    const m = this.motorV; let best: (typeof list)[0] | null = null, bd = 90; for (const o of list) { const d = o.inside ? 0 : this.far(o.x, o.z); if (d < bd) { bd = d; best = o; } }
+    if (!best) { m.out.gain.setTargetAtTime(0, now, 0.12); return; }
+    // Gears: the revs climb, drop at each change, and climb again.
+    const v = Math.abs(best.v), G = [0, 5.2, 9.6, 14.6, 24]; if (v > G[this.gear + 1] * 1.02 && this.gear < 3) this.gear++; else if (this.gear && v < G[this.gear] * 0.86) this.gear--;
+    const want = best.on ? 0.17 + Math.min(1, v / G[this.gear + 1]) * 0.62 + best.gas * 0.16 : 0; this.rev += (want - this.rev) * Math.min(1, dt * (want < this.rev ? 9 : 5));
+    const f = 24 + this.rev * 92, wall = bd > 2 && this.occluded(best.x, best.z), miss = best.sick && Math.random() < 0.18 ? 0.3 : 1; for (const [o, k] of m.tones) o.frequency.setTargetAtTime(f * k, now, 0.03);
+    m.hiss.frequency.setTargetAtTime(500 + this.rev * 1500, now, 0.05); m.lp.frequency.setTargetAtTime((best.inside ? 480 : 700) + this.rev * 1500 + best.gas * 700 - (wall ? 500 : 0), now, 0.06);
+    const near = 1 / (1 + (bd / 10) ** 1.6); m.out.gain.setTargetAtTime((best.on ? 0.1 + this.rev * 0.12 + best.gas * 0.05 : 0.12) * near * (wall ? 0.6 : 1) * miss, now, 0.05); for (const [o] of m.tones) if (!best.on) o.frequency.setTargetAtTime(0.01, now, 0.2);
+    m.pan.pan.setTargetAtTime(best.inside ? 0 : Math.max(-0.8, Math.min(0.8, (flat(best.x) - flat(this.px)) / 14)), now, 0.08); m.road.gain.setTargetAtTime(Math.min(1, v / 18) * (best.rough ? 2.2 : 1), now, 0.08); m.skid.gain.setTargetAtTime(best.skid > 0.2 ? best.skid * (best.rough ? 0.5 : 3) : 0, now, 0.04);
+  }
   engine(builds: Iterable<{ kind: string; on: boolean; x: number; z: number; fuel: number }>) {
     const c = this.ctx; if (!c || c.state !== 'running') return; const now = c.currentTime; if (now - this.motorT < 0.08) return; this.motorT = now;
     let best: { x: number; z: number; fuel: number } | null = null, bd = 60; for (const b of builds) if (b.on) { const d = this.far(b.x, b.z); if (d < bd) { bd = d; best = b; } }
@@ -250,6 +271,7 @@ export class Audio {
       }
       case 'phase': { const o = this.at(this.px, this.pz, 0.5, 1); if (e.phase === 'night') { this.tone(o, 2.6, 'sine', 70, 24, 1.6); this.nz(o, 1.8, 'lowpass', 420, 45, 0.9); for (let i = 0; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.2, 0.4), rnd(0.42, 0.62), 0.5 + i * 0.4, 0.1); for (const f of [55, 58.5, 82]) this.tone(o, 3.4, 'sawtooth', f, f * 0.97, 0.16, 0, 1.2); } else { this.tone(o, 1.8, 'sine', 220, 220, 0.2, 0, 0.4); this.tone(o, 2.2, 'sine', 330, 330, 0.14, 0.35, 0.4); } break; }
       case 'plane': { const o = this.at(this.px, this.pz, 0.6, 0.6); for (const f of [62, 63.7, 124]) this.tone(o, 9, 'sawtooth', f * 1.12, f * 0.86, 0.11, 0, 4); this.nz(o, 9, 'lowpass', 420, 160, 0.5, 0.6, 0, 4); break; }
+      case 'crash': { const k = Math.min(1, e.v / 14), o = this.at(e.x, e.z, 0.35 + 0.45 * k, 0.3); this.nz(o, 0.35 + 0.3 * k, 'lowpass', 1500, 140, 1.5); this.tone(o, 0.3, 'sine', 95, 34, 1.6); for (let i = 0; i < 3 + 5 * k; i++) { this.tone(o, rnd(0.1, 0.3), 'triangle', rnd(240, 900), rnd(180, 700), 0.35, rnd(0, 0.16)); this.nz(o, 0.09, 'bandpass', rnd(900, 3200), rnd(500, 1500), 0.7, 3, rnd(0, 0.22)); } break; }
       case 'sound': {
         const all = e.p === 0, o = this.at(all ? this.px : e.x, all ? this.pz : e.z, e.id === 'dusk' ? 0.6 : e.id === 'alarm' ? 0.75 : 0.5, all ? 1 : 0.15);
         switch (e.id) {
@@ -282,6 +304,11 @@ export class Audio {
           }
           case 'genstart': this.nz(o, 0.28, 'bandpass', 700, 2200, 0.7, 1.4, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'sawtooth', 60 + i * 8, 40, 0.4, 0.22 + i * 0.12); break;
           case 'genstop': for (let i = 0; i < 4; i++) this.tone(o, 0.1, 'sawtooth', 50 - i * 6, 28, 0.4 - i * 0.08, i * (0.1 + i * 0.03)); this.click(o, 700, 0.6); break;
+          case 'ignition': for (let i = 0; i < 4; i++) this.nz(o, 0.1, 'bandpass', 420, 300, 0.9, 3, i * 0.13, 0.02); this.tone(o, 0.5, 'sawtooth', 28, 62, 0.4, 0.5, 0.05); this.nz(o, 0.5, 'lowpass', 900, 260, 0.8, 0.8, 0.5, 0.04); break;
+          case 'cardoor': this.nz(o, 0.12, 'lowpass', 900, 160, 1.2, 0.9); this.tone(o, 0.12, 'sine', 130, 60, 0.9); this.click(o, 1100, 0.7, 0.03); break;
+          case 'horn': for (const f of [392, 494]) this.tone(o, 0.55, 'sawtooth', f, f, 0.32, 0, 0.02); break;
+          case 'pop': this.nz(o, 0.09, 'bandpass', 1400, 500, 2, 0.8); this.nz(o, 1.1, 'bandpass', 4200, 2200, 0.5, 1.2, 0.05, 0.05); break;
+          case 'thump': this.tone(o, 0.16, 'sine', 110, 42, 1.5); this.nz(o, 0.14, 'lowpass', 900, 200, 1.1); if (Math.random() < 0.5) this.play(o, 'flesh', 0.5, 0.8); break;
           case 'pour': for (let i = 0; i < 9; i++) this.tone(o, 0.12, 'sine', rnd(260, 520), rnd(380, 700), 0.12, 0.1 + i * 0.15 + rnd(0, 0.05), 0.02); this.nz(o, 1.5, 'bandpass', 700, 1100, 0.16, 1.2, 0, 0.2); break;
           case 'swap': this.play(o, 'cloth', 0.35, 1.2); this.nz(o, 0.2, 'bandpass', 600, 1300, 0.35, 0.9, 0, 0.06); this.click(o, 1500, 0.5, 0.25); break;
           case 'shove': this.nz(o, 0.16, 'bandpass', 420, 900, 0.8, 0.8, 0, 0.05); break;

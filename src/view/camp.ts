@@ -5,7 +5,8 @@ import { jointWorld, P, PARTS, Pose, setJoint, setRoot } from '../sim/rig.ts';
 import { Rng } from '../sim/rng.ts';
 import { dress } from './gear.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { boxGeo, carGeo, gunModels, propGeo, radioGeo, rockGeo, tentGeo, treeGeo, type GunModel } from './models.ts';
+import { carGeo } from './cars.ts';
+import { boxGeo, gunModels, propGeo, radioGeo, rockGeo, tentGeo, treeGeo, type GunModel } from './models.ts';
 
 const down = new THREE.Vector3(0, -1, 0), S = new THREE.Vector3(), D = new THREE.Vector3(), E = new THREE.Vector3(), PL = new THREE.Vector3(), V = new THREE.Vector3();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

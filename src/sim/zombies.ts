@@ -250,7 +250,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     z.sees = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
-      const bright = p.light || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
+      const bright = p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false;
       if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, z.type === 'crawler' ? 0.6 : 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
@@ -316,6 +316,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         if (d < reach + 0.3 && ang < 0.9 && !p.climb && p.high < 1.2) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
           const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
+          if (p.car >= 0) { sim.garage.claw(p, z, dmg); return; }
           sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
           sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
