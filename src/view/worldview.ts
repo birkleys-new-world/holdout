@@ -11,7 +11,7 @@ import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
 import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
 import type { Tall } from '../sim/floors.ts';
-import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh } from './storeys.ts';
+import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh, flightMesh, flooring, landingMesh, scrapeMesh } from './storeys.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { boxGeo, carGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
@@ -169,7 +169,7 @@ export class WorldView {
       });
       at(list[0].x, list[0].z).add(im);
     }
-    for (const b of sim.floors.list) if (lv < b.floors && !(b.down && lv) && chunkAt((b.x0 + b.x1) / 2 + lv * OFF, (b.z0 + b.z1) / 2) === c.i) {
+    for (const b of sim.floors.list) if (lv <= b.top && !(b.down && lv) && chunkAt((b.x0 + b.x1) / 2 + lv * OFF, (b.z0 + b.z1) / 2) === c.i) {
       const g = new THREE.Group(); at((b.x0 + b.x1) / 2 + lv * OFF, (b.z0 + b.z1) / 2).add(g); const o = { b, k: lv, g, rev: -1 }; v.plans.push(o); this.plan(o);
     }
     for (const w of c.windows) { const g = new THREE.Group(); this.windows.set(w.id, g); v.windows.push(w.id); at(w.x, w.z).add(g); this.buildWindow(w); }
@@ -207,7 +207,8 @@ export class WorldView {
   /** Draw a building's floor and stairs on one storey as they are now. */
   private plan(o: ChunkView['plans'][0]) {
     const { b, k, g } = o; o.rev = b.rev; g.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); }); g.clear();
-    if (k) g.add(floorMesh(this.sim.floors, b, k, b.kind === 'house' || b.kind === 'store' ? 4 : 5)); const s = b.stairs.find(q => q.k === k); if (s && (!k || !b.down)) g.add(stairMesh(s));
+    if (k) g.add(floorMesh(this.sim.floors, b, k, flooring(b, k))); const s = b.stairs.find(q => q.k === k); if (s && (!k || !b.down)) g.add(stairMesh(s, this.sim.floors));
+    for (const e of b.escape) { if (e.k === k && !e.gone) g.add(flightMesh(e)); else if (e.k === k && !k) g.add(scrapeMesh(e, this.sim.floors)); if (e.k === k && !e.shed) g.add(landingMesh(e)); }
   }
   private drop(i: number, v: ChunkView) {
     this.scene.remove(v.group); this.views.delete(i);

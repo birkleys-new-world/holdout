@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { flat } from '../sim/levels.ts';
 import { apart, lift, shown, up } from './storeys.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FLOOD, footprint, yawOf, type Built, type PlaceKind } from '../sim/builds.ts';
+import { cellAt } from '../sim/structures.ts';
+import { level } from '../sim/levels.ts';
+import { FLOOD, footprint, tipOf, yawOf, type Built, type PlaceKind } from '../sim/builds.ts';
 import { Rng } from '../sim/rng.ts';
 import type { Sim } from '../sim/sim.ts';
 import { Kit, mesh, vmat } from './geo.ts';
@@ -32,6 +34,7 @@ const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
     for (let i = 0; i < 7; i++) { const x = -0.96 + i * 0.32; k.cyl(0.045, 0.045, 0.12, x, 0.31, 0, [0xb9bcb8, 0xa8402e, 0xb9bcb8, 0x55803f][i % 4], 0.12, 0, (i % 3 - 1) * 0.2, 9); k.box(0.005, 0.06, 0.005, x, 0.39, 0, 0xcfc8b0); } return k.build();
   },
   generator: generatorGeo,
+  rope: () => { const k = new Kit(); for (let i = 0; i < 5; i++) k.ring(0.17 - i * 0.012, 0.022, 0, 0.03 + i * 0.035, 0, i % 2 ? 0xb59a68 : 0xa58b5c, Math.PI / 2); return k.box(0.05, 0.05, 0.55, 0, 0.08, 0.38, 0xb59a68).build(); },
   flood: () => { // a twin work light on a tripod, shining towards +z
     const k = new Kit(); for (let i = 0; i < 3; i++) { const a = i * 2.094 + Math.PI; k.cyl(0.016, 0.016, 0.98, Math.sin(a) * 0.19, 0.45, Math.cos(a) * 0.19, 0x33363a, -0.41 * Math.cos(a), 0, 0.41 * Math.sin(a), 6); }
     k.cyl(0.02, 0.02, 1.15, 0, 1.4, 0, 0x4a4e52, 0, 0, 0, 6).box(0.72, 0.04, 0.04, 0, 1.95, 0, 0x33363a);
@@ -42,6 +45,14 @@ const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
 const lampGlass = () => { const k = new Kit(); for (const x of [-0.2, 0.2]) k.box(0.27, 0.19, 0.012, x, FLOOD.y - 0.016, 0.106, 0xffffff, FLOOD.tip); return k.build(); };
 /** Where a floodlight shines, in the same form as a flashlight's beam. */
 export interface Beam { from: THREE.Vector3; dir: THREE.Vector4; /** what to add to x for where the game keeps it */ off?: number }
+/** A rope tied on inside, over the sill or the edge and down. It hangs towards +z. */
+function hanging(sim: Sim, b: Built) {
+  const d = sim.builds.drop(b), h = d?.h ?? 1, out = d ? Math.hypot(d.x - flat(b.x), d.z - b.z) : 1, n = cellAt(b.x + Math.sin(yawOf('rope', b.turn)) * 0.5, b.z + Math.cos(yawOf('rope', b.turn)) * 0.5), sill = sim.st.windowAt.has(n) ? 1.0 : sim.st.cells.get(n)?.[0] ? 0.52 : 0.04, p: THREE.Vector3[] = [];
+  p.push(new THREE.Vector3(0.12, 0.03, -0.1), new THREE.Vector3(-0.1, 0.04, 0.02), new THREE.Vector3(0, sill * 0.6 + 0.03, 0.2), new THREE.Vector3(0, sill + 0.03, 0.42), new THREE.Vector3(0, sill + 0.02, 0.62), new THREE.Vector3(0, sill - 0.3, Math.max(0.72, out - 0.12)));
+  for (let y = 0.4; y < h - 0.2; y += 0.6) p.push(new THREE.Vector3(Math.sin(y * 2.1) * 0.02, sill * 0 - y, out - 0.1)); p.push(new THREE.Vector3(0.05, -h + 0.05, out - 0.05), new THREE.Vector3(0.3, -h + 0.03, out + 0.12));
+  const g: THREE.BufferGeometry[] = [new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p), 26 + Math.round(h * 8), 0.034, 6)];
+  for (let y = 0.5; y < h - 0.2; y += 0.55) { const k = new THREE.SphereGeometry(0.062, 7, 5); k.translate(Math.sin(y * 2.1) * 0.02, -y, out - 0.1); g.push(k); } return mergeGeometries(g)!; // knots to hold on to
+}
 const POOL = 4;
 export class BuildView {
   private scene: THREE.Scene; private geos = new Map<PlaceKind, THREE.BufferGeometry>(); private at = new Map<number, THREE.Mesh>();
@@ -51,6 +62,7 @@ export class BuildView {
   /** A fixed number of real lights, handed to the nearest lamps: adding lights would recompile every shader. */
   private lights: THREE.SpotLight[] = []; private glass: THREE.BufferGeometry | null = null; private cold = new THREE.MeshBasicMaterial({ color: 0x3a3d3e }); private hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.5) });
   private cords: THREE.Mesh | null = null; private cordKey = ''; private wedge: THREE.Mesh;
+  private hemp = new THREE.MeshStandardMaterial({ color: 0xb59a68, roughness: 0.95 });
   beams: Beam[] = Array.from({ length: POOL }, () => ({ from: new THREE.Vector3(), dir: new THREE.Vector4() }));
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -65,22 +77,22 @@ export class BuildView {
     const lit = new Set(on.map(c => c.l.id)); for (const [id, m] of this.at) if (m.children[0]) (m.children[0] as THREE.Mesh).material = lit.has(id) ? this.hot : this.cold;
     this.lights.forEach((s, i) => {
       const c = on[i], b = this.beams[i]; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
-      const a = yawOf('flood', c.l.turn), h = Math.cos(FLOOD.tip); b.from.set(c.l.x + Math.sin(a) * 0.15, FLOOD.y, c.l.z + Math.cos(a) * 0.15); b.off = c.l.x - flat(c.l.x); lift(b.from); b.dir.set(Math.sin(a) * h, -Math.sin(FLOOD.tip), Math.cos(a) * h, 1);
+      const a = yawOf('flood', c.l.turn), tip = tipOf(level(c.l.x)), h = Math.cos(tip); b.from.set(c.l.x + Math.sin(a) * 0.15, FLOOD.y, c.l.z + Math.cos(a) * 0.15); b.off = c.l.x - flat(c.l.x); lift(b.from); b.dir.set(Math.sin(a) * h, -Math.sin(tip), Math.cos(a) * h, 1);
       const low = c.g.fuel <= 20 ? 0.7 + 0.3 * Math.sign(Math.sin(time * 13) + Math.sin(time * 7.3) + 0.6) : 1; // running on fumes
-      s.position.copy(b.from); s.target.position.set(b.from.x + b.dir.x * 5, b.from.y + b.dir.y * 5, b.from.z + b.dir.z * 5); s.intensity = (25 + 135 * dark) * low;
+      s.position.copy(b.from); s.target.position.set(b.from.x + b.dir.x * 5, b.from.y + b.dir.y * 5, b.from.z + b.dir.z * 5); s.intensity = (35 + 190 * dark) * low;
     });
     const key = cables.map(c => `${c.g.id}-${c.l.id}`).join(); if (key === this.cordKey) return; this.cordKey = key;
     if (this.cords) { this.scene.remove(this.cords); this.cords.geometry.dispose(); this.cords = null; } if (!cables.length) return;
     const geos = cables.map(({ g, l }) => { // cables lie loosely on the ground
-      const dx = l.x - g.x, dz = l.z - g.z, w = Math.sin(l.id * 2.4) * 0.12; const at = (k: number, o: number) => lift(new THREE.Vector3(g.x + dx * k - dz * o * w, 0.03, g.z + dz * k + dx * o * w));
+      const gx = flat(g.x), dx = flat(l.x) - gx, dz = l.z - g.z, w = Math.sin(l.id * 2.4) * 0.12, y0 = up(g.x, g.z), y1 = up(l.x, l.z); const at = (k: number, o: number) => new THREE.Vector3(gx + dx * k - dz * o * w, y0 + (y1 - y0) * k + 0.03, g.z + dz * k + dx * o * w);
       return new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(0, 0), at(0.25, 1), at(0.55, -0.7), at(0.8, 0.5), at(1, 0)]), 26, 0.017, 5);
     });
     this.cords = mesh(mergeGeometries(geos)!, this.cordMat, false); this.scene.add(this.cords);
   }
   private cordMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 });
   update(sim: Sim, time: number, fx: number, fz: number, dark: number) {
-    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); lift(m.position); if (b.kind === 'flood') m.add(new THREE.Mesh(this.glass ??= lampGlass(), this.cold)); this.at.set(id, m); this.scene.add(m); } m.visible = shown(b.x, b.z); this.wear(m, b); }
-    for (const [id, m] of this.at) if (!sim.builds.list.has(id)) { this.scene.remove(m); this.at.delete(id); }
+    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = b.kind === 'rope' ? mesh(hanging(sim, b), this.hemp) : mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); lift(m.position); if (b.kind === 'flood') m.add(new THREE.Mesh(this.glass ??= lampGlass(), this.cold)); this.at.set(id, m); this.scene.add(m); } if (b.kind === 'rope') { m.rotation.y = yawOf('rope', b.turn); continue; } m.visible = shown(b.x, b.z); this.wear(m, b); }
+    for (const [id, m] of this.at) if (!sim.builds.list.has(id)) { this.scene.remove(m); if (m.material === this.hemp) m.geometry.dispose(); this.at.delete(id); }
     for (const b of sim.builds.list.values()) if (b.kind === 'generator') { const m = this.at.get(b.id)!; m.position.y = up(b.x, b.z) + (b.on ? Math.abs(Math.sin(time * 47)) * 0.008 : 0); }
     this.power(sim, time, fx, fz, dark);
   }

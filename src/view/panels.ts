@@ -15,7 +15,7 @@ import { TEAM } from './team.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Things you can put up, in the order N goes through them. */
-export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood'] as PlaceKind[]).filter(k => countOf(p.inv, k));
+export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood', 'rope'] as PlaceKind[]).filter(k => countOf(p.inv, k));
 
 export class Panels {
   /** What the player is about to put up. */
@@ -46,7 +46,7 @@ export class Panels {
     });
     ($('tp') as HTMLSelectElement).addEventListener('change', e => { const s = e.target as HTMLSelectElement, p = sim.map.pois[+s.value]; if (p) this.queue.push({ c: 'dev', op: 'tp', a: p.x, b: p.z }); s.value = ''; s.blur(); });
     $('mapcv').addEventListener('pointerdown', e => {
-      if (e.button === 1) return; // the middle button pings
+      if (e.button === 1) return;
       const r = (e.target as HTMLElement).getBoundingClientRect(), x = ((e.clientX - r.left) / r.width - 0.5) * 512, z = ((e.clientY - r.top) / r.height - 0.5) * 512;
       if (e.shiftKey && this.dev) { this.queue.push({ c: 'dev', op: 'tp', a: x, b: z }); return; }
       this.marker = e.button === 2 || (this.marker && Math.hypot(this.marker.x - x, this.marker.z - z) < 9) ? null : { x, z };

@@ -4,7 +4,7 @@
 // and how a bullet or a glance passes from one to the next. Drawing puts each storey back where it belongs (view/storeys.ts).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CELL, GRID, GROUPS, ROWS, STRIDE, type Mat } from './config.ts';
-import { CONTAINERS, rareFinds, rollLoot, type ContainerKind } from './items.ts';
+import { CONTAINERS, makeItem, rareFinds, rollLoot, type ContainerKind } from './items.ts';
 import type { Corpse } from './ragdoll.ts';
 import { Rng } from './rng.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
@@ -15,11 +15,14 @@ import { tileOf } from './tiles.ts';
 import type { Building } from './worldgen.ts';
 
 /** Steps are STEPS cells long and two wide, along an outside wall. Near the top you pass to the storey above. */
-const LC = OFF / CELL, STEPS = 7, RUN = STEPS * CELL, UP = RUN - 0.3, DOWN = RUN - 0.5;
-export interface Stairs { b: Tall; /** the storey they start on */ k: number; axis: 'x' | 'z'; dir: 1 | -1; /** along the axis: where they start */ at: number; /** across it: the near and far side */ lo: number; hi: number; /** which side the open banister is on */ open: 'lo' | 'hi'; /** broken */ gone: boolean; cols: RAPIER.Collider[]; /** cells it closes off, cells whose floor holds it up, and the ends of it */ solid: number[]; rest: number[]; ends: number[] }
-export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; stairs: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[] }
+const LC = OFF / CELL, STEPS = 7, RUN = STEPS * CELL, UP = RUN - 0.45, DOWN = RUN - 0.5; // UP well short of the wall behind the top step: a body stops 0.27 m from that
+/** A fire escape's second flight starts this many cells after the first. What stairs can take: timber, and iron. */
+export const TIMBER = 700;
+const FLIGHT = STEPS + 3, IRON = 1200, BAR_HP = 420;
+export interface Stairs { b: Tall; /** the storey they start on */ k: number; axis: 'x' | 'z'; dir: 1 | -1; /** along the axis: where they start */ at: number; /** across it: the near and far side */ lo: number; hi: number; /** which side the open banister is on */ open: 'lo' | 'hi'; /** broken */ gone: boolean; cols: RAPIER.Collider[]; frame: RAPIER.Collider[]; /** cells it closes off, cells whose floor holds it up, and the ends of it */ solid: number[]; rest: number[]; ends: number[]; plan: Plan; hp: number; /** a flight of a fire escape, and the landing at its top */ metal: boolean; deck: number[]; shed: boolean; /** broken or rebuilt by somebody: for whoever joins later */ told: boolean; /** cells for a barricade, at the foot and at the top */ bars: [number[], number[]] }
+export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[] }
 type Side = 'n' | 's' | 'e' | 'w';
-interface Plan { side: Side; a0: number; dir: 1 | -1 }
+interface Plan { side: Side; a0: number; dir: 1 | -1; /** on the outside of the wall */ out?: boolean }
 interface Room { x0: number; z0: number; x1: number; z1: number }
 
 const KINDS: Partial<Record<Building['kind'], { p: number; min: number; zeds: [number, number]; rooms: ContainerRoom[] }>> = {
@@ -30,7 +33,14 @@ type ContainerRoom = 'bedroom' | 'bath' | 'study' | 'stock' | 'office' | 'locker
 /** One in this many tall buildings has a third floor, and every tile with one big enough has at least one. */
 const THIRD = 0.16;
 /** Floors come down in squares of this many cells. weak: once the walls below have lost this much of what holds a square up, it goes. */
-const PANEL = 2, WEAK = 0.45, SPAN = 6;
+const PANEL = 2, WEAK = 0.45, SPAN = 6; /** Cells of loose floor that one cell of wall can carry on its own. */ const HOLDS = 24;
+/** Seconds of fire, added up over its cells, before a square of floorboards burns through. */
+const BURNT = 44;
+/** Ground types of a flat roof and of iron grating: both outdoors. */
+export const ROOFING = 12, GRATE = 3;
+export const timber = (b: Tall) => b.kind === 'house' || b.kind === 'store';
+/** Ways a rope can hang, as steps from cell to cell. */
+const HANG = [1, -1, STRIDE, -STRIDE];
 
 export class Floors {
   sim: Sim; list: Tall[] = [];
@@ -44,6 +54,13 @@ export class Floors {
   gates = new Map<number, number[]>();
   /** Which tall building stands over a ground cell. */
   over = new Map<number, Tall>();
+  /** The ground under a fire escape. */
+  porch = new Map<number, Tall>();
+  /** Where stairs can be barricaded. */
+  bars = new Map<number, { s: Stairs; top: boolean }>();
+  /** Stairs broken or rebuilt that the clients haven't heard about: building, which flight, broken or not. */
+  turned: number[] = [];
+  private heat = new Map<number, number>();
   /** Squares of floor that have come down, by their first cell, and those the clients haven't heard about yet. */
   fallen = new Set<number>(); moved: number[] = [];
   /** Squares about to come down, and in how many seconds. */
@@ -54,6 +71,8 @@ export class Floors {
 
   // --- where things are ---
   tallAt(x: number, z: number) { return this.over.get(cellAt(flat(x), z)); }
+  /** The tall building here, its fire escape included. */
+  whose(x: number, z: number) { const c = cellAt(flat(x), z); return this.over.get(c) ?? this.porch.get(c); }
   windows(b: Tall) { return b.wins ??= this.sim.st.windows.filter(w => level(w.x) && this.tallAt(w.x, w.z) === b); }
   /** Something to stand on here? */
   floorAt(x: number, z: number) { if (!level(x)) return true; const c = cellAt(x, z); return this.ground.has(c) && !this.hole.has(c); }
@@ -85,14 +104,19 @@ export class Floors {
     if (!this.list.length) return null;
     const k = level(p.x); let t = Infinity, dx = 0, dy = 0;
     if (k && d.y < 0 && p.y >= 0) { t = p.y / -d.y; dx = -OFF; dy = STOREY; } else if (d.y > 0 && k < TOP && p.y <= STOREY) { t = (STOREY - p.y) / d.y; dx = OFF; dy = -STOREY; }
-    if (t < max && this.sim.indoors(flat(p.x + d.x * t), p.z + d.z * t)) dx = NaN;
+    if (t < max && this.shut2(p.x + d.x * t, p.z + d.z * t, d.y < 0 ? k : k + 1)) dx = NaN;
     const g = this.gate(p.x, p.z, d.x, d.z, Math.min(max, t)); if (g) return g;
     return t < max ? { t: t + 1e-4, dx, dy } : null;
   }
+  /** Is there a floor (or a roof) in the way of going between storey u and the one below it? */
+  private shut2(x: number, z: number, u: number) {
+    const b = this.tallAt(x, z); if (!b) return this.sim.indoors(flat(x), z);
+    return u <= b.top ? this.ground.has(cellAt(flat(x) + u * OFF, z)) : u === b.top + 1 && !b.roof;
+  }
   /** Where a line passes the top of a staircase: from there on it is on the other storey. */
   private gate(x: number, z: number, dx: number, dz: number, max: number) {
-    const b = this.tallAt(x, z); if (!b || b.down) return null; const k = level(x);
-    for (const s of b.stairs) {
+    const b = this.whose(x, z); if (!b || b.down) return null; const k = level(x);
+    for (const s of this.over.has(cellAt(flat(x), z)) ? b.stairs : b.escape) {
       if (s.gone || k !== s.k && k !== s.k + 1) continue;
       const up = k === s.k, u = s.axis === 'x' ? flat(x) : z, v = s.axis === 'x' ? z : flat(x), du = (s.axis === 'x' ? dx : dz) * s.dir, dv = s.axis === 'x' ? dz : dx;
       if (up ? du <= 1e-6 : du >= -1e-6) continue;
@@ -105,19 +129,20 @@ export class Floors {
   sees(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
     const j = level(bx), i = level(ax), b = this.tallAt(ax, az);
     if (b && b === this.tallAt(bx, bz)) {
-      if (Math.abs(i - j) > 1) return false;
-      const dx = flat(bx) - flat(ax), dz = bz - az, l = Math.hypot(dx, dz); if (l < 0.05) return false;
-      const g = this.gate(ax, az, dx / l, dz / l, l); if (!g || level(ax + g.dx) !== j) return false;
-      const y = (d: number) => ay + (by - ay) * d / l, mx = ax + dx / l * g.t, mz = az + dz / l * g.t;
-      return this.clear(ax, ay, az, mx, y(g.t), mz) && this.clear(mx + g.dx, y(g.t), mz, bx, by, bz);
+      const dx = flat(bx) - flat(ax), dz = bz - az, l = Math.hypot(dx, dz), g = l < 0.05 || Math.abs(i - j) > 1 ? null : this.gate(ax, az, dx / l, dz / l, l);
+      if (g && level(ax + g.dx) === j) {
+        const y = (d: number) => ay + (by - ay) * d / l, mx = ax + dx / l * g.t, mz = az + dz / l * g.t;
+        if (this.clear(ax, ay, az, mx, y(g.t), mz) && this.clear(mx + g.dx, y(g.t), mz, bx, by, bz)) return true;
+      }
+      if (!b.left.some((n, k) => n < b.full[k])) return false; // only through a hole in the floor
     }
     const o = this.out(ax, ay, az, flat(bx) - flat(ax), bz - az), q = this.out(bx, by, bz, flat(ax) - flat(bx), az - bz); if (o) { ax = o.x; az = o.z; } if (q) { bx = q.x; bz = q.z; }
     const dx = flat(bx) - flat(ax), dy = by + j * STOREY - ay - i * STOREY, dz = bz - az, l = Math.hypot(dx, dy, dz), d = { x: dx / l, y: dy / l, z: dz / l }, p = { x: ax, y: ay, z: az };
     let left = l;
     for (let n = 0; n < 5; n++) {
-      const h = this.hop(p, d, left), t = h ? h.t : left;
+      const h = this.hop(p, d, left), t = h ? h.t : left; if (h && h.dx !== h.dx) return false;
       if (!this.clear(p.x, p.y, p.z, p.x + d.x * t, p.y + d.y * t, p.z + d.z * t)) return false;
-      if (!h) return level(p.x) === j; if (h.dx !== h.dx) return false;
+      if (!h) return level(p.x) === j;
       p.x += d.x * t + h.dx; p.y += d.y * t + h.dy; p.z += d.z * t; left -= t;
     }
     return false;
@@ -126,17 +151,12 @@ export class Floors {
   out(x: number, y: number, z: number, dx: number, dz: number) {
     if (!level(x) || y < 1.1) return null; const l = Math.hypot(dx, dz); if (l < 1e-6) return null; const { st } = this.sim;
     for (let t = 0.1; t < 1.05; t += 0.1) {
-      const c = cellAt(x + dx / l * t, z + dz / l * t), w = st.windowAt.get(c); if (!w) { if (st.cells.has(c)) return null; continue; }
-      if (st.obstacle(c) !== 'vault') return null;
+      const c = cellAt(x + dx / l * t, z + dz / l * t), w = st.windowAt.get(c), o = st.obstacle(c);
+      if (o === 'free') { if (this.ground.has(c)) continue; if (t > 0.65) return null; return { x: x + dx / l * (t + 0.05), z: z + dz / l * (t + 0.05), w: undefined }; } // over the edge of a floor
+      if (o !== 'vault') return null;
       for (let u = t + 0.1; u < t + 0.9; u += 0.05) { const a = x + dx / l * u, b = z + dz / l * u; if (!this.ground.has(cellAt(a, b))) return { x: a + dx / l * 0.05, z: b + dz / l * 0.05, w }; } return null;
     }
     return null;
-  }
-  /** Right up against a window, a hole or an edge, facing it? Only then do you look down. */
-  brink(x: number, z: number, dx: number, dz: number) {
-    if (!level(x)) return false; const l = Math.hypot(dx, dz) || 1, { st } = this.sim;
-    for (let t = 0.1; t < 0.51; t += 0.05) { const c = cellAt(x + dx / l * t, z + dz / l * t); if (!this.ground.has(c)) return true; if (st.windowAt.has(c)) return st.obstacle(c) === 'vault'; if (st.cells.has(c)) return false; }
-    return false;
   }
   private clear(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
     const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.hypot(dx, dy, dz); return l < 0.06 || !this.sim.castRay(ax, ay, az, dx / l, dy / l, dz / l, l - 0.05, GROUPS.qSight);
@@ -144,7 +164,7 @@ export class Floors {
 
   // --- falling ---
   /** Part of a wall broke: see what it was holding up. */
-  strain(s: Structure) { const b = this.sids.get(s.id); if (b) { const j = b.sids.indexOf(s.id); if (j < b.floors - 1) this.weak.add(b.id * 4 + j); } }
+  strain(s: Structure) { const b = this.sids.get(s.id); if (b) { const j = b.sids.indexOf(s.id); if (j < b.top) this.weak.add(b.id * 4 + j); } }
   /** How well each square of storey k is held up by the walls below it. fresh: as it was built. */
   private held(b: Tall, k: number, fresh: boolean) {
     const { st } = this.sim, posts: [number, number, number][] = [], out = new Map<number, number>();
@@ -160,8 +180,20 @@ export class Floors {
       if (!this.sound.has(this.panel(b, k, b.x0, b.z0))) for (const [p, h] of this.held(b, k, true)) this.sound.set(p, h);
       for (const [p, h] of this.held(b, k, false)) if (!this.fallen.has(p) && !this.due.has(p) && h < this.sound.get(p)! * WEAK) { this.due.set(p, this.sim.rng.range(0.5, 1.1)); if (first) this.groan(p); first = false; }
     }
+    for (const w of this.weak) this.adrift(this.list[w >> 2], (w & 3) + 1);
     this.weak.clear();
   }
+  /** Bits of a floor that are cut off from every wall under them come down too: nothing hangs in the air. */
+  private adrift(b: Tall, k: number) {
+    if (!b.left[k]) return; const { st } = this.sim, seen = new Set<number>();
+    for (const c0 of this.cells(b, k)) {
+      if (seen.has(c0) || !this.stands(c0)) continue; const bit = [c0]; seen.add(c0); let posts = 0;
+      for (const c of bit) { const l = st.cells.get(c - LC); if (l && (l[ROWS - 1] || l[ROWS - 2])) posts++; for (const s of [1, -1, STRIDE, -STRIDE]) { const n = c + s; if (!seen.has(n) && this.stands(n) && this.tallAt(cellX(n), cellZ(n)) === b) { seen.add(n); bit.push(n); } } }
+      if (posts * HOLDS >= bit.length) continue; const a = st.lastBreak, x = a ? flat(a.x) : flat(cellX(c0)), z = a ? a.z : cellZ(c0), dist = (p: number) => Math.hypot(flat(cellX(p)) - x, cellZ(p) - z), least = Math.min(...bit.map(dist)); // spreading from where it was cut off
+      for (const p of new Set(bit.map(c => this.panel(b, k, cellX(c), cellZ(c))))) if (!this.fallen.has(p) && !this.due.has(p)) this.due.set(p, 0.2 + Math.max(0, dist(p) - least) * 0.09 + this.sim.rng.range(0, 0.2));
+    }
+  }
+  private stands(c: number) { return this.ground.has(c) && !this.hole.has(c); }
   /** Timber giving way: a moment's warning. */
   private groan(p: number) { this.sim.emit({ t: 'sound', id: 'creak', x: cellX(p), z: cellZ(p) }); this.sim.noise(cellX(p), cellZ(p), 14); }
   /** Bring down the floor within r of a spot upstairs. */
@@ -170,6 +202,52 @@ export class Floors {
     for (const p of this.panels(b, k)) { const d = Math.hypot(cellX(p) + 0.25 - x, cellZ(p) + 0.25 - z); if (d < r && !this.fallen.has(p)) { this.due.set(p, Math.min(this.due.get(p) ?? 99, wait + d * 0.12 + this.sim.rng.range(0, 0.12))); n++; } }
     if (n) this.groan(cellAt(x, z)); return n;
   }
+  /** An explosion opens the floor under it and the one overhead, and breaks stairs. */
+  blast(x: number, y: number, z: number, r: number, dmg: number) {
+    if (!this.sim.auth || !this.list.length) return; const k = level(x), b = this.tallAt(x, z), u = flat(x);
+    if (b) { const f = timber(b) ? 1 : 0.75; if (k && y < 1.4) this.cave(x, z, r * 0.25 * f, 0.05); if (k < b.top) this.cave(x + OFF, z, r * (y > 1 ? 0.25 : 0.16) * f, 0.1); }
+    for (const q of this.list) if (q.x0 - 4 < u && q.x1 + 4 > u && q.z0 - 4 < z && q.z1 + 4 > z) for (const s of [...q.stairs, ...q.escape]) if (k === s.k || k === s.k + 1) {
+      const a = s.axis === 'x' ? u : z, v = s.axis === 'x' ? z : u, d = Math.hypot(Math.max(0, -(a - s.at) * s.dir, (a - s.at) * s.dir - RUN), Math.max(0, s.lo - v, v - s.hi)); if (d < r * 0.35) this.hurt(s, dmg * 5 * (1 - d / (r * 0.35)));
+    }
+  }
+  /** Fire in a cell for a while: boards burn through under it, more slowly over it, and so do wooden stairs. */
+  char(c: number, secs: number) {
+    const x = cellX(c), z = cellZ(c), b = this.tallAt(x, z); if (!b || !timber(b) || b.down) return; const k = levelOf(c), s = this.lane.get(c); if (s && !s.metal) this.hurt(s, secs * 4);
+    for (const [j, w] of [[k, 1], [k + 1, 0.5]]) {
+      if (j < 1 || j > b.top - (b.roof ? 1 : 0)) continue; const p = this.panel(b, j, x, z); if (this.fallen.has(p) || this.due.has(p)) continue;
+      const h = (this.heat.get(p) ?? 0) + secs * w; this.heat.set(p, h); if (h > BURNT) { this.due.set(p, this.sim.rng.range(0.4, 1.4)); this.groan(p); }
+    }
+  }
+  /** Damage to a staircase. */
+  hurt(s: Stairs, dmg: number) { if (s.gone || !this.sim.auth) return; const full = s.metal ? IRON : TIMBER, was = s.hp; s.hp -= dmg; if (s.hp <= 0) this.snap(s); else if (s.hp < full / 2 && was >= full / 2) this.groan(s.rest[0]); }
+  /** Can these stairs be put back? Only while there is floor at the top for them to reach. */
+  mendable(s: Stairs) { return s.gone && !s.metal && !s.b.down && [1, 2].every(d => this.ground.has(this.cell(s.b, s.plan, s.k + 1, STEPS, d))) && (!s.k || this.ground.has(this.cell(s.b, s.plan, s.k, -1, 1))); }
+  /** Somebody in the space the steps would take. */
+  crowded(s: Stairs) { const at = new Set<number>(s.solid); for (let i = 0; i <= STEPS; i++) for (const d of [1, 2]) at.add(this.cell(s.b, s.plan, s.k, i, d)); return [...this.sim.players.values(), ...this.sim.zombies].some(q => q.alive && at.has(cellAt(q.x, q.z))); }
+  mend(s: Stairs) { if (!s.gone) return; this.fit(s); s.b.rev++; this.sim.nav.touch(s.solid); this.sim.nav.price([...s.rest, ...this.steps(s)]); this.tell(s); }
+  private tell(s: Stairs) { s.told = true; if (this.sim.auth) this.turned.push(...this.wire(s)); }
+  private wire(s: Stairs) { return [s.b.id, s.metal ? 10 + s.b.escape.indexOf(s) : s.b.stairs.indexOf(s), s.gone ? 1 : 0]; }
+  /** Every staircase somebody broke or rebuilt, for a client that joins late; and what a client does with such a list. */
+  allTurned() { return this.list.flatMap(b => [...b.stairs, ...b.escape].filter(s => s.told).flatMap(s => this.wire(s))); }
+  turn(l: number[], old = false) { for (let i = 0; i < l.length; i += 3) { const b = this.list[l[i]], s = l[i + 1] >= 10 ? b?.escape[l[i + 1] - 10] : b?.stairs[l[i + 1]]; if (!s) continue; if (l[i + 2] && !s.gone) this.snap(s, old); else if (!l[i + 2] && s.gone) this.mend(s); } }
+
+  // --- ropes ---
+  /** Where a rope tied here and hung this way comes down: the cell in the air, the cell at the foot, and how far down that is. */
+  hang(c: number, turn: number) {
+    const d = HANG[turn], { st } = this.sim; if (!this.ground.has(c)) return null;
+    for (let i = 1; i < 4; i++) {
+      const n = c + d * i; if (this.ground.has(n)) { if (st.obstacle(n) !== 'vault') return null; continue; }
+      let q = n, h = 0; while (levelOf(q) > 0 && !this.ground.has(q)) { q -= LC; h += STOREY; } const w = this.sim.nav.cost.at(q); return h && w > 0 && w <= 2 && !this.lane.has(q) ? { foot: q, h } : null;
+    }
+    return null;
+  }
+  /** The ledge or window in front of somebody looking this way, if there is one: where to tie a rope, and which way it hangs. */
+  ledge(x: number, z: number, dx: number, dz: number) {
+    if (!level(x)) return null; const turn = Math.abs(dx) > Math.abs(dz) ? dx > 0 ? 0 : 1 : dz > 0 ? 2 : 3; let c = cellAt(x, z);
+    for (let i = 0; i < 3; i++) { if (this.lane.has(c) || this.sim.st.obstacle(c) !== 'free') return null; const h = this.hang(c, turn); if (h) return { c, turn, ...h }; c += HANG[turn]; }
+    return null;
+  }
+
   /** Bring things down when their time is up. Servers only: clients are told which squares went. */
   private crumble(dt: number) {
     if (this.weak.size && this.sim.tick % 6 === 0) this.inspect(); if (!this.due.size) return;
@@ -190,16 +268,18 @@ export class Floors {
     for (const [b, ks] of hit) {
       b.rev++; for (const k of ks) this.slab(b, k); b.down = !b.left.some((n, k) => k > 0 && n > 0);
       for (const s of b.stairs) if (!s.gone && (s.rest.some(c => !this.ground.has(c) && level(cellX(c)) > 0) || b.left[s.k + 1] < b.full[s.k + 1] * 0.7)) this.snap(s, old);
+      b.escape.forEach((s, i) => { if (!s.shed && (b.left[s.k + 1] < b.full[s.k + 1] * 0.5 || b.escape[i - 1]?.shed)) this.shed(s, old); });
     }
     sim.nav.price(price);
     const on = (x: number, z: number) => level(x) > 0 && here.has(cellAt(x, z));
     for (const q of [...sim.props.map(p => p.body), ...sim.debris.map(d => d.body)]) { const t = q.translation(); if (on(t.x, t.z)) q.wakeUp(); }
     for (const c of sim.corpses) if (!c.bodies && on(c.pose.p[1].x, c.pose.p[1].z)) this.drop(c);
-    if (!sim.auth) return;
+    if (!sim.auth) return; for (const [b, ks] of hit) for (const k of ks) this.weak.add(b.id * 4 + k - 1);
     for (const c of here) { for (const q of [...st.cells.get(c) ?? []]) if (q) st.breakBlock(q, 0, 0, true); const d = st.doorAt.get(c); if (d?.alive) st.damageDoor(d, 1e9, 0, 0); }
     for (const c of sim.containers) if (!c.gone && on(c.x, c.z)) { for (const i of c.items) sim.dropItem(i, c.x, c.z); sim.removeContainer(c); }
     for (const g of [...sim.ground]) if (on(g.x, g.z)) { sim.ground.splice(sim.ground.indexOf(g), 1); sim.dropItem(g.item, g.x, g.z); }
     for (const u of [...sim.builds.list.values()]) if (on(u.x, u.z)) sim.builds.damage(u, 1e9, 0, 0);
+    for (const c of here) { const f = sim.fire.flames.get(c); if (f && sim.rng.next() < 0.4) sim.fire.catch(c - LC, f.owner); } // burning boards land somewhere
     sim.fire.gone(here);
     // Whoever is underneath gets it on the head.
     const under = (x: number, z: number) => here.has(cellAt(x + OFF, z));
@@ -211,15 +291,24 @@ export class Floors {
   private drop(c: Corpse) { let n = 0; do n++; while (level(c.pose.p[1].x) - n > 0 && !this.floorAt(c.pose.p[1].x - n * OFF, c.pose.p[1].z)); for (const q of c.pose.p) q.x -= n * OFF; }
   /** A staircase breaks: nobody gets up or down that way, and whoever is on it falls. */
   private snap(s: Stairs, old = false) {
-    const { sim } = this, price: number[] = [...s.solid]; s.gone = true; s.b.rev++;
+    const { sim } = this, price: number[] = [...s.solid]; s.gone = true; s.b.rev++; this.tell(s);
+    for (const l of s.bars) for (const c of l) if (sim.auth) for (const q of [...sim.st.cells.get(c) ?? []]) if (q) sim.st.breakBlock(q, 0, 0, true);
     for (const p of sim.players.values()) if (this.lane.get(cellAt(p.x, p.z)) === s && level(p.x) === s.k && p.high <= 0) { p.high = this.h(p.x, p.z); p.highV = 0; }
     for (const z of sim.zombies) if (sim.auth && this.lane.get(cellAt(z.x, z.z)) === s && level(z.x) === s.k) { z.high = this.h(z.x, z.z); z.fall = 0.01; }
-    for (const [c, q] of this.lane) if (q === s) { this.lane.delete(c); price.push(c); if (this.hole.delete(c) || levelOf(c) > s.k) this.ground.delete(c); }
+    for (const [c, q] of this.lane) if (q === s) { this.lane.delete(c); price.push(c); if (this.hole.delete(c) || levelOf(c) > s.k || s.metal) this.ground.delete(c); }
     for (const c of s.ends) this.gates.delete(c); for (const c of s.solid) sim.st.solid.delete(c); for (const c of s.cols) sim.untag(c); s.cols = [];
-    sim.nav.price(price); for (const p of sim.props) p.body.wakeUp(); for (const d of sim.debris) d.body.wakeUp();
+    sim.nav.touch(s.solid); sim.nav.price(price); for (const p of sim.props) p.body.wakeUp(); for (const d of sim.debris) d.body.wakeUp();
     const at = (a: number) => { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; return s.axis === 'x' ? [u + s.k * OFF, v] : [v + s.k * OFF, u]; }, [mx, mz] = at(RUN / 2);
-    if (sim.auth) { sim.emit({ t: 'break', x: mx, y: 1.2, z: mz, mat: 'wood', size: 2.4 }); sim.noise(mx, mz, 22); }
-    if (!sim.headless && !old) for (let i = 1; i < 11; i++) { const [x, z] = at(RUN * i / 12), w = s.axis === 'x' ? [0.13, 0.48] : [0.48, 0.13]; sim.spawnDebris(x, Math.max(0.15, STOREY * i / 12), z, w[0], 0.03, w[1], 'wood', sim.rng.range(-0.7, 0.7), 0, sim.rng.range(-0.7, 0.7)); }
+    if (sim.auth) { sim.emit({ t: 'break', x: mx, y: 1.2, z: mz, mat: s.metal ? 'metal' : 'wood', size: 2.4 }); sim.noise(mx, mz, 22); }
+    if (!sim.headless && !old) for (let i = 1; i < 11; i++) { const [x, z] = at(RUN * i / 12), w = s.axis === 'x' ? [0.13, 0.48] : [0.48, 0.13]; sim.spawnDebris(x, Math.max(0.15, STOREY * i / 12), z, w[0], 0.03, w[1], s.metal ? 'metal' : 'wood', sim.rng.range(-0.7, 0.7), 0, sim.rng.range(-0.7, 0.7)); }
+  }
+
+  /** A fire escape's landing has nothing left to hang on. */
+  private shed(s: Stairs, old = false) {
+    const { sim } = this, on = new Set(s.deck); if (!s.gone) this.snap(s, old); s.shed = true; s.b.rev++;
+    for (const c of s.deck) this.ground.delete(c); for (const c of s.frame) sim.untag(c); s.frame = []; sim.nav.price(s.deck); if (!sim.auth) return;
+    for (const g of [...sim.ground]) if (on.has(cellAt(g.x, g.z))) { sim.ground.splice(sim.ground.indexOf(g), 1); sim.dropItem(g.item, g.x, g.z); }
+    const [c] = s.deck; sim.emit({ t: 'break', x: cellX(c), y: 0, z: cellZ(c), mat: 'metal', size: 2 }); sim.noise(cellX(c), cellZ(c), 24);
   }
 
   /** Loose things that have left an upstairs floor carry on falling on the storey below. A thrown grenade can also fly up into one. */
@@ -241,13 +330,15 @@ export class Floors {
   }
   /** Too little is left of a storey's walls: all of the floor above comes down, spreading from where it gave way. */
   collapse(s: Structure) {
-    const b = this.sids.get(s.id), { sim } = this; if (!b || !sim.auth) return; const from = b.sids.indexOf(s.id); if (from >= b.floors - 1 || !b.left[from + 1]) return;
+    const b = this.sids.get(s.id), { sim } = this; if (!b || !sim.auth) return; const from = b.sids.indexOf(s.id); if (from >= b.top || !b.left[from + 1]) return;
     const a = sim.st.lastBreak, x = a ? flat(a.x) : b.x0, z = a ? a.z : b.z0; let n = 0;
     for (const p of this.panels(b, from + 1)) if (!this.fallen.has(p)) { this.due.set(p, Math.min(this.due.get(p) ?? 99, 0.25 + Math.hypot(flat(cellX(p)) - x, cellZ(p) - z) * 0.09 + sim.rng.range(0, 0.2))); n++; }
     if (n) { this.groan(cellAt(x, z)); sim.emit({ t: 'collapse', n: 80, x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 }); sim.noise((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 45); }
   }
   /** The square of floor a spot belongs to. */
   private panel(b: Tall, k: number, x: number, z: number) { const X0 = Math.round(b.x0 * 2), Z0 = Math.round(b.z0 * 2), on = (v: number, o: number) => o + Math.floor((Math.floor(v * 2) - o) / PANEL) * PANEL; return idx(on(flat(x), X0) + k * LC, on(z, Z0)); }
+  /** The same for a spot in a tall building. */
+  panelAt(x: number, z: number) { return this.panel(this.tallAt(x, z)!, level(x), x, z); }
   private *panels(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z += PANEL) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x += PANEL) yield idx(x + k * LC, z); }
   private *square(b: Tall, p: number) { for (let j = 0; j < PANEL; j++) for (let i = 0; i < PANEL; i++) { const c = p + i + j * STRIDE; if (flat(cellX(c)) < b.x1 && cellZ(c) < b.z1) yield c; } }
   private *cells(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z++) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x++) yield idx(x + k * LC, z); }
@@ -268,25 +359,62 @@ export class Floors {
   }
   private build(q: Building, r: Rng, floors: number) {
     const { sim } = this, { st } = sim, low = st.structures.find(s => s.roof && !s.roof.slab && s.roof.x0 === q.x0 && s.roof.z0 === q.z0); if (!low) return;
-    const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, stairs: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [] };
+    const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [] };
     const first = this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
     for (const c of this.cells(b, 0)) this.over.set(c, b);
-    this.list.push(b); this.sids.set(low.id, b); this.lay(b, first, 0);
-    let below = first;
+    this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); this.lay(b, first, 0);
+    let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 ? this.outside(b, r, first) : [];
+    /** Inside the doors onto the fire escape: kept clear on every storey. */
+    const clear = (k: number) => esc.flatMap(p => [1, 2, 3].flatMap(d => [STEPS, STEPS + 1].map(i => this.cell(b, { ...p, out: false }, k, i, d))));
     for (let k = 1; k < floors; k++) {
-      const more = k < floors - 1 ? this.site(b, k, r, this.taken(b, below, k, true)) : null; if (k < floors - 1 && !more) b.floors = floors = k + 1;
-      this.storey(b, k, r, below, more); if (more) { this.lay(b, more, k); below = more; }
+      const last = k === floors - 1, more = !last || flatTop ? this.site(b, k, r, new Set([...this.taken(b, below, k, true), ...clear(k)])) : null; if (!last && !more) b.floors = floors = k + 1; b.roof = last && !!more;
+      this.storey(b, k, r, below, more, esc[k - 1] ?? null); if (more) { this.lay(b, more, k); below = more; }
     }
+    b.top = b.floors - 1 + (b.roof ? 1 : 0); if (b.roof) this.crown(b, r, below);
+    esc.slice(0, b.floors - 1).forEach((p, k) => this.lay(b, p, k));
     const up = b.floors - 1, old = low.roof!, top = st.structures[b.sids[up]];
-    top.roof = { ...old, x0: old.x0 + up * OFF, x1: old.x1 + up * OFF, total: top.ring, gone: false }; // the roof goes on the top storey
+    if (b.roof) top.roof = { ...old, x0: old.x0 + up * OFF, x1: old.x1 + up * OFF, total: top.ring, gone: false, slab: true }; // you stand on it
+    else top.roof = { ...old, x0: old.x0 + up * OFF, x1: old.x1 + up * OFF, total: top.ring, gone: false }; // the roof goes on the top storey
     for (let k = 0; k < up; k++) { const s = st.structures[b.sids[k]]; s.roof ??= { ...old, x0: old.x0 + k * OFF, x1: old.x1 + k * OFF, total: s.ring, gone: false }; s.roof.slab = true; }
-    sim.nav.price([...this.cells(b, 0)]);
-    for (let k = 1; k < b.floors; k++) { const i = tileOf(b.x0 + k * OFF), i1 = tileOf(b.x1 + k * OFF), j = tileOf(b.z0), j1 = tileOf(b.z1); for (let u = i; u <= i1; u++) for (let v = j; v <= j1; v++) if (!sim.nav.cost.has(u, v)) sim.nav.cost.set(u, v, new Uint8Array(GRID * GRID)); sim.nav.price([...this.cells(b, k)]); }
+    const out = b.escape.flatMap(s => [...s.solid, ...s.deck, ...s.rest, ...this.steps(s)]); sim.nav.price(this.cells(b, 0)); sim.nav.touch(out.filter(c => !levelOf(c))); // what stands beside a fire escape is cramped too
+    for (let k = 1; k <= b.top; k++) { const e = b.escape.length ? 2 : 0, i = tileOf(b.x0 - e + k * OFF), i1 = tileOf(b.x1 + e + k * OFF), j = tileOf(b.z0 - e), j1 = tileOf(b.z1 + e); for (let u = i; u <= i1; u++) for (let v = j; v <= j1; v++) if (!sim.nav.cost.has(u, v)) sim.nav.cost.set(u, v, new Uint8Array(GRID * GRID)); sim.nav.price([...this.cells(b, k), ...out.filter(c => levelOf(c) === k)]); }
   }
-  /** A cell of a staircase plan: i along it from the first step, d inwards from the wall. */
+  /** A cell of a staircase plan: i along it from the first step, d inwards from the wall (outwards for a fire escape). */
   private cell(b: Tall, p: Plan, k: number, i: number, d: number) {
+    if (p.out) d = -d;
     const X0 = Math.round(b.x0 * 2), Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1, Z1 = Math.round(b.z1 * 2) - 1, a = p.a0 + p.dir * i;
     const [x, z] = p.side === 'n' ? [a, Z0 + d] : p.side === 's' ? [a, Z1 - d] : p.side === 'w' ? [X0 + d, a] : [X1 - d, a]; return idx(x + k * LC, z);
+  }
+  /** The cells of its steps, on both storeys. */
+  private steps(s: Stairs) { const l: number[] = []; for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) l.push(this.cell(s.b, s.plan, s.k, i, d), this.cell(s.b, s.plan, s.k + 1, i, d)); return l; }
+  /** Somewhere along the outside for a fire escape: two flights one after the other, with a door onto each landing. */
+  private outside(b: Tall, r: Rng, first: Plan): Plan[] {
+    const { sim } = this, { st } = sim, X0 = Math.round(b.x0 * 2), Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1, Z1 = Math.round(b.z1 * 2) - 1, inner = this.taken(b, first, 0, true), all: Plan[] = [], end = FLIGHT + STEPS + 1;
+    for (const c of this.taken(b, first, 0, false)) inner.add(c);
+    for (const side of ['n', 's', 'e', 'w'] as Side[]) { const x = side === 'n' || side === 's', lo = x ? X0 : Z0, hi = x ? X1 : Z1; for (let a = lo; a <= hi; a++) for (const dir of [1, -1] as const) if (a + dir * end >= lo + 1 && a + dir * end <= hi - 1) all.push({ side, a0: a, dir, out: true }); }
+    r.shuffle(all); const things = [...sim.map.trees, ...sim.map.rocks].filter(t => t.x > b.x0 - 4 && t.x < b.x1 + 4 && t.z > b.z0 - 4 && t.z < b.z1 + 4), ti = tileOf(b.x0), tj = tileOf(b.z0);
+    find: for (const p of all) {
+      const q = { ...p, a0: p.a0 + p.dir * FLIGHT };
+      for (const f of [p, q]) for (const i of [STEPS, STEPS + 1]) for (const d of [1, 2, 3]) if (inner.has(this.cell(b, { ...f, out: false }, 0, i, d))) continue find;
+      for (let i = -2; i <= end + 1; i++) for (let d = 0; d <= 3; d++) {
+        const c = this.cell(b, p, 0, i, d), x = cellX(c), z = cellZ(c); if (!d) { if (i > -2 && i <= STEPS + 1 && st.doorAt.has(c)) continue find; continue; }
+        if (st.obstacle(c) !== 'free' || st.cells.has(c) || sim.indoors(x, z) || this.over.has(c) || this.porch.has(c) || tileOf(x) !== ti || tileOf(z) !== tj || things.some(t => Math.hypot(t.x - x, t.z - z) < 0.9)) continue find;
+      }
+      for (let i = 0; i <= end; i += 3) { const c = this.cell(b, p, 0, i, 2), x = cellX(c), z = cellZ(c); if (sim.stream.at(x, z).props.some(o => Math.hypot(o.x - x, o.z - z) < 1.6)) continue find; }
+      return [p, q];
+    }
+    return [];
+  }
+  /** A flat roof to stand on: a low parapet, and now and then somebody's lookout. */
+  private crown(b: Tall, r: Rng, below: Plan) {
+    const { sim } = this, { st } = sim, k = b.top, sh = k * LC, X0 = Math.round(b.x0 * 2) + sh, Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1 + sh, Z1 = Math.round(b.z1 * 2) - 1, low = st.structures[b.sids[0]], mat: Mat = st.plan.get(idx(X0 - sh, Z0))![0].mat, spec: WallSpec = new Map();
+    const add = (c: number, x: boolean) => { const o = spec.get(c); if (o) { o.x = o.z = true; return; } spec.set(c, { mat, x, z: !x, ext: true, rows: Array.from({ length: ROWS }, (_, y) => y === 0) }); };
+    for (let x = X0; x <= X1; x++) { add(idx(x, Z0), true); add(idx(x, Z1), true); } for (let z = Z0; z <= Z1; z++) { add(idx(X0, z), false); add(idx(X1, z), false); }
+    const s = st.build(spec, low.tint); b.sids[k] = s.id; this.sids.set(s.id, b); for (const c of this.cells(b, k)) this.ground.set(c, ROOFING); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
+    const stay = this.taken(b, below, k, true), used: { x: number; z: number }[] = [];
+    const spot = () => { for (let t = 0; t < 30; t++) { const x = r.range(b.x0 + 1.4, b.x1 - 1.4) + k * OFF, z = r.range(b.z0 + 1.4, b.z1 - 1.4); let ok = !used.some(q => Math.hypot(q.x - x, q.z - z) < 2.2); for (let j = -3; ok && j <= 3; j++) for (let i = -3; i <= 3; i++) if (stay.has(cellAt(x + i / 2, z + j / 2))) ok = false; if (ok) { const p = { x, z }; used.push(p); return p; } } return null; };
+    for (let i = 1 + r.int(3); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('crate', p.x, p.z, r.range(0, 1.5)); }
+    if (r.next() < 0.4) for (const c of ['ammobox', 'duffel'] as ContainerKind[]) { const p = spot(); if (p) sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))).items.push(...c === 'duffel' ? [makeItem('rope')] : []); }
   }
   /** Every cell a staircase needs. up: as it lies on the storey it reaches. */
   private taken(b: Tall, p: Plan, k: number, up: boolean) { const s = new Set<number>(); for (let i = up ? -1 : -3; i <= STEPS + (up ? 3 : 1); i++) for (let d = 1; d <= 3; d++) s.add(this.cell(b, p, k, i, d)); return s; }
@@ -321,6 +449,22 @@ export class Floors {
     for (const c of seen) { const x = cellX(c), z = cellZ(c); if (x < b.x0 - 0.5 || x > b.x1 || z < b.z0 - 0.5 || z > b.z1) return true; for (const s of [1, -1, STRIDE, -STRIDE]) if (!seen.has(c + s) && wide(c + s)) seen.add(c + s); }
     return false;
   }
+  /** Take out whatever furniture stands on the way from the street to the first step: as little as possible. */
+  private clearWay(b: Tall, p: Plan) {
+    const { st } = this.sim, bar = new Set(this.shut(b, p, 0)), props = this.stored(b); for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) bar.add(this.cell(b, p, 0, i, d));
+    const four = (c: number) => [c, c + 1, c + STRIDE, c + STRIDE + 1], wide = (c: number) => four(c).every(q => { const o = st.obstacle(q); return (o === 'free' || o === 'door') && !bar.has(q); });
+    const on = (c: number) => props.filter(q => Math.abs(cellX(c) + 0.25 - q.x) < 0.5 + q.h / 0.8 && Math.abs(cellZ(c) + 0.25 - q.z) < 0.5 + q.h / 0.8);
+    const a = Math.min(...[-1, -2].flatMap(i => [this.cell(b, p, 0, i, 1), this.cell(b, p, 0, i, 2)])), from = new Map<number, number>([[a, a]]), done = new Set<number>(); let edge = [a];
+    while (edge.length) { // everywhere you can get to past n things, then n + 1
+      const next: number[] = [];
+      for (const c of edge) {
+        if (done.has(c)) continue; done.add(c); const x = cellX(c), z = cellZ(c);
+        if (x < b.x0 - 0.5 || x > b.x1 || z < b.z0 - 0.5 || z > b.z1) { const out = new Set<(typeof props)[0]>(); for (let q = c; ; q = from.get(q)!) { for (const o of on(q)) out.add(o); if (from.get(q) === q) break; } for (const o of out) o.take(); return; }
+        for (const s of [1, -1, STRIDE, -STRIDE]) { const n = c + s; if (done.has(n) || !wide(n)) continue; const free = !on(n).length; if (!from.has(n) || free) from.set(n, c); (free ? edge : next).push(n); }
+      }
+      edge = next;
+    }
+  }
   /** Furniture waiting in this building's rooms. */
   private stored(b: Tall) {
     const out: { x: number; z: number; h: number; take: () => void }[] = [];
@@ -344,7 +488,23 @@ export class Floors {
   /** Put the stairs in, joining storey k to the one above. */
   private lay(b: Tall, p: Plan, k: number) {
     const { sim } = this, { st } = sim, ax = p.side === 'n' || p.side === 's' ? 'x' : 'z', c1 = this.cell(b, p, 0, 0, 1), c2 = this.cell(b, p, 0, 0, 2), v = ax === 'x' ? cellZ : cellX, u = (ax === 'x' ? cellX : cellZ)(c1);
-    const s: Stairs = { b, k, axis: ax, dir: p.dir, at: u - p.dir * CELL / 2, lo: Math.min(v(c1), v(c2)) - CELL / 2, hi: Math.max(v(c1), v(c2)) + CELL / 2, open: v(c2) > v(c1) ? 'hi' : 'lo', gone: false, cols: [], solid: [], rest: [], ends: [] }; b.stairs.push(s);
+    const s: Stairs = { b, k, axis: ax, dir: p.dir, at: u - p.dir * CELL / 2, lo: Math.min(v(c1), v(c2)) - CELL / 2, hi: Math.max(v(c1), v(c2)) + CELL / 2, open: v(c2) > v(c1) ? 'hi' : 'lo', gone: false, cols: [], frame: [], solid: [], rest: [], ends: [], plan: p, hp: 0, metal: !!p.out, deck: [], shed: false, told: false, bars: [[], []] }; (p.out ? b.escape : b.stairs).push(s);
+    // A barricade is a bit of wall that nobody has built yet.
+    s.bars = [[1, 2].map(d => this.cell(b, p, k, -1, d)), [1, 2].map(d => this.cell(b, p, k + 1, STEPS, d))];
+    s.bars.forEach((l, top) => {
+      st.build(new Map(l.map(c => [c, { mat: 'wood' as Mat, x: ax === 'z', z: ax === 'x', rows: Array.from({ length: ROWS }, (_, y) => y < 3) }])), 0xc2a071);
+      for (const c of l) { this.bars.set(c, { s, top: !!top }); for (const q of st.plan.get(c)!) { q.hp = q.maxHp = BAR_HP; q.alive = false; st.cells.get(c)![q.row] = null; } }
+    });
+    if (p.out) {
+      const wide = k ? 2 : 3; for (let i = 0; i < STEPS + wide; i++) for (const d of [1, 2, 3]) this.porch.set(this.cell(b, p, 0, i, d), b);
+      for (let i = STEPS; i < STEPS + wide; i++) for (const d of [1, 2]) { const c = this.cell(b, p, k + 1, i, d); s.deck.push(c); this.ground.set(c, GRATE); }
+    }
+    this.fit(s);
+  }
+  /** Put the steps themselves in: new, or rebuilt. */
+  private fit(s: Stairs) {
+    const { sim } = this, { st } = sim, { b, k, plan: p, axis: ax } = s, deck = s.frame.length ? 0 : s.deck.length / 2; s.gone = false; s.hp = s.metal ? IRON : TIMBER; s.solid = []; s.rest = []; s.ends = [];
+    const floor = s.metal ? GRATE : b.roof && k + 1 === b.top ? ROOFING : timber(b) ? 4 : 5; for (const c of this.steps(s)) if (levelOf(c) > (s.metal ? 0 : k)) this.ground.set(c, floor);
     for (let i = 0; i <= STEPS; i++) for (const d of [1, 2]) { if (i === STEPS) s.rest.push(this.cell(b, p, k + 1, i, d)); if (k) s.rest.push(this.cell(b, p, k, Math.min(i, STEPS - 1), d)); }
     for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) { this.lane.set(this.cell(b, p, k, i, d), s); const c = this.cell(b, p, k + 1, i, d); this.lane.set(c, s); this.hole.add(c); }
     for (const c of [...this.shut(b, p, k), ...this.shut(b, p, k + 1, true)]) { st.solid.add(c); s.solid.push(c); }
@@ -352,9 +512,12 @@ export class Floors {
     for (const d of [1, 2]) { join(this.cell(b, p, k, STEPS - 1, d), this.cell(b, p, k + 1, STEPS, d)); join(this.cell(b, p, k, STEPS - 2, d), this.cell(b, p, k + 1, STEPS - 1, d)); }
     // Banisters on both storeys, a wall behind the top step, and a ramp only loose things feel.
     const mid = s.at + s.dir * RUN / 2, side = s.open === 'hi' ? s.hi : s.lo, w = (s.lo + s.hi) / 2;
-    const put = (a: number, c: number, y: number, ha: number, hc: number, hy: number, lv: number, g = GROUPS.world) => {
-      const d = RAPIER.ColliderDesc.cuboid(ax === 'x' ? ha : hc, hy, ax === 'x' ? hc : ha).setTranslation((ax === 'x' ? a : c) + lv * OFF, y, ax === 'x' ? c : a).setCollisionGroups(g).setFriction(0.5), col = sim.world.createCollider(d); sim.tag(col, { kind: 'static', mat: 'wood' }); s.cols.push(col);
+    const put = (a: number, c: number, y: number, ha: number, hc: number, hy: number, lv: number, g = GROUPS.world, to = s.cols) => {
+      const d = RAPIER.ColliderDesc.cuboid(ax === 'x' ? ha : hc, hy, ax === 'x' ? hc : ha).setTranslation((ax === 'x' ? a : c) + lv * OFF, y, ax === 'x' ? c : a).setCollisionGroups(g).setFriction(0.5), col = sim.world.createCollider(d); sim.tag(col, { kind: 'static', mat: s.metal ? 'metal' : 'wood' }); to.push(col);
     };
+    if (deck) { // the landing, with a rail round it
+      const n = deck * CELL, m = s.at + s.dir * (RUN + n / 2); put(m, w, -0.05, n / 2, 0.5, 0.05, k + 1, GROUPS.world, s.frame); put(m, side, 0.48, n / 2, 0.04, 0.48, k + 1, GROUPS.world, s.frame); if (k) put(s.at + s.dir * (RUN + n), w, 0.48, 0.04, 0.5, 0.48, k + 1, GROUPS.world, s.frame);
+    }
     put(mid, side, 0.48, RUN / 2, 0.04, 0.48, k); put(s.at + s.dir * (RUN + 0.05), w, 1.2, 0.05, 0.54, 1.2, k, GROUPS.wall);
     put(mid, side, 0.48, RUN / 2, 0.04, 0.48, k + 1); put(s.at - s.dir * 0.04, w, 0.48, 0.04, 0.54, 0.48, k + 1);
     const tilt = Math.atan2(STOREY, RUN), len = Math.hypot(STOREY, RUN), sg = ax === 'x' ? s.dir : -s.dir, ry = Math.sin(sg * tilt / 2), rc = Math.cos(tilt / 2), nx = -Math.sin(tilt) * 0.1, ny = -Math.cos(tilt) * 0.1;
@@ -362,11 +525,13 @@ export class Floors {
     const ramp = sim.world.createCollider(d); sim.tag(ramp, { kind: 'static', mat: 'wood' }); s.cols.push(ramp);
   }
   /** Walls, rooms, furniture and floor of storey k. */
-  private storey(b: Tall, k: number, r: Rng, below: Plan, above: Plan | null) {
+  private storey(b: Tall, k: number, r: Rng, below: Plan, above: Plan | null, exit: Plan | null = null) {
     const { sim } = this, { st } = sim, K = KINDS[b.kind]!, sh = k * LC, X0 = Math.round(b.x0 * 2) + sh, Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1 + sh, Z1 = Math.round(b.z1 * 2) - 1;
     const low = st.structures[b.sids[0]], ext: Mat = st.plan.get(idx(X0 - sh, Z0))![0].mat, inner: Mat = b.kind === 'police' ? 'brick' : 'drywall', floor = b.kind === 'house' || b.kind === 'store' ? 4 : 5, metal = b.kind !== 'house';
     const shut = new Set([...this.shut(b, below, k, true), ...(above ? this.shut(b, above, k) : [])]), stay = this.taken(b, below, k, true); if (above) for (const c of this.taken(b, above, k, false)) stay.add(c);
     const start = this.cell(b, below, k, STEPS, 1);
+    // The door onto the fire escape, and the space inside it.
+    const way = (d: number) => exit ? [STEPS, STEPS + 1].map(i => this.cell(b, exit.out ? { ...exit, out: false } : exit, k, i, d)).sort((p, q) => p - q) : [], leave = way(0); for (const d of [1, 2, 3]) for (const c of way(d)) stay.add(c);
     interface Wall { axis: 'x' | 'z'; at: number; a0: number; a1: number; cut: number[] }
     let walls: Wall[] = [], rooms: Room[] = []; const hall = r.next() < 0.18, least = K.min - 1; // some floors are one big room
     // The way from the stairs to every door and the next stairs has to be a metre wide, whatever stands in the rooms.
@@ -377,7 +542,7 @@ export class Floors {
     const roomy = () => {
       const wide = (n: number) => !bar[n] && !bar[n + 1] && !bar[n + W] && !bar[n + W + 1], a = spot(top4(below, STEPS)); if (!wide(a)) return false;
       seen4.fill(0); seen4[a] = 1; queue[0] = a; let n = 1; for (let i = 0; i < n; i++) for (const d of [1, -1, W, -W]) { const m = queue[i] + d; if (!seen4[m] && wide(m)) { seen4[m] = 1; queue[n++] = m; } }
-      return walls.every(w => { const s = w.axis === 'x' ? W : 1, m = spot(w.cut[0]); return seen4[m] && seen4[m - s]; }) && (!above || !!seen4[spot(top4(above, -2))]);
+      return walls.every(w => { const s = w.axis === 'x' ? W : 1, m = spot(w.cut[0]); return seen4[m] && seen4[m - s]; }) && (!above || !!seen4[spot(top4(above, -2))]) && (!exit || !!seen4[spot(Math.min(...way(1), ...way(2)))]);
     };
     for (let t = 0; t < 12; t++) { // draw rooms until every one can be reached
       walls = []; rooms = []; const cuts = new Set<number>();
@@ -405,20 +570,20 @@ export class Floors {
       const c = (a: number) => axis === 'x' ? idx(a, at) : idx(at, a), joints = [lo, ...walls.filter(w => w.axis !== axis && (Math.abs(w.a0 - at) === 1 || Math.abs(w.a1 - at) === 1)).map(w => w.at).sort((a, q) => a - q), hi];
       for (let i = 1; i < joints.length; i++) {
         const a = joints[i - 1] + 1, len = joints[i] - a, n = len >= 11 ? 2 : len >= 5 ? 1 : 0;
-        for (let j = 0; j < n; j++) { const o = Math.round(a + len * (j + 0.5) / n - 1.5), cells = [c(o), c(o + 1), c(o + 2)]; if (cells.some(v => shut.has(v + inn) || shut.has(v + 2 * inn))) continue; wins.push({ cells, axis }); for (const v of cells) keep.add(v + inn); }
+        for (let j = 0; j < n; j++) { const o = Math.round(a + len * (j + 0.5) / n - 1.5), cells = [c(o), c(o + 1), c(o + 2)]; if (cells.some(v => shut.has(v + inn) || shut.has(v + 2 * inn) || leave.some(e => v === e || v - 1 === e || v + 1 === e || v - STRIDE === e || v + STRIDE === e))) continue; wins.push({ cells, axis }); for (const v of cells) keep.add(v + inn); }
       }
     }
-    const spec: WallSpec = new Map(), glass = new Set(wins.flatMap(w => w.cells)), gaps = new Set(walls.flatMap(w => w.cut));
+    const spec: WallSpec = new Map(), glass = new Set(wins.flatMap(w => w.cells)), gaps = new Set([...walls.flatMap(w => w.cut), ...leave]);
     const add = (axis: 'x' | 'z', at: number, a0: number, a1: number, mat: Mat, out: boolean) => { for (let a = a0; a <= a1; a++) { const c = axis === 'x' ? idx(a, at) : idx(at, a), old = spec.get(c); if (old) { old[axis] = true; continue; } spec.set(c, { mat, x: axis === 'x', z: axis === 'z', ext: out, rows: Array.from({ length: ROWS }, (_, y) => y === 4 || (gaps.has(c) ? false : glass.has(c) ? y < 2 : true)) }); } };
     add('x', Z0, X0, X1, ext, true); add('x', Z1, X0, X1, ext, true); add('z', X0, Z0, Z1, ext, true); add('z', X1, Z0, Z1, ext, true); for (const w of walls) add(w.axis, w.at, w.a0, w.a1, inner, false);
     const s = st.build(spec, low.tint); b.sids[k] = s.id; this.sids.set(s.id, b);
-    for (const w of wins) st.addWindow(w.cells, w.axis);
+    for (const w of wins) st.addWindow(w.cells, w.axis); if (exit) st.addDoor(leave, exit.side === 'n' || exit.side === 's' ? 'x' : 'z', 'metal');
     for (const w of walls) { st.addDoor(w.cut, w.axis, metal && r.next() < 0.4 ? 'metal' : 'wood'); const n = w.axis === 'x' ? STRIDE : 1; for (const c of w.cut) for (let j = -2; j <= 2; j++) keep.add(c + n * j); }
     for (const c of this.cells(b, k)) this.ground.set(c, floor);
     b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
 
     // --- what is in the rooms
-    const size = (q: Room) => (q.x1 - q.x0 + 1) * (q.z1 - q.z0 + 1), used = new Set<number>(), top = k === TOP; rooms.sort((p, q) => size(q) - size(p));
+    const size = (q: Room) => (q.x1 - q.x0 + 1) * (q.z1 - q.z0 + 1), used = new Set<number>(), top = k === 2; rooms.sort((p, q) => size(q) - size(p));
     const wallSpot = (q: Room, hw: number, hd: number) => {
       for (let t = 0; t < 30; t++) {
         const s = r.pick(['n', 's', 'e', 'w'] as Side[]), x = s === 'n' || s === 's', lo = (x ? q.x0 : q.z0) / 2, hi = (x ? q.x1 : q.z1) / 2 + 0.5; if (hi - lo < hw * 2 + 0.1) continue;

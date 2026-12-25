@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ATTACH, PLAYER, ZOMBIES, type ZType } from '../sim/config.ts';
+import { ATTACH, PLAYER, TICK, ZOMBIES, type ZType } from '../sim/config.ts';
 import { legsBroken } from '../sim/carry.ts';
 import { INJURY } from '../sim/injuries.ts';
 import { hasAtt } from '../sim/items.ts';
@@ -15,7 +15,8 @@ import { flat as ground, level, STOREY } from '../sim/levels.ts';
 import { shown, up as floorY } from './storeys.ts';
 import { poseAt } from '../sim/zombies.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { dress as dressGun, gunModels, type GunModel, chuteGeo } from './models.ts';
+import { strike, SWINGS, type Strike } from './swing.ts';
+import { dress as dressGun, gunModels, meleeGeo, type GunModel, chuteGeo } from './models.ts';
 import { dress } from './gear.ts';
 
 const CLOTH = 0, SKIN = 1, DARK = 2;
@@ -170,7 +171,7 @@ export class PlayerView {
   /** Where the flashlight shines, for working out what you can see at night. `w` is 1 when it is on. */
   beam = { from: new THREE.Vector3(), dir: new THREE.Vector4() };
   gunPos = new THREE.Vector3(); muzzle = new THREE.Vector3(); gunQ = new THREE.Quaternion(); light: THREE.SpotLight; flash: THREE.Mesh; flashT = 0; deadT = 0;
-  private chute: THREE.Group;
+  private chute: THREE.Group; private arms: Record<string, THREE.Mesh> = {}; private hit: Strike = { at: [0, 0, 0], q: new THREE.Quaternion(), twist: 0, bend: 0, out: 0 };
   private feet = [newFoot(), newFoot()]; private lastFoot = 1; private planted = false; private dip = 0; /** How bad each leg is: the body sinks onto a sore one. */ private limp = [0, 0]; /** Weight on a bad leg right now, + the right one: the body lurches over it. */ private lurch = 0; /** 0..1: sat on the ground, being dragged. */ private sit = 0;
   /** How far the walk has dropped the hips, and the sideways weight shift: the camera rides on these. */
   bob = 0; shiftX = 0; shiftZ = 0;
@@ -197,6 +198,7 @@ export class PlayerView {
     for (const k in worn) { const m = mesh(worn[k].build(), mat); this.worn[k] = m; this.group.add(m); }
     this.guns = gunModels(vmat({ roughness: 0.45, metalness: 0.4 }));
     for (const k in this.guns) this.group.add(this.guns[k].root);
+    for (const k in SWINGS) { const m = this.arms[k] = mesh(meleeGeo(k), mat); m.visible = false; this.group.add(m); }
     const l = this.light = new THREE.SpotLight(0xfff0d4, 250, BEAM.range, BEAM.angle, 0.55, 1.25); l.map = cookie; l.castShadow = !friend; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = 0.15; l.shadow.bias = -0.0012; l.shadow.normalBias = 0.02;
     this.chute = new THREE.Group(); const c = mesh(chuteGeo(), vmat({ roughness: 0.95, side: THREE.DoubleSide })); c.scale.setScalar(0.8); c.position.y = 2; this.chute.add(c); this.chute.visible = false; this.group.add(this.chute);
     scene.add(this.group, l, l.target);
@@ -223,7 +225,7 @@ export class PlayerView {
     const towed = !!mate && p.carry < 0 && legsBroken(p) > 1, tows = !!mate && p.carry > 0 && legsBroken(mate) > 1; // on the ground behind someone, or pulling someone
     const mx = mate ? ground(mate.px + (mate.x - mate.px) * alpha) : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
     this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); const sit = this.sit;
-    const upright = !flat && p.air <= 0 && !p.climb && pr < 0.02 && sit < 0.05, base = Math.min(0.92, 0.95 - cr * 0.34 - (tows ? 0.2 : 0));
+    const upright = !flat && p.air <= 0 && !p.climb && !p.rope && pr < 0.02 && sit < 0.05, base = Math.min(0.92, 0.95 - cr * 0.34 - (tows ? 0.2 : 0));
     let x = x0, z = z0, hipY: number;
     if (upright) {
       this.stepFeet(x0, z0, legYaw, p.vx, p.vz, cr, dt);
@@ -250,12 +252,16 @@ export class PlayerView {
     const leanA = Math.asin(clamp(p.lean / 0.62, -0.9, 0.9)) * (1 - pr), st = clamp(p.stumble / 0.35, 0, 1), fall = p.fallen > 0 ? 1 : 0;
     const lame = this.lurch, sore2 = upright ? Math.max(this.limp[0], this.limp[1]) : 0, hang = mate && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
     setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25 + sore2 * 0.08 + Math.abs(lame) * 0.1) * (1 - sit) - 0.6 * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + lame * 0.16 + hang * 0.5);
-    setJoint(pose, P.chest, (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + Math.abs(lame) * 0.1 + (tows ? 0.3 : 0), ((-hipYaw * (1 - cr * 0.5) + 0.22 * (1 - run) * (1 - dd)) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + lame * 0.34 + hang, 1);
-    setJoint(pose, P.head, (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr), p.ads * -0.12 - leanA * 0.5 - lame * 0.18, 1);
+    const swing = p.melee && SWINGS[p.melee.id] && p.shoveT > 0 && !idle && !p.climb ? SWINGS[p.melee.id] : null, hit = this.hit; if (swing) strike(swing, 1 - Math.max(0, p.shoveT - TICK * alpha) / 0.65, yaw, hit); else hit.out = hit.twist = hit.bend = 0;
+    this.stoop += ((p.gunPitch < -0.25 && !run ? clamp(-p.gunPitch - 0.25, 0, 0.9) * 0.45 : 0) * (1 - pr) * (idle ? 0 : 1) - this.stoop) * Math.min(1, dt * 10); // bending to look down
+    setJoint(pose, P.chest, this.stoop + hit.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + Math.abs(lame) * 0.1 + (tows ? 0.3 : 0), (hit.twist + (-hipYaw * (1 - cr * 0.5) + 0.22 * (1 - run) * (1 - dd)) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + lame * 0.34 + hang, 1);
+    setJoint(pose, P.head, this.stoop * 0.3 + (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr) - hit.twist * 0.8, p.ads * -0.12 - leanA * 0.5 - lame * 0.18, 1);
     if (upright) {
       for (let i = 0; i < 2; i++) { const f = this.feet[i]; legIK(pose, i ? P.thighR : P.thighL, i ? P.shinR : P.shinL, T.set(f.x, 0.02 + f.lift, f.z), f.yaw); }
     } else if (sit > 0.05 && !flat) { // sat up, legs trailing out in front along the ground
       const w = Math.sin(time * 5) * 0.03 * g; setJoint(pose, P.thighL, -0.95 + w, 0, 0.12, 1); setJoint(pose, P.shinL, 0.12, 0, 0, 1); setJoint(pose, P.thighR, -1.05 - w, 0, -0.16, 1); setJoint(pose, P.shinR, 0.28, 0, 0, 1);
+    } else if (p.rope && !flat) { // knees up, feet on the rope, one after the other
+      setJoint(pose, P.thighL, -1.15 + sn * 0.35, 0, 0.18, 1); setJoint(pose, P.shinL, 1.5 - sn * 0.35, 0, 0, 1); setJoint(pose, P.thighR, -1.15 - sn * 0.35, 0, -0.18, 1); setJoint(pose, P.shinR, 1.5 + sn * 0.35, 0, 0, 1);
     } else if (pr > 0.02 && !p.climb && p.air <= 0) { // getting down, lying flat, crawling
       const kick = g * pr;
       setJoint(pose, P.thighL, -1.25 * (1 - pr) + 0.04 - sn * 0.12 * kick, 0, 0.1 * pr, 1); setJoint(pose, P.shinL, 1.6 * (1 - pr) + 0.15 + Math.max(0, -cs) * 0.6 * kick, 0, 0, 1);
@@ -272,13 +278,13 @@ export class PlayerView {
     const gy = gunY(p), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0;
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9);
     const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9);
-    const push = p.shoveT > 0.3 ? Math.sin((0.65 - p.shoveT) / 0.35 * Math.PI) : 0, chk = p.checkT > 0 ? 1 : 0;
-    const gyaw = yaw + wrap(p.gunYaw - p.yaw) * (1 - this.low) + this.low * 0.75 + push * 1.1;
-    const pitch = -p.gunPitch * (1 - this.low) + this.low * 0.65 - p.blocked * 1.1 - this.tilt * 0.22 + sw * 1.1;
+    const push = p.shoveT > 0.3 && !swing ? Math.sin((0.65 - p.shoveT) / 0.35 * Math.PI) : 0, chk = p.checkT > 0 ? 1 : 0;
+    const gyaw = yaw + wrap(p.gunYaw - p.yaw) * (1 - this.low) + this.low * 0.75 + push * 1.1 + hit.out * 0.9;
+    const pitch = -p.gunPitch * (1 - this.low) + this.low * 0.65 - p.blocked * 1.1 - this.tilt * 0.22 + sw * 1.1 + hit.out * 0.75;
     this.gunQ.setFromEuler(eu.set(pitch, gyaw, -this.tilt * 0.4 - chk * 0.7, 'YXZ'));
-    const hold = gm.hold - p.kick * (0.035 + gun.def.shake * 0.28) - this.tilt * 0.06 - this.low * 0.06 + push * 0.22 - p.blocked * 0.1, side = -0.1 + this.low * 0.06 - p.lean;
+    const hold = gm.hold - p.kick * (0.035 + gun.def.shake * 0.28) - this.tilt * 0.06 - this.low * 0.06 + push * 0.22 - p.blocked * 0.1 - hit.out * 0.1, side = -0.1 + this.low * 0.06 - p.lean;
     const sY = Math.sin(yaw), cY = Math.cos(yaw);
-    this.gunPos.set(x + sY * hold + cY * side, gy + p.ads * 0.04 - this.low * 0.16 - sw * 0.2 + up * 0.7 + Math.sin(time * 1.8) * 0.004, z + cY * hold - sY * side);
+    this.gunPos.set(x + sY * hold + cY * side, gy + p.ads * 0.04 - this.low * 0.16 - hit.out * 0.2 - sw * 0.2 + up * 0.7 + Math.sin(time * 1.8) * 0.004, z + cY * hold - sY * side);
     gm.root.position.copy(this.gunPos); gm.root.quaternion.copy(this.gunQ);
     const local = (v: THREE.Vector3) => T.copy(v).applyQuaternion(this.gunQ).add(this.gunPos);
     this.muzzle.set(0, 0.03, gm.len + (hasAtt(gun, 'suppressor') ? ATTACH.suppressor.long : 0)).applyQuaternion(this.gunQ).add(this.gunPos);
@@ -313,6 +319,13 @@ export class PlayerView {
         if (!left) reach(pose, P.uarmL, P.farmL, grip.copy(gm.root.position).add(V.set(0, -0.06, 0)), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
         reach(pose, left ? P.uarmL : P.uarmR, left ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * k, tows ? -0.3 : 0.2, -sY * 0.7 * k).clone());
       }
+      for (const k in this.arms) this.arms[k].visible = !!swing && k === p.melee!.id;
+      if (swing) { // the weapon in the right hand, as far out as the arm goes; the big ones take both
+        const m = this.arms[p.melee!.id], y = gy - PLAYER.gunY + hit.at[1]; T.set(x - cY * hit.at[0] + sY * hit.at[2], y, z + sY * hit.at[0] + cY * hit.at[2]);
+        jointWorld(pose, P.uarmR, 1, V); const l = T.distanceTo(V); if (l > 0.56) T.sub(V).multiplyScalar(0.56 / l).add(V);
+        const at = T.clone(); reach(pose, P.uarmR, P.farmR, at, PL.set(-cY * 0.9, -0.5, sY * 0.9).clone()); m.quaternion.copy(hit.q); m.position.copy(at).sub(V.set(swing.grip, 0, 0).applyQuaternion(hit.q));
+        if (swing.both) reach(pose, P.uarmL, P.farmL, at.add(V.set(swing.both, 0, 0).applyQuaternion(hit.q)), PL.set(cY * 0.7, -0.7, -sY * 0.7).clone());
+      }
     } else if (p.down > 0) { // dragging forward, one arm then the other
       setJoint(pose, P.uarmL, -2.5 + sn * 0.45, 0, 0.35, 1); setJoint(pose, P.farmL, -0.5 - sn * 0.35, 0, 0, 1); setJoint(pose, P.uarmR, -2.5 - sn * 0.45, 0, -0.35, 1); setJoint(pose, P.farmR, -0.5 + sn * 0.35, 0, 0, 1);
     } else if (p.air > 0) { setJoint(pose, P.uarmL, -2.9, 0, 0.35, 1); setJoint(pose, P.farmL, -0.2, 0, 0, 1); setJoint(pose, P.uarmR, -2.9, 0, -0.35, 1); setJoint(pose, P.farmR, -0.2, 0, 0, 1);
@@ -328,7 +341,7 @@ export class PlayerView {
     this.flashT -= dt; this.flash.visible = this.flashT > 0;
     if (this.flash.visible) { this.flash.position.copy(this.muzzle); this.flash.quaternion.copy(this.gunQ); }
   }
-  private tilt = 0; private low = 0;
+  private tilt = 0; private low = 0; private stoop = 0;
 
   /** Plant and swing the feet. Moving, they take turns, each landing half a step ahead of the hips; standing, they shuffle back under you. */
   private stepFeet(x: number, z: number, yaw: number, vx: number, vz: number, cr: number, dt: number) {

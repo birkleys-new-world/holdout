@@ -3,7 +3,7 @@ import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type 
 import { Rng } from './rng.ts';
 
 export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
@@ -56,6 +56,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   fuel: { name: 'Fuel can', kg: 2, stack: 3, kind: 'mat' },
   generator: { name: 'Generator', kg: 12, stack: 1, kind: 'build' },
   flood: { name: 'Floodlight', kg: 2.5, stack: 4, kind: 'build' },
+  rope: { name: 'Rope', kg: 1, stack: 3, kind: 'build' },
   knife: { name: 'Kitchen knife', kg: 0.3, stack: 1, kind: 'tool' },
   machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
   bat: { name: 'Baseball bat', kg: 1, stack: 1, kind: 'tool' },

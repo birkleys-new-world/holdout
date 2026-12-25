@@ -147,6 +147,7 @@ export class Fire {
       const col = st.cells.get(f.c); if (col) for (const b of [...col]) if (b && WOODEN.has(b.mat)) st.damageBlock(b, FIRE.wall * s);
       const w = st.windowAt.get(f.c), d = st.doorAt.get(f.c), p = this.things.get(f.c), u = sim.builds.at.get(f.c);
       if (w) wins.add(w); if (d && burns(d)) doors.add(d); if (p) props.set(p, f); if (u?.kind === 'spikes') gens.set(u.id, f);
+      sim.floors.char(f.c, s);
       for (const o of SIDES) { const g = sim.builds.at.get(f.c + o); if (g?.kind === 'generator') gens.set(g.id, f); }
     }
     for (const w of wins) { if (w.glass) st.breakGlass(w); for (const b of [...w.boards]) if (b.alive && !b.metal) st.damageBoard(w, b, BOARD_HP / FIRE.planks * s, 0, 0); }

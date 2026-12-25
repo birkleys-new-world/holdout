@@ -10,7 +10,7 @@ export const JAM = { hidden: -1, none: 0, dud: 1, stuck: 2, double: 3 } as const
  *  chance per shot: `rare` when clean, up to `worst` when filthy, only starting to climb past `fine`. quiet: a suppressor blows more dirt back.
  *  clear, clean, round: seconds to clear a jam, clean a gun, and move one round between magazines. cloth: used up by a cleaning. */
 export const UPKEEP = {
-  shots: { pistol: 260, smg: 380, carbine: 320, ak: 650, lmg: 700, shotgun: 170, rifle: 130 } as Partial<Record<GunId, number>>,
+  shots: { pistol: 650, smg: 950, carbine: 800, ak: 1625, lmg: 1750, shotgun: 425, rifle: 325 } as Partial<Record<GunId, number>>,
   rare: 0.0004, worst: 0.035, fine: 20, quiet: 1.5, clear: 0.75, unseat: 0.35, clean: 7, cloth: 1, round: 0.3,
 };
 export const canJam = (g: Gun) => !!UPKEEP.shots[g.def.id];
@@ -18,7 +18,7 @@ export const jamChance = (g: Gun) => canJam(g) ? UPKEEP.rare + UPKEEP.worst * (M
 /** A shot was fired: more dirt, and now and then it goes wrong. Returns what you notice at once. */
 export function foul(g: Gun, quiet: boolean, r: Rng): number {
   if (!canJam(g)) return JAM.none;
-  g.dirt = Math.min(100, Math.round((g.dirt + 100 / UPKEEP.shots[g.def.id]! * (quiet ? UPKEEP.quiet : 1)) * 100) / 100);
+  g.dirt = Math.min(100, Math.round((g.dirt + 100 / UPKEEP.shots[g.def.id]! * (quiet ? UPKEEP.quiet : 1)) * 1000) / 1000);
   const bad = r.next() < jamChance(g), k = r.next(); if (!bad || !(g.chamber || g.mag)) return JAM.none;
   g.jam = k < 0.3 ? JAM.hidden : k < 0.78 || g.def.feed !== 'mag' ? JAM.stuck : JAM.double;
   return Math.max(0, g.jam);

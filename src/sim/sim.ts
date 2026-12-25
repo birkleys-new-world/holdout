@@ -44,7 +44,7 @@ export interface Prop {
   burn?: number; life?: number; still?: number; cells?: number[]; hits?: Set<number>;
 }
 export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
-export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean; /** a lit molotov, and how fast it was going a tick ago */ lit?: boolean; v?: number }
+export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean; lit?: boolean; /** a bottle's velocity a tick ago */ v?: { x: number; y: number; z: number } }
 /** Something lying on the floor. auto: seconds until it can be picked up by walking over it, -1 for never. */
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 export interface Car { id: number; x: number; z: number; yaw: number; color: number; alarm: number; hits: number }
@@ -259,7 +259,7 @@ export class Sim {
   private settle(p: Player) { this.stream.update(true); this.world.step(); this.nav.compute(p.field, p.x, p.z); this.explore(p); }
   teleport(p: Player, x: number, z: number) {
     const s = this.openNear(x, z);
-    p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1; p.high = p.highV = 0;
+    p.x = p.px = s.x; p.z = p.pz = s.z; p.vx = p.vz = 0; p.climb = null; p.action = null; p.open = -1; p.high = p.highV = p.rope = 0;
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
     this.settle(p);
   }
@@ -426,7 +426,7 @@ export class Sim {
       const k = Math.hypot(d.hx - x, d.hz - z);
       if (k < r * 0.8) this.st.damageDoor(d, dmg * 1.6 * (1 - k / (r * 0.8)), (d.hx - x) / (k + 0.1), (d.hz - z) / (k + 0.1));
     }
-    this.blast(x, y, z, r); this.builds.blast(x, z, r, dmg);
+    this.blast(x, y, z, r); this.builds.blast(x, z, r, dmg); this.floors.blast(x, y, z, r, dmg);
     for (const p of [...this.props]) {
       if (!p.alive) continue;
       if (p.kind === 'wreck') { const t = p.body.translation(); this.wrecks.kick(p, x, z, dmg / 300 * (1 - Math.max(0, Math.hypot(t.x - x, t.z - z) - 1) / r)); continue; }
@@ -641,8 +641,8 @@ export class Sim {
     for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - px, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 
-  /** A molotov breaks on the first thing it hits. */
-  smashed(n: Nade) { const l = n.body.linvel(), v = Math.hypot(l.x, l.z), hit = n.v !== undefined && n.v - v > 1.5; n.v = v; return hit; }
+  /** A bottle breaks on the first thing it hits: anything that changes its flight at once. */
+  smashed(n: Nade) { const l = n.body.linvel(), v = n.v, hit = !!v && Math.hypot(l.x - v.x, l.y - v.y + 9.81 * TICK, l.z - v.z) > 1.2; n.v = { x: l.x, y: l.y, z: l.z }; return hit; }
 
   /** A list of inputs for one player runs them all in this tick, for catching up after a network hiccup. */
   step(inputs: Map<number, PlayerInput | PlayerInput[]>) {
@@ -671,11 +671,11 @@ export class Sim {
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];
-      n.fuse -= dt; if (n.lit && this.smashed(n)) n.fuse = 0;
+      n.fuse -= dt; if (n.bottle && this.smashed(n)) n.fuse = 0;
       if (n.fuse <= 0) {
-        const t = n.body.translation();
+        const t = { ...n.body.translation() };
         this.world.removeRigidBody(n.body); this.nades.splice(i, 1);
-        if (n.bottle) { this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); if (n.lit) this.fire.splash(t.x, t.z, undefined, n.owner); continue; }
+        if (n.bottle) { while (!this.floors.floorAt(t.x, t.z)) t.x -= OFF;/* off an outside wall upstairs: it falls to whatever is below */ this.emit({ t: 'break', x: t.x, y: 0.2, z: t.z, mat: 'glass', size: 0.4 }); this.noise(t.x, t.z, 18); if (n.lit) this.fire.splash(t.x, t.z, undefined, n.owner); continue; }
         this.explode(t.x, Math.max(0.25, t.y), t.z, 6.5, 300, n.owner);
       }
     }

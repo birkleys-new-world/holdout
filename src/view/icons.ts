@@ -11,7 +11,7 @@ const ICON: Record<string, string> = {
   splint: 'M4 1h4v18H4zM12 1h4v18h-4zM8 5h4v3H8zM8 12h4v3H8z', pills: 'M5 1h10v4H5zM6 6h8v13H6zM8 10v5h4v-5z',
   suppressor: 'M1 7h13v6H1zM15 8h4v4h-4z', reddot: 'M3 14h14v3H3zM4 3h12v10H4zM6 5v6h8V5zM9 7h2v2H9z', foregrip: 'M3 3h14v4H3zM7 8h6l-1 10H8z', gunlight: 'M1 7h9v6H1zM11 5h4v10h-4zM16 4l3-1v3l-3 1zM16 9h3v2h-3zM16 13l3 1v3l-3-1z',
   wire: 'M10 2a8 8 0 1 0 .1 0zM10 5a5 5 0 1 1-.1 0zM9 0h2v4H9zM9 16h2v4H9zM0 9h4v2H0zM16 9h4v2h-4z', spikes: 'M1 14h18v3H1zM2 13l2-9 2 9zM8 13l2-9 2 9zM14 13l2-9 2 9z', cans: 'M0 3h20v1H0zM2 6h5v9H2zM8 8h5v9H8zM14 6h5v9h-5z',
-  fuel: 'M4 5h9l3 3v10H4zM6 2h5v2H6zM7 8l6 7h-2L5 8z', generator: 'M1 3h18v2H1zM2 6h16v4H2zM3 11h7v5H3zM11 11h6v5h-6zM1 17h18v2H1z', flood: 'M2 2h7v6H2zM11 2h7v6h-7zM9 9h2v5l5 5h-3l-3-3-3 3H4l5-5z',
+  fuel: 'M4 5h9l3 3v10H4zM6 2h5v2H6zM7 8l6 7h-2L5 8z', generator: 'M1 3h18v2H1zM2 6h16v4H2zM3 11h7v5H3zM11 11h6v5h-6zM1 17h18v2H1z', rope: 'M10 2a8 7 0 1 0 .1 0zM10 5a5 4 0 1 1-.1 0zM10 7a2.6 2 0 1 0 .1 0zM15 14l4 4-1 1-5-4z', flood: 'M2 2h7v6H2zM11 2h7v6h-7zM9 9h2v5l5 5h-3l-3-3-3 3H4l5-5z',
 };
 export const icon = (i: Item) => `<svg viewBox="0 0 20 20"><path fill-rule="evenodd" d="${ICON[i.gun ? (i.gun.def.side ? 'pistol' : 'long') : ITEMS[i.id].mag ? 'mag' : i.id === 'r308' || i.id === 'r357' ? 'shells' : i.id.startsWith('vest') ? 'vest' : i.id.startsWith('pack') ? 'pack' : i.id]}"/></svg>`;
 /** An item's icon, by kind of item. */

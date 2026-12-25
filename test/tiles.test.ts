@@ -13,9 +13,9 @@ const inTile = (i: number, j: number) => (o: { x: number; z: number }) => tileOf
 const FAMILY_KINDS = ['store', 'garage', 'gas', 'farm', 'warehouse', 'cabin', 'hamlet'];
 const surname = (n: string) => /\[(\p{L}+?)(?:'s | farm\]| depot\]|ka village\])/u.exec(n)?.[1];
 /** Positions of everything generated on the starting map, as numbers that don't depend on how cells are numbered. */
-function layout(s: Sim) {
+function layout(s: Sim) { // barricades at stairs are only planned, so they are left out
   let h = 2166136261; const add = (v: number) => { h = Math.imul(h ^ (Math.round(v * 8) | 0), 16777619); };
-  for (const b of s.st.blocks) if (inTile(0, 0)(b)) { add(cellX(b.cell)); add(cellZ(b.cell)); add(b.row); }
+  for (const b of s.st.blocks) if (inTile(0, 0)(b) && !s.floors.bars.has(b.cell)) { add(cellX(b.cell)); add(cellZ(b.cell)); add(b.row); }
   for (const c of s.containers.filter(inTile(0, 0))) { add(c.x); add(c.z); add(c.items.length); }
   for (const t of s.map.trees.filter(inTile(0, 0))) { add(t.x); add(t.z); }
   add(s.map.start.x); add(s.map.start.z);

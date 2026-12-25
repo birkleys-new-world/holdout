@@ -313,7 +313,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       if (!z.struck && z.attackT > hitAt) {
         z.struck = true;
         const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw));
-        if (d < reach + 0.3 && ang < 0.9 && !p.climb) {
+        if (d < reach + 0.3 && ang < 0.9 && !p.climb && p.high < 1.2) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
           const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
           sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
@@ -336,7 +336,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     sim.emit({ t: 'sound', id: 'inhale', x: z.x, z: z.z }); return;
   }
 
-  if (z.aware && p && d < reach && (z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z))) {
+  if (z.aware && p && d < reach && p.high < 1.2 && (z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z))) {
     z.attackT = 0.001; z.target = 'player'; z.struck = false;
     if (r.next() < 0.45) sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'attack' });
     return;

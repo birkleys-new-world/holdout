@@ -5,13 +5,14 @@ import { CELL, GROUPS } from './config.ts';
 import { consume, countOf, makeItem, stash, type ContainerKind, type Item, type ItemId } from './items.ts';
 import { bit, P } from './rig.ts';
 import type { Container, PropKind, Sim } from './sim.ts';
-import { cellAt } from './structures.ts';
+import { flat, level, STOREY } from './levels.ts';
+import { cellAt, cellX, cellZ } from './structures.ts';
 import { damageZombie, type Zombie } from './zombies.ts';
 
-export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood';
+export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood' | 'rope';
 export type PlaceKind = BuildKind | 'benchkit';
 export type Bill = Partial<Record<ItemId, number>>;
-/** wear runs from 0 (sound) to 3 (nearly gone): all that co-op clients are told. turn: 0 along x, 1 along z; for a floodlight, eighths of a circle.
+/** wear runs from 0 (sound) to 3 (nearly gone): all that co-op clients are told. turn: 0 along x, 1 along z; for a floodlight, eighths of a circle; for a rope, which way it hangs (floors.ts).
  *  on, fuel: generators only, fuel in seconds of running. */
 export interface Built { id: number; kind: BuildKind; x: number; z: number; turn: number; hp: number; wear: number; alive: boolean; cells: number[]; col: RAPIER.Collider | null; rang: number; on: boolean; fuel: number }
 export type WireBuilt = [id: number, kind: BuildKind, x: number, z: number, turn: number, wear: number, on?: 0 | 1, fuel?: number]; // wear -1: gone
@@ -24,8 +25,10 @@ export const POWER = { can: 80, tank: 240, cable: 14, lamps: 4, apart: 30, noise
 /** A floodlight's cone: half-angle in radians, reach, height of the lamp, and how far it is tipped down. */
 export const FLOOD = { angle: 0.7, range: 27, y: 2.02, tip: 0.3, sight: 1.2 };
 /** How many ways round a thing can be put down. */
-export const turnsOf = (k: PlaceKind) => k === 'flood' ? 8 : 2;
-export const yawOf = (k: PlaceKind, turn: number) => k === 'flood' ? turn * Math.PI / 4 : turn ? Math.PI / 2 : 0;
+/** A lamp up on a roof points further down, at the ground some way out. */
+export const tipOf = (storey: number) => storey ? Math.atan((FLOOD.y + storey * STOREY) / 12) : FLOOD.tip;
+export const turnsOf = (k: PlaceKind) => k === 'flood' ? 8 : k === 'rope' ? 1 : 2;
+export const yawOf = (k: PlaceKind, turn: number) => k === 'flood' ? turn * Math.PI / 4 : k === 'rope' ? [Math.PI / 2, -Math.PI / 2, 0, Math.PI][turn] : turn ? Math.PI / 2 : 0;
 /** Half the height of things that stand in the way. */
 const SOLID: Partial<Record<PlaceKind, number>> = { sandbag: 0.48, generator: 0.36 };
 /** w, d: size in grid cells. time: seconds to put up. fix: what a repair costs. slow: walking speed while in it. */
@@ -37,6 +40,7 @@ export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time:
   cans: { w: 5, d: 1, hp: 60, time: 0.8, fix: 'scrap', slow: 1 },
   generator: { w: 2, d: 1, hp: 800, time: 1.8, fix: 'scrap', slow: 1 },
   flood: { w: 1, d: 1, hp: 240, time: 1.2, fix: 'scrap', slow: 1 },
+  rope: { w: 1, d: 1, hp: 60, time: 1.4, fix: 'cloth', slow: 1 },
 };
 export const isPlaceable = (id: ItemId): id is PlaceKind => id in BUILDS;
 
@@ -45,6 +49,7 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, note: 'Stops bleeding' },
   { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, note: 'Fixes a broken arm or leg' },
   { id: 'molotov', n: 2, cost: { bottle: 2, cloth: 1, fuel: 1 }, bench: false, note: 'Sets the ground and anything wooden alight' },
+  { id: 'rope', n: 1, cost: { cloth: 4 }, bench: false, note: 'Tie it at an upstairs window or ledge and climb down' },
   { id: 'plate', n: 1, cost: { scrap: 3, nails: 2 }, bench: true, note: 'Bolts over planks, far stronger' },
   { id: 'sandbag', n: 1, cost: { cloth: 3 }, bench: true, note: 'Cover to shoot over' },
   { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, note: 'Slows them to a crawl' },
@@ -54,6 +59,8 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, note: 'Lights up the ground, needs power' },
 ];
 export const WALL_COST: Bill = { plank: 2, nails: 4 };
+/** Barricading a staircase, and building a broken one again. */
+export const BAR_COST: Bill = { plank: 4, nails: 8 }, STAIR_COST: Bill = { plank: 6, nails: 12 };
 export const FROM_PROPS: Record<PropKind, Bill> = {
   crate: { plank: 3, nails: 4 }, table: { plank: 3, nails: 4 }, chair: { plank: 1, nails: 2 }, shelf: { plank: 3, nails: 4 },
   sofa: { cloth: 3, plank: 1, nails: 2 }, bed: { cloth: 3, scrap: 1, plank: 1 }, barrel: { scrap: 3 }, wreck: { scrap: 6 },
@@ -74,7 +81,7 @@ export function pay(lists: Item[][], b: Bill) {
   for (const id of Object.keys(b) as ItemId[]) { let n = b[id]!; for (const l of lists) { const k = Math.min(n, countOf(l, id)); if (k) consume(l, id, k); n -= k; } }
   return true;
 }
-const nearBench = (sim: Sim, x: number, z: number, r: number) => { let best: Container | null = null, bd = r; for (const c of sim.containers) if (c.kind === 'bench' && !c.gone) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } } return best; };
+const nearBench = (sim: Sim, x: number, z: number, r: number, any = false) => { /* any: whatever storey it is on */ let best: Container | null = null, bd = r; for (const c of sim.containers) if (c.kind === 'bench' && !c.gone) { const d = Math.hypot(any ? flat(c.x) - flat(x) : c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } } return best; };
 /** The workbench you are standing at. */
 export const benchAt = (sim: Sim, p: { x: number; z: number }) => nearBench(sim, p.x, p.z, 2.6);
 export function craft(sim: Sim, p: { x: number; z: number; inv: Item[] }, id: ItemId, keep: (it: Item) => boolean): string | null {
@@ -95,20 +102,24 @@ export function footprint(kind: PlaceKind, x: number, z: number, turn: number) {
 }
 /** Why this can't go here, or null if it can. The screen and the server both ask. */
 export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x: number, z: number, turn: number): string | null {
+  if (kind === 'rope') {
+    const l = sim.floors.ledge(p.x, p.z, x - p.x, z - p.z); if (!l) return level(p.x) ? 'Stand at a window or an edge with clear ground below' : 'Ropes go upstairs, at a window or a ledge';
+    if (sim.builds.at.has(l.c)) return 'Something is already built there'; return null;
+  }
   const f = footprint(kind, x, z, turn), solid = !!SOLID[kind] || kind === 'benchkit';
   const gap = (q: { x: number; z: number }) => Math.hypot(Math.max(0, Math.abs(q.x - f.x) - f.hx), Math.max(0, Math.abs(q.z - f.z) - f.hz));
   if (gap(p) > REACH) return 'Too far away';
-  if (kind !== 'benchkit' && !nearBench(sim, f.x, f.z, BASE_R)) return 'Too far from a workbench';
+  if (kind !== 'benchkit' && !nearBench(sim, f.x, f.z, BASE_R, true)) return 'Too far from a workbench';
   for (const c of f.cells) {
     if (sim.builds.at.has(c)) return 'Something is already built there';
     if (c < 0 || sim.st.doorAt.has(c) || sim.st.windowAt.has(c) || sim.st.obstacle(c) !== 'free' || !sim.nav.cost.at(c)) return 'Something is in the way';
   }
   if (kind === 'benchkit') {
-    if (![-1, 1].every(a => [-1, 1].every(b => sim.indoors(f.x + a * (f.hx - 0.1), f.z + b * (f.hz - 0.1))))) return 'A workbench goes inside a building';
+    if (![-1, 1].every(a => [-1, 1].every(b => { const u = f.x + a * (f.hx - 0.1), v = f.z + b * (f.hz - 0.1); return sim.indoors(u, v) || (level(u) > 0 && !!sim.floors.tallAt(u, v) && sim.floors.floorAt(u, v)); }))) return 'A workbench goes inside a building or on its roof';
     for (const d of sim.st.doors) if (d.alive && Math.abs(d.hx - f.x) < 4 && Math.abs(d.hz - f.z) < 4) { const k = d.cells.length * CELL / 2; if (gap({ x: d.hx + (d.axis === 'x' ? k : 0), z: d.hz + (d.axis === 'z' ? k : 0) }) < 0.8) return 'Keep the doorway clear'; }
   }
   if (kind === 'flood' && sim.indoors(f.x, f.z)) return 'Floodlights go outside';
-  if (kind === 'generator') for (const b of sim.builds.list.values()) if (b.kind === 'generator' && Math.hypot(b.x - f.x, b.z - f.z) < POWER.apart) return 'There is already a generator here';
+  if (kind === 'generator') for (const b of sim.builds.list.values()) if (b.kind === 'generator' && Math.hypot(flat(b.x) - flat(f.x), b.z - f.z) < POWER.apart) return 'There is already a generator here';
   if (!sim.canSee(p.x, 1.2, p.z, f.x, 1.2, f.z)) return 'You can’t reach through that';
   if (solid) {
     for (const q of sim.players.values()) if (q.alive && gap(q) < 0.28) return q === p ? 'Too close: aim a little further away' : 'Someone is standing there';
@@ -148,7 +159,7 @@ export class Builds {
     if (!b.alive || !this.sim.auth) return;
     b.hp -= dmg;
     if (b.hp > 0) { const w = wearOf(b.hp / BUILDS[b.kind].hp); if (w !== b.wear) { b.wear = w; this.moved.set(b.id, b); } return; }
-    this.remove(b); const mat = b.kind === 'sandbag' ? 'sandbag' : b.kind === 'spikes' ? 'wood' : 'metal', r = this.sim.rng;
+    this.remove(b); const mat = b.kind === 'sandbag' ? 'sandbag' : b.kind === 'spikes' ? 'wood' : b.kind === 'rope' ? 'fabric' : 'metal', r = this.sim.rng;
     for (let i = 0; i < 5; i++) { const o = (i - 2) * 0.32; this.sim.spawnDebris(b.x + (b.turn ? 0 : o), 0.25, b.z + (b.turn ? o : 0), 0.16, 0.05, 0.1, mat, dx * 2 + r.range(-1, 1), 1, dz * 2 + r.range(-1, 1), r.range(0, 3)); }
     this.sim.emit({ t: 'break', x: b.x, y: 0.4, z: b.z, mat, size: 0.8 });
     if (b.kind === 'generator' && b.fuel > 0) this.sim.fire.splash(b.x, b.z, 1.4, this.sim.shooter);
@@ -160,7 +171,7 @@ export class Builds {
     if (this.wired) return this.wired;
     const all = [...this.list.values()].sort((a, b) => a.id - b.id), used = new Set<Built>(); this.wired = []; this.gens = all.filter(g => g.kind === 'generator');
     for (const g of this.gens) {
-      const near = all.filter(l => l.kind === 'flood' && !used.has(l)).map(l => ({ l, d: Math.hypot(l.x - g.x, l.z - g.z) })).filter(q => q.d < POWER.cable).sort((a, b) => a.d - b.d || a.l.id - b.l.id);
+      const near = all.filter(l => l.kind === 'flood' && !used.has(l)).map(l => ({ l, d: Math.hypot(flat(l.x) - flat(g.x), l.z - g.z, (level(l.x) - level(g.x)) * STOREY) })).filter(q => q.d < POWER.cable).sort((a, b) => a.d - b.d || a.l.id - b.l.id);
       for (const { l } of near.slice(0, POWER.lamps)) { used.add(l); this.wired.push({ g, l }); }
     }
     return this.wired;
@@ -184,7 +195,7 @@ export class Builds {
   }
   /** Is this spot in the beam of a floodlight that is on? */
   lit(x: number, z: number) {
-    for (const { g, l } of this.cables) if (g.on) { const dx = x - l.x, dz = z - l.z, d = Math.hypot(dx, dz), a = yawOf('flood', l.turn); if (d < 1 || (d < FLOOD.range * 0.7 && (dx * Math.sin(a) + dz * Math.cos(a)) / d > Math.cos(FLOOD.angle * 0.9))) return true; }
+    for (const { g, l } of this.cables) if (g.on) { const up = level(l.x) - level(x); if (up < 0) continue; const dx = flat(x) - flat(l.x), dz = z - l.z, d = Math.hypot(dx, dz), a = yawOf('flood', l.turn); if (d < 1 || (d < FLOOD.range * 0.7 && (dx * Math.sin(a) + dz * Math.cos(a)) / d > Math.cos(FLOOD.angle * 0.9))) { if (!up || this.sim.canSee(l.x, FLOOD.sight, l.z, x, FLOOD.sight, z)) return true; } }
     return false;
   }
   /** A running generator or a burning floodlight close enough to draw a zombie that has nobody to chase. */
@@ -195,6 +206,8 @@ export class Builds {
     for (const { g, l } of cables) if (g.on) look(l, 3);
     return best;
   }
+  /** Where this rope comes down, and how far that is. Null when it is no use any more. */
+  drop(b: Built) { const h = this.sim.floors.hang(cellAt(b.x, b.z), b.turn); return h && { x: cellX(h.foot), z: cellZ(h.foot), h: h.h }; }
   repair(b: Built) { b.hp = BUILDS[b.kind].hp; b.wear = 0; this.moved.set(b.id, b); }
   blast(x: number, z: number, r: number, dmg: number) { for (const b of [...this.list.values()]) { const d = Math.hypot(b.x - x, b.z - z); if (d < r) this.damage(b, dmg * (1 - d / r), (b.x - x) / (d + 0.1), (b.z - z) / (d + 0.1)); } }
   /** How much the ground here slows you. */

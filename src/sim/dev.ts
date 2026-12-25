@@ -15,7 +15,7 @@ import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellX, cellZ } from './structures.ts';
 
-export type DevOp = 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -87,7 +87,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'stuff': for (const id of Object.keys(ITEMS) as ItemId[]) if (id !== 'gun') stash(p.inv, makeItem(id, Math.min(3, ITEMS[id].stack))); break; // one of everything, for looking at the inventory
     case 'wheel': // something for every slot of the item and grenade wheels
-      for (const [id, k] of [['bandage', 3], ['medkit', 1], ['splint', 2], ['pills', 2], ['frag', 3], ['molotov', 3], ['bottle', 4], ['benchkit', 1], ['sandbag', 3], ['wire', 3], ['spikes', 3], ['cans', 3], ['generator', 1], ['flood', 2]] as [ItemId, number][]) stash(p.inv, makeItem(id, k)); break;
+      for (const [id, k] of [['bandage', 3], ['medkit', 1], ['splint', 2], ['pills', 2], ['frag', 3], ['molotov', 3], ['bottle', 4], ['benchkit', 1], ['sandbag', 3], ['wire', 3], ['spikes', 3], ['cans', 3], ['generator', 1], ['flood', 2], ['rope', 2]] as [ItemId, number][]) stash(p.inv, makeItem(id, k)); break;
     case 'upmags': { // for trying the reload order: upgraded magazines full, over half and nearly empty, and two full ordinary ones
       const d = gunOf(p).def; if (!d.bigMag) { sim.emit({ t: 'msg', p: p.id, text: `No bigger magazine for the ${d.name}` }); break; }
       for (const f of [1, 0.55, 0.1]) p.inv.push(makeItem(d.bigMag, 1, Math.ceil(d.big! * f))); p.inv.push(makeItem(d.ammo), makeItem(d.ammo)); break;
@@ -109,11 +109,23 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'floor': { // 'two' and 'three': to the foot of the stairs in the nearest building that tall; 'up', 'down': a storey; 'crawl', 'stairs': zombies that come for you up there
       const F = sim.floors, mid = (q: { x0: number; x1: number; z0: number; z1: number }) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z), say = (text: string) => sim.emit({ t: 'msg', p: p.id, text });
       const at = (s: (typeof F.list)[0]['stairs'][0], a: number, k: number) => { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; sim.teleport(p, (s.axis === 'x' ? u : v) + k * OFF, s.axis === 'x' ? v : u); };
-      const own = F.tallAt(p.x, p.z);
+      const own = F.whose(p.x, p.z);
+      if (a === 'roof') { const b = [own, ...F.list.filter(q => q !== own).sort((x, y) => mid(x) - mid(y))].find(q => q && q.roof && !q.down && q.left[q.top] > q.full[q.top] * 0.7 && !(q === own && level(p.x) === q.top)); if (b) at(b.stairs.find(s => s.k === b.top - 1)!, 4, b.top); else say('No flat roof here'); break; }
+      if (a === 'escape') { const b = F.list.filter(q => !q.down && q !== own && q.escape.length && !q.escape[0].gone).sort((x, y) => mid(x) - mid(y))[0]; if (b) at(b.escape[0], -0.6, 0); else say('No fire escape here'); break; }
+      if (a === 'rope') { stash(p.inv, makeItem('rope', 2)); break; }
       if (a === 'two' || a === 'three') { const b = F.list.filter(q => !q.down && q !== own && q.floors === (a === 'two' ? 2 : 3)).sort((x, y) => mid(x) - mid(y))[0]; if (b) at(b.stairs[0], -0.6, 0); else say('No building that tall here'); break; }
       if (!own || own.down) { say('Go into a building with an upstairs first'); break; }
       const k = level(p.x);
+      if (a === 'break' || a === 'block' || a === 'rebuild') { // the stairs nearest to you, fire escape included
+        const all = [...own.stairs, ...own.escape].filter(s => (s.k === k || s.k === k - 1) && (a === 'rebuild' ? s.gone && !s.metal : !s.gone)), d = (s: (typeof all)[0]) => { const u = s.at + s.dir * 1.75, v = (s.lo + s.hi) / 2; return Math.hypot((s.axis === 'x' ? u : v) - flat(p.x), (s.axis === 'x' ? v : u) - p.z); }, s = all.sort((x, y) => d(x) - d(y))[0];
+        if (!s) say(a === 'rebuild' ? 'No broken stairs on this floor' : 'No stairs left on this floor'); else if (a === 'break') F.hurt(s, 1e9); else if (a === 'block') for (const c of s.bars[k > s.k ? 1 : 0]) sim.st.mend(c); else if (F.mendable(s)) F.mend(s); else say('There is no floor left for them to reach'); break;
+      }
       if (a === 'cave') { if (!k || !F.cave(p.x + Math.sin(p.yaw) * 2.2, p.z + Math.cos(p.yaw) * 2.2, 1.4)) say('Go upstairs first'); break; } // the floor just ahead of you
+      if (a === 'loose') { // everything round a piece of floor ahead of you, so that it hangs on nothing
+        if (!k) { say('Go upstairs first'); break; } const x = p.x + Math.sin(p.yaw) * 4, z = p.z + Math.cos(p.yaw) * 4, l: number[] = [];
+        for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); if (d > 1 && d < 4 && F.tallAt(x + i * 0.5, z + j * 0.5) === own) l.push(F.panelAt(x + i * 0.5, z + j * 0.5)); }
+        F.lose([...new Set(l)]); break;
+      }
       if (a === 'wall') { // knock out four metres of the outside wall below, nearest to you
         const st = sim.st, low = st.structures[own.sids[Math.max(0, k - 1)]], x = p.x - (k ? OFF : 0), edge = low.cells.filter(c => Math.min(Math.abs(flat(cellX(c)) - own.x0), Math.abs(flat(cellX(c)) - own.x1), Math.abs(cellZ(c) - own.z0), Math.abs(cellZ(c) - own.z1)) < 0.4 && st.cells.get(c)?.some(Boolean));
         const d = (c: number, u: number, v: number) => Math.hypot(cellX(c) - u, cellZ(c) - v), m = edge.sort((q, w) => d(q, x, p.z) - d(w, x, p.z))[0]; if (m === undefined) break;
@@ -127,6 +139,8 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       }
       break;
     }
+    case 'melee': p.melee = a === 'none' ? null : makeItem(a as ItemId); break;
+    case 'bench': stash(p.inv, makeItem('benchkit')); break;
     case 'boom': { const x = p.x + Math.sin(p.yaw) * 9, z = p.z + Math.cos(p.yaw) * 9; sim.explode(x, 0.3, z, a === 'fuel' ? 9 : 6.5, 300, p.id, a === 'fuel'); break; } // 9 m ahead
     case 'molotovs': stash(p.inv, makeItem('molotov', 3)); stash(p.inv, makeItem('molotov', 3)); break;
     case 'ignite': if (a === 'me') p.fire = FIRE.clothes; else for (const z of sim.zombies) if (Math.hypot(z.x - p.x, z.z - p.z) < 25) sim.fire.ignite(z, p.id); break;

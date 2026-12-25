@@ -62,7 +62,7 @@ export class Nav {
         return Math.min(100, 12 + hp / 8);
       }
     }
-    for (let i = 0; i < 4; i++) { const n = c + DIRS[i]; if (this.st.cells.has(n) || this.st.solid.has(n)) return 2; }
+    for (let i = 0; i < 4; i++) { const n = c + DIRS[i], w = this.st.cells.get(n); if ((w && !(this.st.sim.floors.bars.has(n) && !w.some(Boolean))) || this.st.solid.has(n)) return 2; } // a barricade nobody has built is nothing
     return 1;
   }
   compute(f: Field, x: number, z: number) { // the goal may be on any storey
@@ -70,7 +70,7 @@ export class Nav {
     const { floors } = this.st.sim; f.ox = Math.floor(flat(x) / CELL) - WIN / 2; f.oz = Math.floor(z / CELL) - WIN / 2;
     // Upper storeys join in only where a tall building is near enough to matter.
     const doors: number[] = [], pairs = new Map<number, number[]>(); let top = 0;
-    for (const b of floors.list) if (!b.down && b.x1 * 2 > f.ox && b.x0 * 2 < f.ox + WIN && b.z1 * 2 > f.oz && b.z0 * 2 < f.oz + WIN) top = Math.max(top, b.floors - 1);
+    for (const b of floors.list) if (!b.down && b.x1 * 2 > f.ox && b.x0 * 2 < f.ox + WIN && b.z1 * 2 > f.oz && b.z0 * 2 < f.oz + WIN) top = Math.max(top, b.top);
     for (let k = 0; k <= top; k++) {
       const o = k * AREA; for (let i = 0; i < WIN; i++) { this.cost.row(lc, o + i * WIN, f.ox + k * SHIFT, f.oz + i, WIN); lc[o + i * WIN] = lc[o + i * WIN + WIN - 1] = 0; }
       lc.fill(0, o, o + WIN); lc.fill(0, o + WIN * (WIN - 1), o + AREA);

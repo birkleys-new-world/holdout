@@ -7,7 +7,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 19;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 20;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -98,9 +98,9 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV', 'rope'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
-export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high'] as const;
+export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
 type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
@@ -165,12 +165,12 @@ export type WireProp = [id: number, kind: string, x: number, y: number, z: numbe
 /** The clock, the horde and other things there is one of. */
 export interface Head { day: number; night: boolean; T: number; wait: number; left: number; pulse: number; pulses: number; kills: number; dev: Sim['dev']; special: Sim['special']; told: boolean; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
 export interface Tail {
-  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[];
+  ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[]; /** stairs broken or rebuilt */ st?: number[];
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

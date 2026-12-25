@@ -213,6 +213,7 @@ const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
   cans: () => { const k = new Kit(); for (let i = 0; i < 3; i++) k.cyl(0.04, 0.04, 0.1, -0.1 + i * 0.1, 0.04, (i % 2) * 0.05, [0xb9bcb8, 0xa8402e, 0x55803f][i], Math.PI / 2, i * 0.6); return k.build(); },
   fuel: () => new Kit().round(0.24, 0.3, 0.13, 0.03, 0, 0.15, 0, 0xa3341f).box(0.14, 0.025, 0.03, -0.02, 0.335, 0, 0x7d2617).box(0.025, 0.04, 0.03, -0.08, 0.31, 0, 0x7d2617).box(0.025, 0.04, 0.03, 0.04, 0.31, 0, 0x7d2617).cyl(0.022, 0.022, 0.06, 0.09, 0.32, 0, 0x2a2a28, 0, 0, -0.5, 8).build(),
   generator: () => generatorGeo().scale(0.6, 0.6, 0.6),
+  rope: () => { const k = new Kit(); for (let i = 0; i < 4; i++) k.ring(0.13 - i * 0.012, 0.02, 0, 0.025 + i * 0.032, 0, i % 2 ? 0xb59a68 : 0xa58b5c, Math.PI / 2); return k.build(); },
   flood: () => new Kit().round(0.3, 0.09, 0.2, 0.02, 0, 0.05, 0, 0xc99a24).box(0.24, 0.012, 0.14, 0, 0.1, 0, 0xcfd4d6).cyl(0.014, 0.014, 0.5, 0, 0.02, 0.16, 0x33363a, 0, 0, Math.PI / 2, 6).build(),
 };
 /** A portable generator: tube frame, engine, tank on top. */
@@ -225,6 +226,8 @@ export function generatorGeo() {
   k.box(0.2, 0.16, 0.02, 0.2, 0.36, 0.2, 0x202326).box(0.05, 0.05, 0.02, 0.15, 0.37, 0.212, 0xd0c9b0).box(0.05, 0.05, 0.02, 0.25, 0.37, 0.212, 0xd0c9b0).cyl(0.035, 0.035, 0.2, -0.33, 0.34, -0.19, 0x77706a, Math.PI / 2, 0, 0, 8);
   return k.build();
 }
+/** The melee weapons as they are held: blade along +x, edge towards +z. */
+export const meleeGeo = (id: string) => ITEM[id as Exclude<ItemId, 'gun'>]();
 const itemCache = new Map<string, THREE.BufferGeometry>();
 /** A model for something lying on the floor. */
 export function itemModel(it: Item, mat: THREE.Material): THREE.Object3D {

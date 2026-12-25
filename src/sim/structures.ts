@@ -307,7 +307,7 @@ export class Structures {
   }
 
   /** Is there damage in this bit of wall worth mending? Only where it stands on the ground. */
-  holed(c: number) { const l = this.plan.get(c); return !!l && l[0]?.row === 0 && l.some(b => !b.alive || b.hp < b.maxHp * 0.7); }
+  holed(c: number) { const l = this.plan.get(c); return !!l && !this.sim.floors.bars.has(c) && l[0]?.row === 0 && l.some(b => !b.alive || b.hp < b.maxHp * 0.7); }
   /** Put a column of wall back as it was. */
   mend(c: number) {
     const l = this.plan.get(c); if (!l) return;

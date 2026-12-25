@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { WRECK } from './sim/wrecks.ts';
-import { cellAt } from './sim/structures.ts';
+import { cellAt, cellX, cellZ } from './sim/structures.ts';
 import { emptyInput, eyeY, gunOf, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
 import { playIntro, type IntroRun } from './view/intro.ts';
@@ -42,7 +42,7 @@ const farthest = () => 29 + Math.max(0, game?.focus.y ?? 0) * 3;
 // --- input: held state plus a latch, so a tap shorter than a frame still reaches the simulation -----------
 const held = new Set<string>(), tapped = new Set<string>();
 const mouse = { x: innerWidth / 2, y: innerHeight / 2 - 120 };
-let crouch = false, prone = false, walk = false, slot = -1, zoom = 22, playing = false;
+let crouch = false, prone = false, walk = false, /** looking down at the ground: the middle button switches it */ low = false, slot = -1, zoom = 22, playing = false;
 const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', Frag: 'nade', KeyU: 'lure', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
 /** How long G is held before it opens the wheel instead of throwing. */
 const HOLD_G = 0.2; let heldG = -1;
@@ -73,6 +73,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyK') { const it = game.p.inv.find(i => i.id === 'pills'); if (it) ui.queue.push({ c: 'use', uid: it.uid }); else game.hud.message('No painkillers'); return; }
   if (e.code === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
   if (e.code === 'KeyY') { game.setScope(!game.scoped); return; }
+  if (e.code === 'Digit4') { game.ping(); return; }
   press(e.code);
   if (e.code === 'KeyC') { crouch = !crouch; prone = false; }
   if (e.code === 'KeyZ') { prone = !prone; if (prone) crouch = false; }
@@ -86,7 +87,7 @@ addEventListener('keyup', e => { held.delete(e.code);
 addEventListener('mousemove', e => { if (game?.wheel.kind) { game.wheel.move(e.movementX, e.movementY); return; } if (game?.scoped) { scopeTurn(game.look, e.movementX, e.movementY, POWERS[game.power]); return; } mouse.x = e.clientX; mouse.y = e.clientY; });
 // Esc (or the browser) taking the mouse back drops the scope.
 let locked = false; document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) locked = true; else if (locked) { locked = false; game?.setScope(false); } });
-addEventListener('mousedown', e => { if (e.button === 1 && playing && game) { e.preventDefault(); game.ping(); return; } if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else press('Mouse' + e.button); });
+addEventListener('mousedown', e => { if (e.button === 1 && playing) e.preventDefault(); /* no autoscroll: the middle button aims down */ if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else if (e.button === 1) { if (game && !game.scoped && game.p.alive) low = !low; } else press('Mouse' + e.button); });
 addEventListener('mouseup', e => held.delete('Mouse' + e.button));
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (game?.wheel.kind) { game.wheel.scroll(Math.sign(e.deltaY)); return; } if (game?.scoped) { game.power = clamp(game.power - Math.sign(e.deltaY), 0, POWERS.length - 1); game.setFov(); return; } if (!(e.target as HTMLElement).closest('#pack, #devpanel')) { const most = farthest(); zoom = clamp(Math.min(zoom, most) + Math.sign(e.deltaY) * 1.4, 12, most); } }, { passive: true });
@@ -165,6 +166,8 @@ class Game {
   get wide() { const k = clamp((this.day - 0.12) / 0.2, 0, 1); return Math.max(k * k * (3 - 2 * k), clamp(this.weather.flash * 1.6, 0, 1)); }
   /** Everyone's flashlight that is switched on: a friend's beam shows you things too. */
   beams: PlayerView['beam'][] = [];
+  /** Where the rope being placed would be tied. */
+  private tie: { x: number; z: number; turn: number } | null = null;
   /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
   private inFlood(x: number, z: number) {
     const range = this.weather.fog > 0.5 ? FOG.far : FLOOD.range * 0.8;
@@ -197,7 +200,7 @@ class Game {
     const ui = this.panels, { p } = this, kind = ui.placing; if (!kind) return;
     const it = p.inv.find(q => q.id === kind); if (!it || !p.alive || p.down > 0 || i.ads) { ui.placing = null; i.ads = i.fire = false; return; }
     const t = (level(p.x) * STOREY - ray.origin.y) / ray.direction.y; let dx = ray.origin.x + ray.direction.x * t - flat(p.x), dz = ray.origin.z + ray.direction.z * t - p.z; const l = Math.hypot(dx, dz), m = REACH - 0.1; if (l > m) { dx *= m / l; dz *= m / l; }
-    this.turn %= turnsOf(kind); this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
+    this.turn %= turnsOf(kind); const tie = kind === 'rope' ? this.sim.floors.ledge(p.x, p.z, dx, dz) : null; this.tie = tie && { x: cellX(tie.c), z: cellZ(tie.c), turn: tie.turn }; this.spot = { x: p.x + dx, z: p.z + dz, why: whyNot(this.sim, p, kind, p.x + dx, p.z + dz, this.turn) };
     if (tapped.has('Mouse0') && !p.action) { if (this.spot.why) this.hud.message(this.spot.why); else (i.cmds ??= []).push({ c: 'place', uid: it.uid, x: this.spot.x, z: this.spot.z, turn: this.turn }); }
     i.fire = i.ads = i.reload = false;
   }
@@ -221,20 +224,22 @@ class Game {
     }
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2), this.steady);
     const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
-    this.point(o, d, skip);
+    if (!this.p.alive) low = false; this.hud.low = low;
+    // Looking down, you aim at the ground under the cursor; a throw always goes there.
+    this.point(o, d, skip, low || i.nade || i.lure || !!i.cmds?.some(c => c.c === 'molotov'));
     i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; this.place(i, ray.ray);
     return i;
   }
 
   /** Aim at what a line from the camera meets. The result is in the shooter's own coordinates: below their floor when it is down in the street. */
-  private point(o: THREE.Vector3, d: THREE.Vector3, skip: Set<number>) {
+  private point(o: THREE.Vector3, d: THREE.Vector3, skip: Set<number>, low: boolean) {
     const { sim, p } = this, k = level(p.x), F = sim.floors, q = new THREE.Vector3(); let t = 60, rise = 0;
     const pick = (lv: number, h: number, not: Set<number>) => { const hit = pickZombie(sim, q.set(o.x + lv * OFF, o.y - lv * STOREY - h, o.z), d, t, not); if (hit) { t = hit.t; rise = h; } };
     for (let lv = 0; lv <= TOP; lv++) pick(lv, 0, skip);
     for (const z of sim.zombies) if (!skip.has(z.id) && F.h(z.x, z.z)) { const not = new Set(sim.zombies.map(a => a.id)); not.delete(z.id); pick(level(z.x), F.h(z.x, z.z), not); } // on the steps
     if (t === 60) {
-      const y = gunY(p); t = (up(p.x, p.z) + y - o.y) / d.y; rise = up(p.x, p.z) - k * STOREY;
-      const u = o.x + d.x * t, v = o.z + d.z * t; if (k && !F.ground.has(cellAt(u + k * OFF, v)) && F.brink(p.x, p.z, u - flat(p.x), v - p.z)) { t = (1 - o.y) / d.y; rise = 0; } // out over the edge: whatever is down there
+      if (low) for (let lv = k; lv >= 0; lv--) { t = (lv * STOREY + 0.08 - o.y) / d.y; if (F.floorAt(o.x + d.x * t + lv * OFF, o.z + d.z * t)) break; } // the first floor there is, from yours down to the street
+      else { t = (up(p.x, p.z) + gunY(p) - o.y) / d.y; rise = up(p.x, p.z) - k * STOREY; }
     } else t += 0.05;
     this.aim.copy(o).addScaledVector(d, t); this.aim.x += k * OFF; this.aim.y -= k * STOREY + rise;
   }
@@ -302,7 +307,7 @@ class Game {
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } // it comes in waves: sight blurs as the dark closes in, then clears gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
     this.pipe.shock(this.fx.blast.waves, this.fx.glare, this.cam);
     this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
-    const kind = playing && !this.panels.busy ? this.panels.placing : null; this.world.builds.preview(p.action ? null : kind, this.spot.x, this.spot.z, this.turn, !this.spot.why);
+    const kind = playing && !this.panels.busy ? this.panels.placing : null; { const t = kind === 'rope' ? this.tie : null; this.world.builds.preview(p.action ? null : kind, t?.x ?? this.spot.x, t?.z ?? this.spot.z, t?.turn ?? this.turn, !this.spot.why); }
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
     this.story.update(dt, sim.time);

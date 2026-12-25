@@ -3,11 +3,11 @@ import { apart, up } from './storeys.ts';
 import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
-import { BUILDS, isPlaceable, POWER, strippable } from '../sim/builds.ts';
+import { BUILDS, isPlaceable, POWER, strippable, BAR_COST, STAIR_COST, WALL_COST } from '../sim/builds.ts';
 import { canCarry, legsBroken, partner } from '../sim/carry.ts';
 import { CARE, careFor, complaint, INJURY, PART, WOUNDS, worstBreak, type Care } from '../sim/injuries.ts';
 import { CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName, type ItemId } from '../sim/items.ts';
-import { gunOf, type Player } from '../sim/player.ts';
+import { gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
 import { TEAM } from './team.ts';
@@ -17,7 +17,7 @@ const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round', unseat: 'Pulling the magazine', clear: 'Clearing the jam', reseat: 'Seating magazine', most: 'Seating your fullest magazine' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel', beat: 'Beating out the flames' };
+const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', bar: 'Barricading the stairs', unbar: 'Taking the barricade down', steps: 'Rebuilding the stairs', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel', beat: 'Beating out the flames' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -25,7 +25,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export class Hud {
   cv = $('overlay') as HTMLCanvasElement; g = this.cv.getContext('2d')!; pings: { x: number; z: number; t: number; loud: number }[] = []; hits: { a: number; t: number }[] = []; msgT = 0; bannerT = 0; kills: number = 0; marker = 0; marks: { p: number; x: number; z: number; kind: string; t: number }[] = [];
   /** What is being placed, and why it can't go there. */
-  placing: { name: string; why: string | null; left: number } | null = null;
+  /** aiming down at the ground */ low = false; placing: { name: string; why: string | null; left: number } | null = null;
   private cache = new Map<string, string>();
   private set(id: string, s: string) { if (this.cache.get(id) !== s) { this.cache.set(id, s); $(id).innerHTML = s; } }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
@@ -71,7 +71,7 @@ export class Hud {
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
     this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold still, they’ve got you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
-    const pal = partner(sim, p), state = [pal ? p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
+    const pal = partner(sim, p), state = [pal ? p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', this.low && p.alive ? 'Aiming down' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
     const wrong = complaint(p);
     this.set('cond', !p.alive || p.down ? '' : p.fire > 0 ? '<em>On fire: get clear and lie down (Z)</em>' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state);
     this.style('man', 'opacity', p.alive && !p.down && (wrong || p.numb > 0) ? '1' : '0');
@@ -103,6 +103,8 @@ export class Hud {
     else if (it?.kind === 'loot' && strippable(it.c)) tip = `${E}Hold to break up the empty ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
     else if (it?.kind === 'prop') tip = `${E}Hold to break up the ${it.p.kind}${it.p.kind === 'wreck' ? ' for scrap' : ''}`;
     else if (it?.kind === 'wall') tip = `${E}Hold to mend the wall (2 planks, 4 nails)`;
+    else if (it?.kind === 'rope') tip = it.up ? `${E}Climb the rope` : `${E}Climb down the rope, hold to take it`;
+    else if (it?.kind === 'stairs') tip = it.broken ? `${E}Hold to rebuild the stairs (${STAIR_COST.plank} planks, ${STAIR_COST.nails} nails)` : it.bar ? `${E}${it.worn ? `Hold to repair the barricade (${WALL_COST.plank} planks, ${WALL_COST.nails} nails), tap` : 'Tap'} to take it down` : `${E}Hold to barricade the stairs (${BAR_COST.plank} planks, ${BAR_COST.nails} nails)`;
     else if (it?.kind === 'tank') tip = it.k.left ? `${E}Hold to siphon fuel` : it.k.car ? 'No fuel left in this car' : 'This pump is dry';
     else if (it?.kind === 'built' && it.u.kind === 'generator') {
       const u = it.u, cans = countOf(p.inv, 'fuel'), room = u.fuel <= POWER.tank - POWER.can * 0.5, lamps = sim.builds.cables.filter(c => c.g === u).length;
@@ -117,6 +119,7 @@ export class Hud {
     else if (it?.kind === 'treat') { const c = careFor(p.inv, it.q); const n = esc(it.q.name), lift = canCarry(p, it.q) ? legsBroken(it.q) > 1 ? `Drag ${n}` : `Help ${n} walk` : canCarry(it.q, p) ? legsBroken(p) > 1 ? `Have ${n} drag you` : `Put an arm round ${n}` : ''; tip = lift ? `${E}${lift}${c ? `, hold to treat (${ITEMS[c].name.toLowerCase()})` : ''}` : c ? `${E}Hold to treat ${n} (${ITEMS[c].name.toLowerCase()})` : ''; }
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : team ? 'Radio: call for help here when a friend is lost' : 'Radio';
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
+    if (p.rope) tip = '<kbd>Space</kbd>Let go';
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${esc(partner(sim, p)?.name ?? '')}`;
     if (gun.jam > 0) tip = '<kbd>R</kbd>Clear the jam';
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
@@ -164,8 +167,8 @@ export class Hud {
     if (document.body.classList.contains('mouse')) return;
 
     // Crosshair: the ring is the real shot cone at that range; the dot is where the barrel points now.
-    const dist = Math.max(0.5, Math.hypot(p.last.ax - p.muzzle.x, p.last.az - p.muzzle.z)), sp = d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread;
-    const gy = p.muzzle.y, ax = p.muzzle.x + Math.sin(p.gunYaw) * dist, az = p.muzzle.z + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
+    const back = stock(gunOf(p)), fx = p.muzzle.x - Math.sin(p.yaw) * back, fz = p.muzzle.z - Math.cos(p.yaw) * back, dist = Math.max(0.3, Math.hypot(p.last.ax - fx, p.last.az - fz)), sp = d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread;
+    const gy = p.muzzle.y, ax = fx + Math.sin(p.gunYaw) * dist, az = fz + Math.cos(p.gunYaw) * dist, ay = gy + Math.tan(p.gunPitch) * dist;
     const [bx, by] = own(ax, ay, az), [ex, ey] = own(ax + Math.cos(p.gunYaw) * sp * dist, ay, az - Math.sin(p.gunYaw) * sp * dist);
     const r = Math.max(5, Math.hypot(ex - bx, ey - by)), ok = p.blocked < 0.5 && p.ready > 0.85 && !p.reload && !p.action && p.swap <= 0;
     if (!document.body.classList.contains('scoped')) { // the scope has its own reticle

@@ -1,7 +1,7 @@
 // Upper storeys on screen. The simulation keeps storey k of a building k * OFF metres east (sim/floors.ts); everything that draws
 // goes through here to put it back over the ground floor, and to leave out the storeys above whoever we are looking at.
 import * as THREE from 'three';
-import type { Floors, Stairs, Tall } from '../sim/floors.ts';
+import { ROOFING, timber, type Floors, type Stairs, type Tall } from '../sim/floors.ts';
 import { flat, level, levelOf, OFF, STOREY } from '../sim/levels.ts';
 import { STRIDE } from '../sim/config.ts';
 import { cellAt, cellX, cellZ } from '../sim/structures.ts';
@@ -10,27 +10,33 @@ import { groundArray } from './textures.ts';
 
 /** Whose eyes we look through: where they are, on which storey, and how high their floor is. inside: looking down a scope, so nothing is lifted off. */
 export const eye = { floors: null as Floors | null, x: 0, z: 0, level: 0, base: 0, own: null as Tall | null, inside: false, /** on the stairs: how far the storey above has faded in, 0 to 1 */ rise: 0 };
-/** How close you come before the storeys above you, and roofs, lift off. */
-export const LIFT = 5.5;
+/** How close you come before the storeys above you, and roofs, lift off: a couple of feet. */
+export const LIFT = 1;
 /** Height of the floor here above the street, stairs included. */
 export const up = (x: number, z: number) => eye.floors ? eye.floors.height(x, z) : level(x) * STOREY;
 /** Move a spot from where the game keeps it to where it is drawn. solid: its y already includes the steps it lies on. */
 export function lift(v: THREE.Vector3, solid = false) { v.y += solid ? level(v.x) * STOREY : up(v.x, v.z); v.x = flat(v.x); return v; }
 /** Metres apart on the map, whatever the storeys. */
 export const apart = (ax: number, az: number, bx: number, bz: number) => Math.hypot(flat(ax) - flat(bx), az - bz);
-export const near = (b: { x0: number; z0: number; x1: number; z1: number }) => !eye.inside && Math.hypot(Math.max(0, b.x0 - eye.x, eye.x - b.x1), Math.max(0, b.z0 - eye.z, eye.z - b.z1)) < LIFT;
+interface Rect { x0: number; z0: number; x1: number; z1: number }
+export const near = (b: Rect) => !eye.inside && (Math.hypot(Math.max(0, b.x0 - eye.x, eye.x - b.x1), Math.max(0, b.z0 - eye.z, eye.z - b.z1)) < LIFT || covers(b));
+/** Does it stand between you and the camera, which looks from the south at a slope of 1.8? */
+function covers(b: Rect) {
+  const gap = b.z0 - eye.z; if (gap < 0 || gap > 6 || eye.x < b.x0 - 0.4 || eye.x > b.x1 + 0.4) return false; const t = eye.floors?.tallAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
+  return eye.base + 0.7 + gap * 1.8 < (t && !t.down ? t.floors : 1) * STOREY + (t?.roof ? 0.5 : 1);
+}
 /** Is storey k of this building on screen? Next to it or in it, only up to the storey you are on. */
 export const open = (b: Tall, k: number) => k <= eye.level || !near(b) || (eye.rise > 0 && b === eye.own && k === eye.level + 1);
 /** Is a thing lying here on screen? */
-export function shown(x: number, z: number) { const k = level(x); if (k <= eye.level) return true; const b = eye.floors?.tallAt(x, z); return !b || open(b, k); }
+export function shown(x: number, z: number) { const k = level(x); if (k <= eye.level) return true; const b = eye.floors?.whose(x, z); return !b || open(b, k); }
 /** Hides marks on the floors above you. */
 export const ceiling = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99);
 /** Call once a frame. x, z as the game has them; fall: how far above the floor they still are. */
 export function look(floors: Floors, x: number, z: number, fall: number, inside: boolean) {
-  eye.floors = floors; eye.x = flat(x); eye.z = z; eye.level = level(x); eye.base = up(x, z) + fall; eye.own = floors.tallAt(x, z) ?? null; eye.inside = inside;
+  eye.floors = floors; eye.x = flat(x); eye.z = z; eye.level = level(x); eye.base = up(x, z) + fall; eye.own = floors.whose(x, z) ?? null; eye.inside = inside;
   const s = floors.lane.get(cellAt(x, z)), a = s && s.k === eye.level && !inside ? floors.h(x, z) / STOREY : 0, k = Math.max(0, Math.min(1, (a - 0.08) / 0.76)); eye.rise = k * k * (3 - 2 * k);
   ceiling.constant = inside ? 99 : (level(x) + (eye.rise > 0 ? 1 : 0)) * STOREY + 2.5;
-  const b = eye.own; veil.x = b && eye.rise > 0 ? (eye.level + 1) * STOREY - 0.19 : 1e6; veil.y = eye.rise; veil.z = Math.random(); if (b) { veilBox.x = b.x0 - 0.3; veilBox.y = b.z0 - 0.3; veilBox.z = b.x1 + 0.3; veilBox.w = b.z1 + 0.3; } veilMe.x = eye.x; veilMe.y = z;
+  const b = eye.own; veil.x = b && eye.rise > 0 ? (eye.level + 1) * STOREY - 0.19 : 1e6; veil.y = eye.rise; veil.z = Math.random(); if (b) { const m = b.escape.length ? 1.9 : 0.3; veilBox.x = b.x0 - m; veilBox.y = b.z0 - m; veilBox.z = b.x1 + m; veilBox.w = b.z1 + m; } veilMe.x = eye.x; veilMe.y = z;
 }
 // The storey above fades in as you climb. Every lit material leaves out a share of its pixels there, a different share each frame, and so do the shadows.
 const veil = { x: 1e6, y: 1, z: 0 }, veilBox = { x: 0, y: 0, z: 0, w: 0 }, veilMe = { x: 0, y: 0 };
@@ -57,6 +63,8 @@ function floorMat(type: number) {
   };
   m.customProgramCacheKey = () => 'floor' + type; mats.set(type, m); return m;
 }
+/** What a storey is floored with. */
+export const flooring = (b: Tall, k: number) => b.roof && k === b.top ? ROOFING : timber(b) ? 4 : 5;
 /** What is left of the floor of storey k, in the game's coordinates, splintered where it broke. */
 export function floorMesh(F: Floors, b: Tall, k: number, type: number) {
   const g = new THREE.Group(), s = b.stairs.find(q => q.k === k - 1);
@@ -73,16 +81,50 @@ export function floorMesh(F: Floors, b: Tall, k: number, type: number) {
   }
   if (s && !s.gone) g.add(rails(s, k)); return g;
 }
+/** Is there still floor under the steps, a metres along? */
+function stood(s: Stairs, F: Floors, a: number) { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; return [-0.25, 0.25].every(o => F.floorAt((s.axis === 'x' ? u : v + o) + s.k * OFF, s.axis === 'x' ? v + o : u)); }
+/** The mark stairs leave in the floor: a dark, sunken patch with a splintered rim, the line of each step still in it. */
+function scar(k: Kit, s: Stairs, F: Floors, len: number, deep: number, rim: number) {
+  const w = s.hi - s.lo, f = (i: number, n: number) => { const v = Math.sin(i * 12.9898 + n * 78.233 + s.at * 3.7 + s.lo) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0, n = Math.round(len * 2); i < n; i++) {
+    const z = i * 0.5 + 0.25; if (!stood(s, F, z)) continue;
+    k.box(w + 0.02, 0.01, 0.5, 0, 0.007, z, deep).box(w - 0.16, 0.006, 0.05, 0, 0.014, z - 0.12, rim).box(w * (0.5 + f(i, 1) * 0.35), 0.006, 0.03, (f(i, 2) - 0.5) * 0.3, 0.014, z + 0.13, 0x3a2f24);
+    for (const x of [-1, 1]) k.box(0.06, 0.035, 0.44 + f(i, 3 + x) * 0.1, x * w / 2, 0.018, z, rim, 0, (f(i, 6 + x) - 0.5) * 0.12).box(0.03, 0.03, 0.1 + f(i, 9 + x) * 0.16, x * (w / 2 - 0.1 - f(i, 12 + x) * 0.2), 0.03, z, WOOD, 0, f(i, 15 + x) * 3);
+  }
+  if (stood(s, F, 0.25)) k.box(w, 0.035, 0.05, 0, 0.018, 0, rim); if (stood(s, F, len - 0.25)) k.box(w, 0.035, 0.05, 0, 0.018, len, rim);
+}
+/** Where a fire escape came down: scraped ground, and the bolts that held it. */
+export function scrapeMesh(s: Stairs, F: Floors) {
+  const k = new Kit(), w = s.hi - s.lo; scar(k, s, F, RUN, 0x1c1b1a, 0x5b5853); for (const z of [0.15, RUN - 0.2]) for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) k.box(0.16, 0.02, 0.16, x, 0.035, z, IRON).box(0.04, 0.22, 0.12, x, 0.13, z, RUST, 0.35);
+  const m = mesh(k.build(), iron); place(m, s, s.k); return m;
+}
 /** Steps with a banister, on the storey they start from. */
-export function stairMesh(s: Stairs) {
+export function stairMesh(s: Stairs, F: Floors) {
   const k = new Kit(), w = s.hi - s.lo, t = RUN / RISERS, r = STOREY / RISERS, out = s.open === 'hi' ? w / 2 - 0.04 : -w / 2 + 0.04, q = (s.axis === 'x' ? -1 : 1) * out * s.dir;
-  if (s.gone) { // the bottom step and a snapped stringer are all that is left
+  if (s.gone) { // a hollow in the floor where they stood, the bottom step and the stubs of the stringers
+    scar(k, s, F, RUN, 0x15110d, 0x6d5a45); if (!stood(s, F, 0)) { const m = mesh(k.build(), plain); place(m, s, s.k); return m; }
     k.box(w - 0.04, r - 0.03, t, 0, r / 2, t / 2, DARK).box(w * 0.7, 0.045, t, -0.1, r, t / 2, WOOD, 0, 0.12).box(0.07, 0.16, 0.9, q * 0.9, 0.34, 0.5, DARK, -0.6).box(0.07, 0.16, 0.5, -q * 0.9, 0.2, 0.4, DARK, -0.45);
     const m = mesh(k.build(), plain); place(m, s, s.k); return m;
   }
   for (let i = 0; i < RISERS; i++) { const y = r * (i + 1); k.box(w - 0.04, y - 0.03, t, 0, (y - 0.03) / 2, t * (i + 0.5), DARK).box(w, 0.045, t + 0.03, 0, y - 0.022, t * (i + 0.5) - 0.015, i % 2 ? WOOD : 0x82623f); if (i % 2 === 0) k.box(0.035, 0.85, 0.035, q, y + 0.42, t * (i + 0.5), RAIL); }
   const len = Math.hypot(RUN, STOREY); k.box(0.07, 0.06, len, q, STOREY / 2 + 0.95, RUN / 2, RAIL, -Math.atan2(STOREY, RUN));
   const m = mesh(k.build(), plain); place(m, s, s.k); return m;
+}
+const IRON = 0x3d4245, RUST = 0x5a4236, iron = vmat({ roughness: 0.6, metalness: 0.45 });
+/** One flight of a fire escape: open iron treads between two stringers, with a rail on the outside. */
+export function flightMesh(s: Stairs) {
+  const k = new Kit(), w = s.hi - s.lo, n = 12, t = RUN / n, r = STOREY / n, out = s.open === 'hi' ? w / 2 - 0.03 : -w / 2 + 0.03, q = (s.axis === 'x' ? -1 : 1) * out * s.dir, len = Math.hypot(RUN, STOREY), a = -Math.atan2(STOREY, RUN);
+  for (let i = 0; i < n; i++) { const y = r * (i + 1); for (const o of [-0.09, 0, 0.09]) k.box(w - 0.08, 0.025, 0.055, 0, y - 0.02, t * (i + 0.5) + o, i % 5 === 3 ? RUST : IRON); if (i % 3 === 0) k.box(0.03, 0.95, 0.03, q, y + 0.45, t * (i + 0.5), IRON); }
+  for (const x of [-w / 2 + 0.03, w / 2 - 0.03]) k.box(0.04, 0.16, len, x, STOREY / 2 + 0.02, RUN / 2, IRON, a); k.box(0.04, 0.04, len, q, STOREY / 2 + 1, RUN / 2, IRON, a).box(0.025, 0.025, len, q, STOREY / 2 + 0.6, RUN / 2, IRON, a);
+  const m = mesh(k.build(), iron); place(m, s, s.k); return m;
+}
+/** Its landing: a grating on brackets, drawn along with the flight that leads up to it. */
+export function landingMesh(s: Stairs) {
+  const k = new Kit(), w = s.hi - s.lo, n = s.deck.length / 4, z0 = RUN, z1 = RUN + n, out = s.open === 'hi' ? w / 2 - 0.03 : -w / 2 + 0.03, q = (s.axis === 'x' ? -1 : 1) * out * s.dir;
+  for (let x = -w / 2 + 0.04; x < w / 2; x += 0.092) k.box(0.03, 0.04, n, x, -0.03, (z0 + z1) / 2, x > 0.2 && x < 0.3 ? RUST : IRON); for (let z = z0 + 0.03; z < z1 + 0.01; z += 0.23) k.box(w, 0.03, 0.03, 0, -0.045, z, IRON);
+  for (const y of [0.5, 0.98]) { k.box(0.04, 0.04, n, q, y, (z0 + z1) / 2, IRON); if (s.k) k.box(w, 0.04, 0.04, 0, y, z1 - 0.02, IRON); } for (let z = z0 + 0.02; z <= z1; z += (n - 0.04) / 3) k.box(0.035, 1, 0.035, q, 0.48, z, IRON);
+  for (const z of [z0 + 0.1, z1 - 0.1]) k.box(0.05, 0.05, w * 1.35, 0, -0.45, z, IRON, 0, Math.PI / 2, 0).box(w, 0.06, 0.05, 0, -0.09, z, IRON);
+  const m = mesh(k.build(), iron); place(m, s, s.k); m.position.y = STOREY; return m;
 }
 /** The banister round the opening upstairs. */
 function rails(s: Stairs, lv: number) {

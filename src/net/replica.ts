@@ -46,12 +46,13 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of f.tiles ?? []) this.tile(i, j, c);
     this.mismatch = f.check !== fingerprint(sim);
+    for (const c of f.up) st.mend(c);
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) { s.roof.gone = true; sim.floors.collapse(s); } } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
     for (const id of f.known) sim.map.pois[id].known = true;
     applyStoryWire(sim, f.story);
-    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.fire.scorch(f.ash);
+    this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.events.length = 0; sim.tick = f.tick;
   }
@@ -104,7 +105,7 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
-    if (o.l) sim.floors.lose(o.l);
+    if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
@@ -197,7 +198,7 @@ export class Replica {
     if (this.look()) sim.stream.update(true);
     stepProjectiles(sim, dt); sim.st.update(dt); sim.fire.update(dt); sim.stream.update();
     if (sim.tick % 30 === 3) for (const p of sim.players.values()) if (p.alive) sim.explore(p);
-    for (let n = sim.nades.length - 1; n >= 0; n--) if ((sim.nades[n].fuse -= dt) <= 0 || (sim.nades[n].lit && sim.smashed(sim.nades[n]))) { sim.world.removeRigidBody(sim.nades[n].body); sim.nades.splice(n, 1); }
+    for (let n = sim.nades.length - 1; n >= 0; n--) if ((sim.nades[n].fuse -= dt) <= 0 || (sim.nades[n].bottle && sim.smashed(sim.nades[n]))) { sim.world.removeRigidBody(sim.nades[n].body); sim.nades.splice(n, 1); }
     sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock);
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
