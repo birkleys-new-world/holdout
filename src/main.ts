@@ -32,6 +32,8 @@ import { partner } from './sim/carry.ts';
 import { effects } from './sim/injuries.ts';
 import { flat, level, OFF, onto, STOREY, TOP } from './sim/levels.ts';
 import { apart, eye as viewer, look, up } from './view/storeys.ts';
+import { ACTIONS, LEVELS, opt, settings, SETTINGS, TABS } from './settings.ts';
+import { SettingsMenu } from './view/settingsmenu.ts';
 import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -55,43 +57,63 @@ function letGo() { // of Q or G: use what was picked
   const it = g.p.inv.find(i => i.id === id); if (it) g.panels.queue.push({ c: 'use', uid: it.uid });
 }
 const press = (c: string) => { held.add(c); tapped.add(c); };
+/** A key or mouse button went down. `c` is what it does, by the key that does it to begin with, so this never sees a changed key. */
+function pressed(c: string) {
+  if (!game || !c) return; const ui = game.panels;
+  if (game.story.key(c)) return;
+  if (c === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
+  if (ui.placing) { if (c === 'KeyR') { game.turn = (game.turn + 1) % turnsOf(ui.placing); return; } if (c === 'Escape') { ui.placing = null; return; } }
+  if (c === 'Escape' && game.wheel.kind) { game.wheel.cancel(); return; }
+  if (c === 'Escape') { if (!ui.closeAll()) setPaused(true); return; }
+  if (c === 'Tab') { ui.togglePack(game.p); return; }
+  if (c === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
+  if (c === 'Backquote') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
+  if (c === 'KeyQ') { if (canWheel()) { ui.placing = null; heldG = -1; const no = game.wheel.open('items', game.p); if (no) game.hud.message(no); } return; }
+  if (c === 'KeyG') { if (canWheel() && !game.wheel.kind) heldG = 0; return; }
+  if (c === 'KeyK') { const it = game.p.inv.find(i => i.id === 'pills'); if (it) ui.queue.push({ c: 'use', uid: it.uid }); else game.hud.message('No painkillers'); return; }
+  if (c === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
+  if (c === 'KeyY') { game.setScope(!game.scoped); return; }
+  if (c === 'Digit4') { game.ping(); return; }
+  if (c === 'Equal' || c === 'Minus') { zoomBy(c === 'Equal' ? -2 : 2); return; }
+  if (c === 'Mouse1') { if (!game.scoped && game.p.alive) low = opt('down') === 'hold' || !low; return; }
+  if (c === 'Mouse2' && opt('aim') === 'tap' && !ui.placing && held.has(c)) { held.delete(c); return; }
+  press(c);
+  if (c === 'KeyC') { crouch = opt('crouch') === 'hold' || !crouch; prone = false; }
+  if (c === 'KeyZ') { prone = !prone; if (prone) crouch = false; }
+  if (c === 'KeyX') walk = !walk;
+  if (c.startsWith('Digit')) { const n = +c[5] - 1; if (n >= 0 && n < 3) slot = n; }
+}
+function released(c: string) {
+  if (c === 'Mouse2' && opt('aim') === 'tap' && !game?.panels.placing) return; held.delete(c);
+  if (c === 'KeyC' && opt('crouch') === 'hold') crouch = false;
+  if (c === 'Mouse1' && opt('down') === 'hold') low = false;
+  if (c === 'KeyQ' && game?.wheel.kind === 'items') letGo();
+  if (c === 'KeyG') { if (game?.wheel.kind === 'throw') letGo(); else if (heldG >= 0 && game && canWheel()) { if (game.hud.throws === 'molotov') game.panels.queue.push({ c: 'molotov' }); else tapped.add(game.hud.throws === 'bottle' ? 'KeyU' : 'Frag'); } heldG = -1; }
+}
+/** Let go of everything: the game was paused or lost the keyboard. */
+function dropKeys() { held.clear(); heldG = -1; game?.wheel.cancel(); if (opt('crouch') === 'hold') crouch = false; if (opt('down') === 'hold') low = false; }
+/** Turns of the wheel, away from the ground when positive. Through the scope it changes the magnification. */
+function zoomBy(n: number) {
+  if (game?.scoped) { game.power = clamp(game.power - Math.sign(n), 0, POWERS.length - 1); game.setFov(); return; }
+  const most = farthest(); zoom = clamp(Math.min(zoom, most) + n * 1.4 * opt('zoom') / 100, 12, most);
+}
+const typing = (e: Event) => (e.target as HTMLElement).tagName === 'INPUT', ctrlUsed = () => ACTIONS.some(a => settings.keyOf(a.key).startsWith('Control'));
 addEventListener('keydown', e => {
   if (playing && (e.key === 'Alt' || e.altKey)) e.preventDefault(); // Alt leans: keep the browser's menu bar and Alt+D (address bar) out of it
-  if (e.repeat || !playing || !game || (e.target as HTMLElement).tagName === 'INPUT') return;
-  if (['Space', 'Tab', 'F1', 'Backquote'].includes(e.code)) e.preventDefault();
-  const ui = game.panels;
-  if (game.story.key(e.code)) return;
-  if (e.code === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
-  if (ui.placing) { if (e.code === 'KeyR') { game.turn = (game.turn + 1) % turnsOf(ui.placing); return; } if (e.code === 'Escape') { ui.placing = null; return; } }
-  if (e.code === 'Escape' && game.wheel.kind) { game.wheel.cancel(); return; }
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (!ui.closeAll()) setPaused(true); return; }
-  if (e.code === 'Tab' || e.code === 'KeyI') { ui.togglePack(game.p); return; }
-  if (e.code === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
-  if (e.code === 'Backquote' || e.code === 'F1') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
-  if (e.code === 'KeyQ') { if (canWheel()) { ui.placing = null; heldG = -1; const no = game.wheel.open('items', game.p); if (no) game.hud.message(no); } return; }
-  if (e.code === 'KeyG') { if (canWheel() && !game.wheel.kind) heldG = 0; return; }
-  if (e.code === 'KeyK') { const it = game.p.inv.find(i => i.id === 'pills'); if (it) ui.queue.push({ c: 'use', uid: it.uid }); else game.hud.message('No painkillers'); return; }
-  if (e.code === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
-  if (e.code === 'KeyY') { game.setScope(!game.scoped); return; }
-  if (e.code === 'Digit4') { game.ping(); return; }
-  press(e.code);
-  if (e.code === 'KeyC') { crouch = !crouch; prone = false; }
-  if (e.code === 'KeyZ') { prone = !prone; if (prone) crouch = false; }
-  if (e.code === 'KeyX') walk = !walk;
-  if (e.code.startsWith('Digit')) { const n = +e.code[5] - 1; if (n >= 0 && n < 3) slot = n; }
+  if (!playing || !game || typing(e)) return; const c = settings.action(e.code);
+  if ((!c || ACTIONS.some(a => a.key === c)) && !e.metaKey && (!e.ctrlKey || ctrlUsed())) e.preventDefault(); // nothing the game uses should also scroll, search or save the page
+  if (!e.repeat) pressed(c);
 });
-addEventListener('keyup', e => { held.delete(e.code);
-  if (e.code === 'KeyQ' && game?.wheel.kind === 'items') letGo();
-  if (e.code === 'KeyG') { if (game?.wheel.kind === 'throw') letGo(); else if (heldG >= 0 && game && canWheel()) { if (game.hud.throws === 'molotov') game.panels.queue.push({ c: 'molotov' }); else tapped.add(game.hud.throws === 'bottle' ? 'KeyU' : 'Frag'); } heldG = -1; }
-  if (playing && e.key === 'Alt') e.preventDefault(); });
-addEventListener('mousemove', e => { if (game?.wheel.kind) { game.wheel.move(e.movementX, e.movementY); return; } if (game?.scoped) { scopeTurn(game.look, e.movementX, e.movementY, POWERS[game.power]); return; } mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('keyup', e => { released(settings.action(e.code)); if (playing && e.key === 'Alt') e.preventDefault(); });
+addEventListener('beforeunload', e => { if (playing && ctrlUsed()) e.preventDefault(); }); // Ctrl+W, with Ctrl as a game key: ask first
+addEventListener('mousemove', e => { if (game?.wheel.kind) { game.wheel.move(e.movementX, e.movementY); return; } if (game?.scoped) { { const k = opt('scope') / 100; scopeTurn(game.look, e.movementX * k, e.movementY * k, POWERS[game.power]); }; return; } mouse.x = e.clientX; mouse.y = e.clientY; });
 // Esc (or the browser) taking the mouse back drops the scope.
 let locked = false; document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) locked = true; else if (locked) { locked = false; game?.setScope(false); } });
-addEventListener('mousedown', e => { if (e.button === 1 && playing) e.preventDefault(); /* no autoscroll: the middle button aims down */ if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (game?.rep && !game.p.alive) game.rep.nextWatch(); else if (e.button === 1) { if (game && !game.scoped && game.p.alive) low = !low; } else press('Mouse' + e.button); });
-addEventListener('mouseup', e => held.delete('Mouse' + e.button));
+addEventListener('mousedown', e => { if (e.button === 1 && playing) e.preventDefault(); /* no autoscroll: the middle button aims down */ if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (e.button > 2) e.preventDefault(); if (game?.rep && !game.p.alive) game.rep.nextWatch(); else pressed(settings.action('Mouse' + e.button)); });
+addEventListener('mouseup', e => { if (playing && e.button > 2) e.preventDefault(); /* the side buttons go back a page */ released(settings.action('Mouse' + e.button)); });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (game?.wheel.kind) { game.wheel.scroll(Math.sign(e.deltaY)); return; } if (game?.scoped) { game.power = clamp(game.power - Math.sign(e.deltaY), 0, POWERS.length - 1); game.setFov(); return; } if (!(e.target as HTMLElement).closest('#pack, #devpanel')) { const most = farthest(); zoom = clamp(Math.min(zoom, most) + Math.sign(e.deltaY) * 1.4, 12, most); } }, { passive: true });
-addEventListener('blur', () => { held.clear(); heldG = -1; game?.wheel.cancel(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
+addEventListener('wheel', e => { const n = Math.sign(e.deltaY); if (game?.wheel.kind) { game.wheel.scroll(n); return; } if (game?.scoped || !(e.target as HTMLElement).closest('#pack, #devpanel, #settings')) zoomBy(opt('flip') ? -n : n); }, { passive: true });
+addEventListener('blur', () => { dropKeys(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
 
 const canvas = $('view') as HTMLCanvasElement;
 const audio = new Audio();
@@ -145,7 +167,7 @@ class Game {
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
-    this.panels = new Panels(sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.resize();
+    this.panels = new Panels(sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
     audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
@@ -159,6 +181,12 @@ class Game {
     if (ui.map) { if (ui.over) ui.queue.push({ c: 'ping', x: ui.over.x, z: ui.over.z, kind: 'go' }); return; }
     const { z } = this.aim, x = sim.floors.floorAt(this.aim.x, z) ? this.aim.x : flat(this.aim.x), near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
     ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
+  }
+  /** Take up the graphics settings. */
+  graphics() {
+    this.pipe.quality(); const [sun, torch] = { low: [1024, 512], medium: [1536, 768], high: [2048, 1024], ultra: [4096, 2048] }[opt('shadows')]!;
+    for (const [l, n] of [[this.sun, sun], [this.me.light, torch]] as const) if (l.shadow.mapSize.x !== n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; }
+    this.resize();
   }
   resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
 
@@ -290,22 +318,22 @@ class Game {
     const lead = own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
     this.focus.x += (x + lx - this.focus.x) * k; this.focus.z += (z + lz - this.focus.z) * k; this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
-    const s = this.fx.shake ** 2 * 0.42, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest());
+    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest());
     this.cam.position.set(this.focus.x, fy + Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
-    const q = this.punch, zs = dist / 22; q.t += dt; // same size on screen at any zoom
-    const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * zs, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * zs, roll = Math.sin(q.t * 71) * q.jitter * 0.045;
+    const q = this.punch, zs = dist / 22, kick = zs * opt('kick') / 100, sway = zs * opt('sway') / 100; q.t += dt; // same size on screen at any zoom
+    const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * kick, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * kick, roll = Math.sin(q.t * 71) * q.jitter * 0.045 * opt('kick') / 100;
     const settle = Math.exp(-dt * 11); q.x *= settle; q.z *= settle; q.jitter *= Math.exp(-dt * 9);
     // Body sway: the camera rides a little on your weight shift, your footfalls and your lean.
     const body = own && p.alive && !p.down, lean = body ? p.lean : 0, me = this.me;
-    const bx = body ? (me.shiftX * 0.5 - Math.cos(p.yaw) * lean * 0.45) * zs : 0, bz = body ? (me.shiftZ * 0.5 + Math.sin(p.yaw) * lean * 0.45) * zs : 0;
-    this.cam.position.set(this.focus.x + jx + bx + sh(), fy + Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * zs : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
+    const bx = body ? me.shiftX * 0.5 * sway - Math.cos(p.yaw) * lean * 0.45 * zs : 0, bz = body ? me.shiftZ * 0.5 * sway + Math.sin(p.yaw) * lean * 0.45 * zs : 0;
+    this.cam.position.set(this.focus.x + jx + bx + sh(), fy + Math.sin(el) * dist + sh() * 0.5 + 0.8 - (body ? me.bob * 0.6 * sway : 0), this.focus.z + jz + bz + Math.cos(el) * dist + sh());
     this.cam.rotation.set(-el + 0.02, 0, sh() * 0.015 + roll + lean * 0.02); this.cam.updateMatrixWorld();
     if (this.scoped && !this.canScope()) this.setScope(false);
     if (this.scoped) this.scopeCam(dt, x, z);
     this.light(); if (this.scoped) { const f = this.scene.fog as THREE.Fog; f.near *= 3; f.far *= 2.2; } // the glass sees further than the naked eye
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
-    const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } // it comes in waves: sight blurs as the dark closes in, then clears gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
-    this.pipe.shock(this.fx.blast.waves, this.fx.glare, this.cam);
+    const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } /* it comes in waves: sight blurs as the dark closes in, then clears */ gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
+    this.pipe.shock(this.fx.blast.waves, this.fx.glare * opt('flash') / 100, this.cam);
     this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; { const t = kind === 'rope' ? this.tie : null; this.world.builds.preview(p.action ? null : kind, t?.x ?? this.spot.x, t?.z ?? this.spot.z, t?.turn ?? this.turn, !this.spot.why); }
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
@@ -315,19 +343,19 @@ class Game {
   }
   /** Sun by day, moon by night, sliding across the sky with the clock. */
   light() {
-    const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun;
+    const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun, flash = W.flash * opt('flash') / 100;
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
-    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + W.flash * 3.2;
-    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + W.flash * 2.6;
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * 3.2;
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * 2.6;
     const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
     if (want !== this.span) { this.span = want; const c = s.shadow.camera; c.left = c.bottom = -want; c.right = c.top = want; c.updateProjectionMatrix(); } if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
-    const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / 2048, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
+    const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / s.shadow.mapSize.x, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
     s.position.set(x + dx, 26 - Math.abs(dx) * 0.35, z - dz); s.target.position.set(x, 0, z);
   }
 }
 
 function setPaused(v: boolean) {
-  if (v) game?.setScope(false); playing = !v; held.clear(); tapped.clear(); heldG = -1; game?.wheel.cancel();
+  if (v) game?.setScope(false); playing = !v; dropKeys(); tapped.clear(); if (!v) menu.close();
   document.body.classList.toggle('playing', playing);
   $('menu').classList.toggle('show', v); if (game) game.panels.closeAll(); $('start').textContent = game && game.sim.tick > 5 ? 'Resume' : 'Start';
 }
@@ -340,6 +368,27 @@ function showDeath(g: Game) {
 }
 /** A reload is the cleanest way to free the GPU scene. */
 function newWorld(seed: number) { history.replaceState(null, '', seed ? `#seed=${seed}` : location.pathname); location.reload(); }
+
+// --- settings -----------------------------------------------------------------------------------------------
+const menu = new SettingsMenu($('settings'));
+/** Text on the page that names keys, as written. */
+const printed = [...document.querySelectorAll<HTMLElement>('.keys, #menu p')].map(el => ({ el, html: el.innerHTML }));
+function relabel() { for (const { el, html } of printed) if (html.includes('<kbd>') || /\b(Tap|hold|press|Space)\b/i.test(html)) el.innerHTML = settings.words(settings.tags(html)); game?.hud.fresh(); game?.panels.fresh(); }
+const pageLook = () => { document.documentElement.style.setProperty('--hud', String(opt('hud') / 100)); $('fpsno').classList.toggle('show', opt('fps')); };
+settings.onChange(id => {
+  if (id === 'keys') relabel(); else if (id === 'hud' || id === 'fps') pageLook(); else if (SETTINGS[id].tab === 'sound') audio.levels(); else if (SETTINGS[id].tab === 'graphics') game?.graphics();
+});
+relabel(); pageLook();
+menu.onTry = id => audio.sample(id);
+$('setbtn').addEventListener('click', () => { audio.start(); menu.show(); });
+// Dev tools for the settings: these only touch this computer, so they skip the simulation.
+$('devpanel').addEventListener('click', e => {
+  const a = (e.target as HTMLElement).closest<HTMLElement>('[data-local]')?.dataset.local, g = game; if (!a || !g) return;
+  if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
+  else if (a === 'sounds') (['guns', 'zombies', 'steps', 'world', 'alerts'] as const).forEach((k, i) => setTimeout(() => { g.hud.message(SETTINGS[k].name); audio.sample(k); }, i * 1400));
+  else if (a in LEVELS) settings.set('quality', a); else if (a === 'fps') settings.set('fps', !opt('fps'));
+  else if (a === 'reset') { for (const [t] of TABS) settings.reset(t); g.hud.message('Every setting and key is back to how it started'); }
+});
 
 let introDone = false, coopIntro: IntroRun | null = null;
 $('start').addEventListener('click', () => {
@@ -364,6 +413,7 @@ if (isCoop) {
   let rep: Replica | null = null;
   net = new Connection({
     start(seed, id, fresh) {
+      menu.close();
       rep = new Replica(seed, id, net!.send);
       if (!fresh) { net!.send({ t: 'ready' }); return; } // joining a running game: straight in
       // The host just started the world: everyone watches the intro, and the world waits until we are ready.
@@ -388,12 +438,14 @@ if (isCoop) {
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });
-(window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held };
+(window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
 
-let last = performance.now();
+let last = performance.now(), due = 0, drawn = 0, fpsT = 0;
 function loop(now: number) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now;
   requestAnimationFrame(loop);
+  const cap = +opt('cap').slice(1); if (cap) { if (now < due - 1) return; due = Math.max(due + 1000 / cap, now); }
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  drawn++; if (now - fpsT >= 500) { if (opt('fps')) $('fpsno').textContent = `${Math.round(drawn * 1000 / (now - fpsT))} fps`; fpsT = now; drawn = 0; }
   // Before the run starts the menu sits over the camp instead of the world.
   const lobby = $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
   document.body.classList.toggle('lobby', lobby);

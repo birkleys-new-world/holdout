@@ -138,7 +138,7 @@ export class Sim {
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
-  dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, ghost: false };
+  dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false };
   /** What tonight is (or what this night is, once it is dark), and whether the radio has said so yet. */
   special: SpecialNight | null = null; told = false; private boltT = 0;
   kills = 0; over = false;

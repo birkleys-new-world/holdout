@@ -1,12 +1,21 @@
 // Recorded sounds (CC0: the Free Firearm Sound Library and packs from OpenGameArt), with a few still synthesised.
 // Positional: volume, pan and muffling come from where it happened.
 import { flat, level, onto, STOREY } from '../sim/levels.ts';
+import { opt } from '../settings.ts';
 import type { SimEvent } from '../sim/sim.ts';
 
 /** Footsteps for each GROUND type. */
 const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt', 'step_leaf', 'step_dirt', 'step_dirt', 'step_stone'];
 const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
+type Group = 'guns' | 'zombies' | 'steps' | 'world' | 'alerts';
+const GROUPS: Record<Exclude<Group, 'world'>, string> = {
+  guns: 'shot explosion impact ricochet magout magin rack pump shell dry jam round click swap shove stab hit pin', zombies: 'groan blood sever bash hurt scream inhale howl',
+  steps: 'step', alerts: 'ping down up died phase plane dusk siege radio alarm',
+};
+const GROUP = new Map(Object.entries(GROUPS).flatMap(([g, l]) => l.split(' ').map(n => [n, g as Group] as const)));
+/** Which volume slider an event goes by. */
+const groupOf = (e: SimEvent): Group => GROUP.get(e.t === 'sound' ? e.id : e.t) ?? 'world';
 interface Out { node: AudioNode; t: number; far: number }
 
 export class Audio {
@@ -35,28 +44,45 @@ export class Audio {
     const s = c.createBufferSource(), g = c.createGain(); s.buffer = l[i]; s.playbackRate.value = rate * rnd(1 - vary, 1 + vary); g.gain.value = vol; s.connect(g); g.connect(o.node); s.start(o.t + delay); return g;
   }
   private mute: GainNode | null = null;
+  /** After the compressor, so turning it down never changes how things sound against each other. */
+  private out!: GainNode; /** Everything that hums along: wind, rain, engines, fire. */ private ambient!: GainNode;
+  /** Which volume slider the sound being made belongs to. */
+  private group: Group = 'world';
+  /** Take up the volume settings. */
+  levels() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.out.gain.setTargetAtTime(opt('hush') && !document.hasFocus() ? 0 : (opt('volume') / 100) ** 1.6, t, 0.03); this.ambient.gain.setTargetAtTime((opt('world') / 100) ** 1.6, t, 0.03);
+  }
+  /** Something to hear while moving a volume slider. */
+  sample(id: string) {
+    const x = this.px, z = this.pz + 1.5;
+    if (id === 'guns') this.onEvent({ t: 'shot', x, z, weapon: 'pistol' } as SimEvent); else if (id === 'zombies') this.onEvent({ t: 'groan', x, z, mood: 'alert', kind: 'walker' } as SimEvent);
+    else if (id === 'steps') for (let i = 0; i < 4; i++) setTimeout(() => { this.group = 'steps'; this.footstep(x, z, 6); this.group = 'world'; }, i * 380);
+    else if (id === 'world') this.onEvent({ t: 'door', x, z, open: true } as SimEvent); else if (id === 'alerts' || id === 'volume') this.onEvent({ t: 'ping', p: 0, x, z, kind: 'look' } as unknown as SimEvent);
+  }
   start() {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = this.ctx = new AudioContext();
-    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.connect(c.destination);
-    this.master = c.createGain(); this.master.gain.value = 0.75; this.master.connect(comp);
+    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; this.out = c.createGain(); comp.connect(this.out); this.out.connect(c.destination); this.ambient = c.createGain(); this.levels();
+    this.master = c.createGain(); this.master.gain.value = 0.75; this.master.connect(comp); this.ambient.connect(this.master);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const ir = c.createBuffer(2, c.sampleRate * 1.8, c.sampleRate);
     for (let k = 0; k < 2; k++) { const b = ir.getChannelData(k); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * Math.exp(-i / c.sampleRate * 3.4); }
     this.verb = c.createConvolver(); this.verb.buffer = ir; const vg = c.createGain(); vg.gain.value = 0.28; this.verb.connect(vg); vg.connect(this.master);
+    addEventListener('focus', () => this.levels()); addEventListener('blur', () => this.levels());
     void this.load();
     // Night bed: wind.
     const w = c.createBufferSource(); w.buffer = this.noise; w.loop = true; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260; const g = c.createGain(); g.gain.value = 0.045;
-    const lfo = c.createOscillator(); lfo.frequency.value = 0.09; const lg = c.createGain(); lg.gain.value = 0.025; lfo.connect(lg); lg.connect(g.gain); lfo.start(); w.connect(f); f.connect(g); g.connect(this.master); w.start();
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.09; const lg = c.createGain(); lg.gain.value = 0.025; lfo.connect(lg); lg.connect(g.gain); lfo.start(); w.connect(f); f.connect(g); g.connect(this.ambient); w.start();
   }
   /** Metres to a sound, storeys counted. */
   private far(x: number, z: number) { return Math.hypot(flat(x) - flat(this.px), z - this.pz, (level(x) - level(this.px)) * STOREY); }
   private at(x: number, z: number, vol: number, wet = 0.3): Out | null {
     const c = this.ctx; if (!c || c.state !== 'running') return null;
     const dx = flat(x) - flat(this.px), d = this.far(x, z), g = vol / (1 + (d / 6) ** 1.7);
-    if (g < 0.004) return null;
-    const node = c.createGain(); node.gain.value = g;
+    const v = g * (opt(this.group) / 100) ** 1.6; if (g < 0.004 || v < 0.0005) return null;
+    const node = c.createGain(); node.gain.value = v;
     const pan = c.createStereoPanner(); pan.pan.value = Math.max(-0.85, Math.min(0.85, dx / 12));
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(500, 16000 / (1 + d * 0.16)) * (d > 1.5 && this.occluded(x, z) ? 0.22 : 1);
     node.connect(lp); lp.connect(pan); pan.connect(this.master); const s = c.createGain(); s.gain.value = wet; pan.connect(s); s.connect(this.verb);
@@ -123,7 +149,7 @@ export class Audio {
     let best: { x: number; z: number; fuel: number } | null = null, bd = 60; for (const b of builds) if (b.on) { const d = this.far(b.x, b.z); if (d < bd) { bd = d; best = b; } }
     if (!best && !this.motor) return;
     if (!this.motor) {
-      const out = c.createGain(), pan = c.createStereoPanner(), lp = c.createBiquadFilter(), chug = c.createGain(); out.gain.value = 0; lp.type = 'lowpass'; chug.gain.value = 0.55; chug.connect(lp); lp.connect(pan); pan.connect(out); out.connect(this.master);
+      const out = c.createGain(), pan = c.createStereoPanner(), lp = c.createBiquadFilter(), chug = c.createGain(); out.gain.value = 0; lp.type = 'lowpass'; chug.gain.value = 0.55; chug.connect(lp); lp.connect(pan); pan.connect(out); out.connect(this.ambient);
       const beat = c.createOscillator(), bg = c.createGain(); beat.type = 'sawtooth'; beat.frequency.value = 27; bg.gain.value = 0.42; beat.connect(bg); bg.connect(chug.gain); beat.start(); // each firing stroke
       for (const [f, v, type] of [[54, 0.5, 'sawtooth'], [81.4, 0.26, 'square'], [27, 0.5, 'triangle']] as const) { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(chug); o.start(); }
       const n = c.createBufferSource(), nf = c.createBiquadFilter(), ng = c.createGain(); n.buffer = this.noise; n.loop = true; nf.type = 'bandpass'; nf.frequency.value = 950; nf.Q.value = 0.7; ng.gain.value = 0.5; n.connect(nf); nf.connect(ng); ng.connect(chug); n.start();
@@ -139,7 +165,7 @@ export class Audio {
     const c = this.ctx; if (!c || c.state !== 'running' || (!list.length && !this.hissing)) return; const now = c.currentTime;
     if (!this.hissing) {
       const s = c.createBufferSource(), f = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(), o = c.createOscillator(), w = c.createGain(); s.buffer = this.noise; s.loop = true;
-      f.type = 'bandpass'; f.Q.value = 1.6; o.type = 'triangle'; w.gain.value = 0; out.gain.value = 0; s.connect(f); f.connect(pan); o.connect(w); w.connect(pan); pan.connect(out); out.connect(this.master); s.start(); o.start(); this.hissing = { out, pan, f, o, w };
+      f.type = 'bandpass'; f.Q.value = 1.6; o.type = 'triangle'; w.gain.value = 0; out.gain.value = 0; s.connect(f); f.connect(pan); o.connect(w); w.connect(pan); pan.connect(out); out.connect(this.ambient); s.start(); o.start(); this.hissing = { out, pan, f, o, w };
     }
     const h = this.hissing; let near: { x: number; z: number; k: number } | null = null, best = 0;
     for (const g of list) { const v = (0.45 + 0.55 * g.k) / (1 + (this.far(g.x, g.z) / 9) ** 1.6); if (v > best) { best = v; near = g; } }
@@ -156,7 +182,7 @@ export class Audio {
     if (!v && !this.blazing) return;
     if (!this.blazing) {
       const s = c.createBufferSource(), lp = c.createBiquadFilter(), hp = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.55;
-      lp.type = 'lowpass'; lp.frequency.value = 520; hp.type = 'highpass'; hp.frequency.value = 60; out.gain.value = 0; s.connect(lp); lp.connect(hp); hp.connect(pan); pan.connect(out); out.connect(this.master); s.start(); this.blazing = { out, pan };
+      lp.type = 'lowpass'; lp.frequency.value = 520; hp.type = 'highpass'; hp.frequency.value = 60; out.gain.value = 0; s.connect(lp); lp.connect(hp); hp.connect(pan); pan.connect(out); out.connect(this.ambient); s.start(); this.blazing = { out, pan };
     }
     this.blazing.out.gain.setTargetAtTime(Math.min(0.13, v * 0.14) * rnd(0.8, 1.2), c.currentTime, 0.15); this.blazing.pan.pan.setTargetAtTime(v ? Math.max(-0.8, Math.min(0.8, side / v)) : 0, c.currentTime, 0.2);
     if (near && Math.random() < 0.05 + near.k * 0.14) { const o = this.at(near.x, near.z, 0.22, 0.2); if (Math.random() < 0.15) this.nz(o, 0.05, 'bandpass', rnd(700, 1300), 400, 0.8, 1.4); else this.click(o, rnd(1400, 4200), rnd(0.15, 0.7)); }
@@ -167,14 +193,14 @@ export class Audio {
     const c = this.ctx; if (!c || c.state !== 'running' || (!storm && !this.rain)) return;
     if (!this.rain) {
       const s = c.createBufferSource(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8;
-      hp.type = 'highpass'; hp.frequency.value = 350; lp.type = 'lowpass'; lp.frequency.value = 5200; out.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(out); out.connect(this.master); s.start(); this.rain = { out, lp };
+      hp.type = 'highpass'; hp.frequency.value = 350; lp.type = 'lowpass'; lp.frequency.value = 5200; out.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(out); out.connect(this.ambient); s.start(); this.rain = { out, lp };
     }
     this.rain.out.gain.setTargetAtTime(storm * (inside ? 0.05 : 0.042), c.currentTime, 0.3); this.rain.lp.frequency.setTargetAtTime(inside ? 850 : 5200, c.currentTime, 0.2);
   }
-  casing(x: number, z: number, shell: boolean) { const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } }
+  casing(x: number, z: number, shell: boolean) { this.group = 'guns'; const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } this.group = 'world'; }
 
-  onEvent(e: SimEvent) {
-    if (!this.ctx) return;
+  onEvent(e: SimEvent) { if (!this.ctx) return; this.group = groupOf(e); this.hear(e); this.group = 'world'; }
+  private hear(e: SimEvent) {
     switch (e.t) {
       case 'shot': {
         if (e.quiet) { // a cough and the clack of the action

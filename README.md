@@ -36,9 +36,11 @@ Then double-click `Host game.cmd` (or `npm run host`). Your own page opens as th
 
 ## Testing quickly
 
-Press `` ` `` or F1 in game for dev tools: skip time, set the day, start a horde, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The main menu takes a seed, and `#seed=4` in the address does the same.
+Press `` ` `` or F1 in game for dev tools: skip time, set the day, start a horde, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The buttons are lists in `src/view/devpanel.ts`; what they do is in `src/sim/dev.ts`. The main menu takes a seed, and `#seed=4` in the address does the same.
 
 `CYCLE` in `config.ts` sets day and night length and horde size. `BOARD_HP`, `BRACE_HP` and `REPAIR_HP` in `structures.ts` set how long defences hold.
+
+Settings and keys live in `src/settings.ts`. Add a line to `SETTINGS` and read it with `opt('name')`, or a line to `ACTIONS` for a key: the menu (`src/view/settingsmenu.ts`), the search and saving pick it up by themselves. Game code always uses an action's original key name, and on-screen text can say `<kbd>R</kbd>` or "press R"; both are swapped for the player's own key.
 
 Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-op only the server decides them.
 
@@ -79,7 +81,8 @@ Every feature comes with buttons in the dev tools (F1) for trying it at once.
 
 ### Phase 5: world and polish
 - More building types, missions, vehicles
-- Authored character models and animation, recorded audio, settings, gamepad
+- Settings menu: sound, graphics, camera, holding or pressing, every key, and a search bar (done)
+- A map you can scroll and zoom, better characters and animation
 - Desktop build for distribution
 
 ## Sounds

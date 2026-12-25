@@ -81,3 +81,11 @@ test('the melee weapon has its own slot: it is worn, swapped, taken off and goes
   const q = JSON.parse(JSON.stringify(packGear(p))); cmd({ c: 'takeOff', what: 'melee' }); assert.equal(p.melee, null); assert.equal(p.inv.length, 2); unpackGear(p, q); assert.equal(p.melee!.id, 'axe');
   p.melee = null; pickUp(sim, p, makeItem('bat')); assert.equal(p.melee!.id, 'bat'); pickUp(sim, p, makeItem('machete')); assert.equal(p.melee!.id, 'bat'); assert.equal(countOf(p.inv, 'machete'), 1);
 });
+
+test('unlimited stamina: sprinting and shoving never tire you, and it switches off again', () => {
+  const { p, run, cmd, sim } = yard('pistol'), dash = { sprint: true, mz: 1 };
+  run(4, dash); assert.ok(p.stamina < 80, `tired after a sprint: ${p.stamina}`);
+  cmd({ c: 'dev', op: 'stamina' }); assert.ok(sim.dev.stamina); run(4, dash); assert.equal(p.stamina, 100); assert.ok(!p.winded);
+  run(1 / 60, { shove: true }); run(1 / 30); assert.equal(p.stamina, 100);
+  cmd({ c: 'dev', op: 'stamina' }); run(4, dash); assert.ok(p.stamina < 80);
+});

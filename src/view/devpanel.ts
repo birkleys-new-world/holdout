@@ -1,0 +1,108 @@
+// The dev tools panel. Everything on it comes from the lists below: the handy ones on top, the rest in sections that fold.
+// To add a tool, add a button to a section; the search finds it by itself. What each one does is in src/sim/dev.ts.
+import { WEAPONS } from '../sim/config.ts';
+import { ITEMS, type ItemId } from '../sim/items.ts';
+import type { DevOp } from '../sim/dev.ts';
+import type { Cmd } from '../sim/player.ts';
+import type { Sim } from '../sim/sim.ts';
+import { score, settings } from '../settings.ts';
+
+interface Tool { t: string; /** simulation command, or with `local` something main.ts does on this computer only */ op: string; a?: string | number; b?: number; local?: boolean; /** lit while this is on */ on?: keyof Sim['dev'] }
+const T = (t: string, op: DevOp, a?: string | number, b?: number): Tool => ({ t, op, a, b });
+const flip = (t: string, op: keyof Sim['dev'] & DevOp): Tool => ({ t, op, on: op });
+const here = (t: string, op: string): Tool => ({ t, op, local: true });
+
+const TOGGLES = [flip('God mode', 'god'), flip('Unlimited stamina', 'stamina'), flip('Unlimited weight', 'weight'), flip('Endless ammo', 'ammo'), flip('Zombies ignore you', 'ghost')];
+const HANDY = [T('Heal', 'heal'), T('Full kit', 'kit'), T('Kill all zombies', 'killAll'), T('Skip to night', 'dusk'), T('Skip to next day', 'dawn')];
+/** Pick one of several: lit on the one in use. */
+const DIALS: [string, 'speed' | 'build' | 'clock', [string, number][]][] = [
+  ['Player speed', 'speed', [['1×', 1], ['1.5×', 1.5], ['2×', 2], ['3×', 3]]],
+  ['Build speed', 'build', [['1×', 1], ['3×', 3], ['Instant', 1000]]],
+  ['Clock', 'clock', [['Frozen', 0], ['1×', 1], ['6×', 6]]],
+];
+
+interface Section { name: string; words?: string; note?: string; groups: [string, Tool[]][] }
+const SECTIONS: Section[] = [
+  { name: 'Time and nights', note: 'By day, a special night is set for the coming night. After dark it starts the night over.', groups: [
+    ['', [T('+1 minute', 'addTime', 60), T('Start horde now', 'horde')]],
+    ['Special night', [T('Ordinary', 'special', 'none'), T('Fog', 'special', 'fog'), T('Storm', 'special', 'storm'), T('Blackout', 'special', 'blackout'), T('Brute siege', 'special', 'siege')]]] },
+  { name: 'Zombies', words: 'spawn', groups: [
+    ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
+    ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },
+  { name: 'Guns', words: 'weapons ammo', groups: [
+    ['With ammo', WEAPONS.map(w => T(w.name, 'gun', w.id))],
+    ['Fit to the gun in hand', [T('Suppressor', 'fit', 'suppressor'), T('Red dot', 'fit', 'reddot'), T('Foregrip', 'fit', 'foregrip'), T('Weapon light', 'fit', 'gunlight'), T('Bigger magazine', 'fit', 'mag'), T('Everything', 'fit', 'all'), T('Take all off', 'fit', 'none'), T('Wear out suppressor', 'fit', 'worn')]],
+    ['Jams and dirt', [T('Jam it', 'jam', 'stuck'), T('Double feed', 'jam', 'double'), T('Dud next round', 'jam', 'dud'), T('Clean', 'dirt', 0), T('Dirty', 'dirt', 50), T('Filthy', 'dirt', 100)]],
+    ['Magazines', [T('Half-empty magazines', 'mags'), T('Mixed upgraded magazines', 'upmags')]]] },
+  { name: 'Melee and inventory', note: 'V strikes, or shoves when you hold nothing.', groups: [
+    ['Hold', [T('Knife', 'melee', 'knife'), T('Bat', 'melee', 'bat'), T('Machete', 'melee', 'machete'), T('Axe', 'melee', 'axe'), T('Nothing', 'melee', 'none')]],
+    ['Fill up', [T('Fill the wheels', 'wheel'), T('Some of everything', 'stuff')]]] },
+  { name: 'Items', words: 'give', groups: [['', (Object.keys(ITEMS) as ItemId[]).filter(i => i !== 'gun').map(i => T(`${ITEMS[i].name}${ITEMS[i].stack > 1 ? ' ×5' : ''}`, 'item', i, ITEMS[i].stack > 1 ? 5 : 1))]] },
+  { name: 'Injuries and friends', words: 'health hurt co-op', note: 'Tap E at a friend to help them along, Space to let go. When they help you, they walk where you steer.', groups: [
+    ['Click again: hurt, broken, fine', [T('Head', 'injure', 'wHead'), T('Body', 'injure', 'wBody'), T('Left arm', 'injure', 'wArmL'), T('Right arm', 'injure', 'wArmR'), T('Left leg', 'injure', 'wLegL'), T('Right leg', 'injure', 'wLegR'), T('Bleeding', 'bleed'), T('Medical supplies', 'meds')]],
+    ['Test friend (playing alone)', [T('Broken leg', 'friend', 'leg'), T('Both legs broken', 'friend', 'legs'), T('Friend helps you', 'friend', 'helper'), T('Send away', 'friend', 'none')]]] },
+  { name: 'Building', words: 'base defences', groups: [['', [T('Building supplies', 'supplies'), T('Workbench', 'bench'), T('Fill generators', 'fuel')]]] },
+  { name: 'Upstairs', words: 'floors roof storey', note: 'Space at an upstairs window jumps out. It hurts, and more from the third floor. Hit stairs with V to break them. Grenades and fire open holes in floors.', groups: [
+    ['Go to', [T('2-floor building', 'floor', 'two'), T('3-floor building', 'floor', 'three'), T('Flat roof', 'floor', 'roof'), T('Fire escape', 'floor', 'escape'), T('Up a floor', 'floor', 'up'), T('Down a floor', 'floor', 'down')]],
+    ['Break', [T('Floor caves in ahead of you', 'floor', 'cave'), T('Cut a piece of floor loose', 'floor', 'loose'), T('Blow out the wall below', 'floor', 'wall'), T('Collapse the building', 'floor', 'fall')]],
+    ['Nearest stairs', [T('Barricade', 'floor', 'block'), T('Break', 'floor', 'break'), T('Rebuild', 'floor', 'rebuild')]],
+    ['Try it', [T('6 walkers come up the stairs', 'floor', 'stairs'), T('3 crawlers climb the walls', 'floor', 'crawl'), T('2 ropes', 'floor', 'rope')]]] },
+  { name: 'Fire and explosions', words: 'burn blast grenade', groups: [
+    ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
+    ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],
+    ['Cars and gas pumps', [T('Go to a car with fuel', 'car', 'go'), T('Go to gas pumps', 'car', 'pump'), T('Blow up the nearest', 'car', 'blow'), T('Set the nearest alight', 'car', 'burn'), T('Nearest smokes (4 s left)', 'car', 'smoke')]]] },
+  { name: 'World', words: 'teleport map', note: 'With the map open too, Shift-click on it to teleport there.', groups: [['', [T('Reveal map', 'reveal'), T('Supply drop', 'drop'), T('Go to nearest note', 'page')]]] },
+  { name: 'Settings', words: 'sound graphics camera', groups: [
+    ['Try', [here('Shake the screen', 'shake'), here('Gun kick', 'kick'), here('Bright flash', 'flash'), here('Play each sound group', 'sounds'), here('Frame rate counter', 'fps')]],
+    ['Graphics', [here('Low', 'low'), here('Medium', 'medium'), here('High', 'high'), here('Ultra', 'ultra')]],
+    ['', [here('Reset all settings', 'reset')]]] },
+];
+
+/** The buttons on top, as a section: only shown in search results, where the top is out of the way. */
+const TOP: Section = { name: 'Handy', groups: [['', [...TOGGLES, ...HANDY, ...DIALS.flatMap(([n, op, l]) => l.map(([t, a]) => T(`${n}: ${t}`, op, a)))]]] };
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const button = (x: Tool) => `<button ${x.local ? 'data-local' : 'data-op'}="${x.op}"${x.a !== undefined ? ` data-a="${x.a}"` : ''}${x.b !== undefined ? ` data-b="${x.b}"` : ''}${x.on ? ` data-on="${x.on}"` : ''}>${esc(x.t)}</button>`;
+const KEY = 'holdout.dev';
+
+export class DevPanel {
+  private el = document.getElementById('devpanel')!; private sim: Sim; private open: Set<string>; private q = '';
+  constructor(sim: Sim, send: (c: Cmd) => void) {
+    this.sim = sim; let l: unknown = null; try { l = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* start folded */ } this.open = new Set(Array.isArray(l) ? l : []);
+    const { el } = this;
+    el.innerHTML = `<header><b>Dev tools</b><button data-fold></button><input id="devfind" type="search" placeholder="Find a tool" autocomplete="off" spellcheck="false" aria-label="Find a tool"></header><div id="devtop"></div><div id="devlist"></div>`;
+    el.querySelector('#devtop')!.innerHTML = `<div class="tools">${TOGGLES.map(button).join('')}</div>${DIALS.map(([n, op, l]) => `<div class="dial"><span>${n}</span><span class="seg">${l.map(([t, a]) => button(T(t, op, a))).join('')}</span></div>`).join('')}<div class="dial"><span>Day</span><span class="seg"><button data-op="setDay" id="dminus" aria-label="Day before">−</button><b id="devday"></b><button data-op="setDay" id="dplus" aria-label="Day after">+</button></span></div><div class="tools">${HANDY.map(button).join('')}</div>`;
+    // Keep the mouse from leaving a button or section focused, or Space would press it again in the middle of a fight.
+    el.addEventListener('mousedown', e => { if ((e.target as HTMLElement).closest('button, summary')) e.preventDefault(); });
+    el.addEventListener('pointerdown', e => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]'); if (!b || e.button) return;
+      e.preventDefault(); const v = b.dataset.a; send({ c: 'dev', op: b.dataset.op as DevOp, a: v === undefined ? undefined : isNaN(+v) ? v : +v, b: b.dataset.b ? +b.dataset.b : undefined });
+    });
+    el.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-fold]')) { this.open = new Set(this.open.size ? [] : SECTIONS.map(s => s.name)); this.save(); this.draw(); } });
+    el.addEventListener('toggle', e => { const d = e.target as HTMLDetailsElement; if (this.q || !d.dataset.name) return; if (d.open) this.open.add(d.dataset.name); else this.open.delete(d.dataset.name); this.save(); this.label(); }, true);
+    el.addEventListener('change', e => { const s = e.target as HTMLSelectElement; if (s.id !== 'tp') return; const p = sim.map.pois[+s.value]; if (s.value && p) send({ c: 'dev', op: 'tp', a: p.x, b: p.z }); s.value = ''; s.blur(); });
+    const f = el.querySelector<HTMLInputElement>('#devfind')!;
+    f.addEventListener('input', () => { this.q = f.value.trim(); this.draw(); });
+    f.addEventListener('keydown', e => { if (e.code !== 'Escape') return; e.preventDefault(); e.stopPropagation(); f.value = this.q = ''; f.blur(); this.draw(); });
+    this.draw();
+  }
+  private save() { try { localStorage.setItem(KEY, JSON.stringify([...this.open])); } catch { /* private window */ } }
+  private label() { this.el.querySelector('[data-fold]')!.textContent = this.open.size ? 'Fold all' : 'Open all'; }
+  /** The sections, or only what matches the search. */
+  draw() {
+    const { q, sim } = this, fits = (t: string, more: string) => !q || score(q, t, more) > 0; let out = '';
+    for (const s of q ? [TOP, ...SECTIONS] : SECTIONS) {
+      const all = !!q && score(q, s.name, s.words ?? '') >= 4, body = s.groups.map(([g, l]) => { const hit = all ? l : l.filter(x => fits(x.t, g)); return hit.length ? `${g ? `<h4>${esc(g)}</h4>` : ''}<div class="tools">${hit.map(button).join('')}</div>` : ''; }).join('');
+      const tp = s.name === 'World' && (all || fits('Teleport to a place', 'go town')) ? `<div class="tools"><select id="tp" aria-label="Teleport to"><option value="">Teleport to…</option>${sim.map.pois.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>` : '';
+      if (body || tp) out += `<details data-name="${esc(s.name)}"${q || this.open.has(s.name) ? ' open' : ''}><summary>${s.name}${s.name === 'World' ? `<small>seed ${sim.map.seed}</small>` : ''}</summary>${body}${tp}${s.note && !q ? `<p>${esc(settings.words(s.note))}</p>` : ''}</details>`;
+    }
+    this.el.querySelector('#devlist')!.innerHTML = out || (q ? `<p>No tool matches "${esc(q)}".</p>` : ''); this.el.classList.toggle('finding', !!q); this.label(); this.update();
+  }
+  /** Light up whatever is on. */
+  update() {
+    const { sim, el } = this, lit = (sel: string, f: (d: DOMStringMap) => boolean) => el.querySelectorAll<HTMLElement>(sel).forEach(b => b.classList.toggle('on', f(b.dataset)));
+    lit('[data-on]', d => !!sim.dev[d.on as 'god']); for (const [, op] of DIALS) lit(`[data-op=${op}]`, d => +d.a! === sim.dev[op]);
+    lit('[data-op=special]', d => d.a === (sim.special ?? 'none') && (sim.told || !!sim.special)); lit('[data-local=fps]', () => settings.get('fps')); for (const q of ['low', 'medium', 'high', 'ultra']) lit(`[data-local=${q}]`, () => settings.get('quality') === q);
+    const day = (id: string) => el.querySelector<HTMLElement>(id)!; day('#devday').textContent = String(sim.day); day('#dminus').dataset.a = String(sim.day - 1); day('#dplus').dataset.a = String(sim.day + 1);
+  }
+}

@@ -10,6 +10,7 @@ import { CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName, type ItemI
 import { gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
+import { settings } from '../settings.ts';
 import { TEAM } from './team.ts';
 
 import { JAM } from '../sim/upkeep.ts';
@@ -27,10 +28,12 @@ export class Hud {
   /** What is being placed, and why it can't go there. */
   /** aiming down at the ground */ low = false; placing: { name: string; why: string | null; left: number } | null = null;
   private cache = new Map<string, string>();
-  private set(id: string, s: string) { if (this.cache.get(id) !== s) { this.cache.set(id, s); $(id).innerHTML = s; } }
+  private set(id: string, s: string) { if (this.cache.get(id) !== s) { this.cache.set(id, s); $(id).innerHTML = settings.tags(s); } }
+  /** Keys changed: write everything again. */
+  fresh() { this.cache.clear(); }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
   resize(w: number, h: number) { const r = Math.min(devicePixelRatio, 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
-  message(s: string) { this.set('msg', s); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
+  message(s: string) { this.set('msg', settings.words(s)); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
   /** What G throws. */
   throws: ItemId = 'frag';
   /** How far sounds carry to you: less in the rain. */
@@ -73,7 +76,7 @@ export class Hud {
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
     const pal = partner(sim, p), state = [pal ? p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.crouch > 0.5 ? 'Crouched' : '', this.low && p.alive ? 'Aiming down' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
     const wrong = complaint(p);
-    this.set('cond', !p.alive || p.down ? '' : p.fire > 0 ? '<em>On fire: get clear and lie down (Z)</em>' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state);
+    this.set('cond', settings.words(!p.alive || p.down ? '' : p.fire > 0 ? '<em>On fire: get clear and lie down (Z)</em>' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state));
     this.style('man', 'opacity', p.alive && !p.down && (wrong || p.numb > 0) ? '1' : '0');
     for (const w of WOUNDS) this.style('m' + w.slice(1), 'fill', p[w] >= INJURY.broken ? '#c8402f' : p[w] >= INJURY.hurt ? '#d09a3a' : '#a9b59a66');
     const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night', kind = sim.told && sim.special ? NIGHT_INFO[sim.special].name : '';

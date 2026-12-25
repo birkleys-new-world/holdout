@@ -2,7 +2,7 @@
 import { flat } from '../sim/levels.ts';
 import { up } from './storeys.ts';
 import type { Camera } from 'three';
-import { GRID, WEAPONS, type AttId } from '../sim/config.ts';
+import { GRID, type AttId } from '../sim/config.ts';
 import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
 import { countOf, ITEMS, type ItemId } from '../sim/items.ts';
 import type { Cmd, Player } from '../sim/player.ts';
@@ -10,7 +10,9 @@ import { SEEN, type Sim } from '../sim/sim.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { lost } from '../sim/rescue.ts';
 import { lootPage, packInfo, packPage, type Over, type PackView } from './pack.ts';
+import { DevPanel } from './devpanel.ts';
 import { TEAM } from './team.ts';
+import { settings } from '../settings.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -40,11 +42,6 @@ export class Panels {
       else if (a === 'part') this.queue.push({ c: 'strip', slot, a: b.dataset.id as AttId });
       else if (a === 'gun') this.queue.push({ c: right ? 'dropGun' : 'stowGun', slot }); else if (a === 'vest' || a === 'pack' || a === 'melee') this.queue.push({ c: 'takeOff', what: a });
     });
-    $('devpanel').addEventListener('pointerdown', e => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]'); if (!b) return;
-      e.preventDefault(); const v = b.dataset.a; this.queue.push({ c: 'dev', op: b.dataset.op as any, a: v === undefined ? undefined : isNaN(+v) ? v : +v, b: b.dataset.b ? +b.dataset.b : undefined });
-    });
-    ($('tp') as HTMLSelectElement).addEventListener('change', e => { const s = e.target as HTMLSelectElement, p = sim.map.pois[+s.value]; if (p) this.queue.push({ c: 'dev', op: 'tp', a: p.x, b: p.z }); s.value = ''; s.blur(); });
     $('mapcv').addEventListener('pointerdown', e => {
       if (e.button === 1) return;
       const r = (e.target as HTMLElement).getBoundingClientRect(), x = ((e.clientX - r.left) / r.width - 0.5) * 512, z = ((e.clientY - r.top) / r.height - 0.5) * 512;
@@ -52,12 +49,12 @@ export class Panels {
       this.marker = e.button === 2 || (this.marker && Math.hypot(this.marker.x - x, this.marker.z - z) < 9) ? null : { x, z };
     });
     $('mapcv').addEventListener('pointermove', e => { const r = (e.target as HTMLElement).getBoundingClientRect(); this.over = { x: ((e.clientX - r.left) / r.width - 0.5) * 512, z: ((e.clientY - r.top) / r.height - 0.5) * 512 }; });
-    $('devguns').innerHTML = WEAPONS.map(w => `<button data-op="gun" data-a="${w.id}">${w.name}</button>`).join('');
-    $('devitems').innerHTML = (Object.keys(ITEMS) as ItemId[]).filter(i => i !== 'gun').map(i => `<button data-op="item" data-a="${i}" data-b="${ITEMS[i].stack > 1 ? 5 : 1}">${ITEMS[i].name}${ITEMS[i].stack > 1 ? ' ×5' : ''}</button>`).join('');
-    $('tp').innerHTML = '<option value="">Teleport to…</option>' + sim.map.pois.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-    $('seedno').textContent = String(sim.map.seed);
+    this.tools = new DevPanel(sim, c => this.queue.push(c));
   }
   private open = false; private view: PackView = { tab: 'all', make: false }; private at = ''; private info = ''; private hover: Over | null = null; private loot = '';
+  /** Keys changed: write the pages again. */
+  fresh() { this.cache = this.info = ''; this.tools.draw(); }
+  private tools: DevPanel;
   /** True while the mouse belongs to a panel instead of the gun. */
   get busy() { return this.shown || this.map; }
   closeAll() { const any = this.shown || this.map || this.dev; if (this.shown) this.queue.push({ c: 'close' }); this.pack = this.map = this.dev = false; return any; }
@@ -72,12 +69,12 @@ export class Panels {
       // At a workbench you come to build; its store is in the window beside it.
       const box = this.open ? sim.containers[p.open] : null, key = `${p.open}`; if (key !== this.at) { this.at = key; this.view.make = box ? box.kind === 'bench' : !!benchAt(sim, p); }
       // Rewriting a list would lose how far down it was scrolled.
-      const put = (id: string, html: string) => { const l = $(id).querySelectorAll('.scroll'), top = [...l].map(x => x.scrollTop); $(id).innerHTML = html; $(id).querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); };
+      const put = (id: string, html: string) => { const l = $(id).querySelectorAll('.scroll'), top = [...l].map(x => x.scrollTop); $(id).innerHTML = settings.tags(html); $(id).querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); };
       const html = packPage(sim, p, this.view), loot = lootPage(sim, p);
       if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot);
-      const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = this.info = info;
+      const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = settings.tags(this.info = info);
     }
-    if (this.dev) { $('god').classList.toggle('on', sim.dev.god); $('inf').classList.toggle('on', sim.dev.ammo); document.querySelectorAll<HTMLElement>('[data-op=clock]').forEach(b => b.classList.toggle('on', +b.dataset.a! === sim.dev.clock)); $('weight').classList.toggle('on', sim.dev.weight); $('ghost').classList.toggle('on', sim.dev.ghost); for (const k of ['speed', 'build'] as const) document.querySelectorAll<HTMLElement>(`[data-op=${k}]`).forEach(b => b.classList.toggle('on', +b.dataset.a! === sim.dev[k])); document.querySelectorAll<HTMLElement>('[data-op=special]').forEach(b => b.classList.toggle('on', b.dataset.a === (sim.special ?? 'none') && (sim.told || !!sim.special))); $('devday').textContent = String(sim.day); $('dminus').dataset.a = String(sim.day - 1); $('dplus').dataset.a = String(sim.day + 1); }
+    if (this.dev) this.tools.update();
     if (this.map && (this.mapT -= dt) <= 0) { this.mapT = 0.1; this.drawMap(p); }
   }
 

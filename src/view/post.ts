@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { opt } from '../settings.ts';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PLAYER, ROW_H, STRIDE } from '../sim/config.ts';
@@ -96,7 +97,6 @@ export class Pipeline {
   private lampMasks: SightMask[]; private lampAt: THREE.Vector3[]; private turn = 0;
   constructor(canvas: HTMLCanvasElement, sim: Sim) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     r.localClippingEnabled = true; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.25;
     this.mask = new SightMask(sim); this.lampMasks = [0, 1, 2, 3].map(() => new SightMask(sim, 512)); this.lampAt = this.lampMasks.map(() => new THREE.Vector3(1e9, 0, 0));
@@ -158,9 +158,9 @@ export class Pipeline {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grain = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 }, uDizzy: { value: 0 }, uClose: { value: 0 }, uTime: { value: 0 }, uGlare: { value: 0 }, uAsp: { value: 1.8 }, uWave: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) } },
+      uniforms: { tDiffuse: { value: null }, uT: { value: 0 }, uPain: { value: 0 }, uLow: { value: 0 }, uDizzy: { value: 0 }, uClose: { value: 0 }, uTime: { value: 0 }, uGlare: { value: 0 }, uGrain: { value: 1 }, uAsp: { value: 1.8 }, uWave: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) } },
       vertexShader: quad,
-      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow, uDizzy, uClose, uTime, uGlare, uAsp; uniform vec4 uWave[3]; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse; uniform float uT, uPain, uLow, uDizzy, uClose, uTime, uGlare, uGrain, uAsp; uniform vec4 uWave[3]; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uT) * 43758.5453); }
         void main(){ vec2 e = vUv - .5; float r = dot(e, e);
           vec2 uv = vUv;
@@ -181,7 +181,7 @@ export class Pipeline {
           if (uClose > .01) c *= mix(1., 1. - smoothstep(mix(.62, .1, uClose), mix(.95, .46, uClose), length(e * vec2(1.05, 1.25))), min(1., uClose * 1.6) * .97); // the dark closing in
           float g = dot(c, vec3(.33)); c = mix(c, vec3(g), uLow * .65);
           c += vec3(.2, .14, .08) * uGlare * (1. - r);
-          c *= 1. - r * .75; c += (h(vUv * 900.) - .5) * .028;
+          c *= 1. - r * .75; c += (h(vUv * 900.) - .5) * .028 * uGrain;
           c = mix(c, vec3(.34, .02, .01), clamp((uPain * .7 + uLow * .3) * smoothstep(.1, .5, r), 0., .6));
           gl_FragColor = vec4(c, 1.); }`,
     });
@@ -198,7 +198,13 @@ export class Pipeline {
       p.set(w.x, w.y + 0.5, w.z).project(cam); q.set(w.x + waveAt(w), w.y + 0.5, w.z).project(cam); o.set(p.x / 2 + 0.5, p.y / 2 + 0.5, Math.abs(q.x - p.x) / 2 * cam.aspect, p.z < 1 ? 0.034 * w.k * (1 - w.t / w.dur) : 0);
     }
   }
+  /** Take up the graphics settings. Call resize after. */
+  quality() {
+    const n = opt('smooth') ? 4 : 0; if (this.target.samples !== n) { this.target.samples = n; this.target.dispose(); }
+    this.bloom.enabled = opt('glow'); this.renderer.toneMappingExposure = 1.25 * opt('bright') / 100; this.grain.uniforms.uGrain.value = opt('grain') / 100;
+  }
   resize(w: number, h: number) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * opt('sharp') / 100);
     this.renderer.setSize(w, h, false);
     const pr = this.renderer.getPixelRatio();
     this.target.setSize(w * pr, h * pr); this.composer.setPixelRatio(pr); this.composer.setSize(w, h);

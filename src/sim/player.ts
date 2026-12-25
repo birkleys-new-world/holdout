@@ -592,7 +592,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.crouch = approach(p.crouch, sat || (inp.crouch && !sprinting && !wantProne) ? 1 : 0, dt * 5);
   p.ads = approach(p.ads, inp.ads && !oneArm && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim * (1 - INJURY.arm.aim * ill.arm));
   p.ready = approach(p.ready, sprinting || p.climb || busy || hauling ? 0 : 1, dt * (sprinting || busy ? 8 : 4));
-  p.stamina = clamp(p.stamina + dt * (sprinting ? -11 * (1 + heavy * 0.8) * (1 + INJURY.body.drain * ill.body) : (moving ? 7 : 13) * (1 - 0.35 * heavy) * (1 - INJURY.body.rest * ill.body)), 0, PLAYER.stamina);
+  p.stamina = sim.dev.stamina ? PLAYER.stamina : clamp(p.stamina + dt * (sprinting ? -11 * (1 + heavy * 0.8) * (1 + INJURY.body.drain * ill.body) : (moving ? 7 : 13) * (1 - 0.35 * heavy) * (1 - INJURY.body.rest * ill.body)), 0, PLAYER.stamina);
 
   // Leaning: head and gun move out to the side while the feet stay behind cover. Never through a wall.
   const reachOut = (PLAYER.lean + (PLAYER.leanCrouch - PLAYER.lean) * p.crouch) * (1 - 0.75 * p.prone);

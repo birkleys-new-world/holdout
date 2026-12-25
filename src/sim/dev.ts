@@ -15,7 +15,7 @@ import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellX, cellZ } from './structures.ts';
 
-export type DevOp = 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -58,6 +58,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'speed': sim.dev.speed = Math.max(0.5, Math.min(4, n || 1)); break;
     case 'build': sim.dev.build = Math.max(1, Math.min(1000, n || 1)); break;
     case 'weight': sim.dev.weight = !sim.dev.weight; break;
+    case 'stamina': sim.dev.stamina = !sim.dev.stamina; break;
     case 'ghost': sim.dev.ghost = !sim.dev.ghost; for (const z of sim.zombies) if (!z.horde) { z.aware = false; z.sus = 0; } break;
     case 'special': { // pick tonight's special night; after dark it starts the night over as that
       const k = SPECIALS.find(s => s === a) ?? null;
