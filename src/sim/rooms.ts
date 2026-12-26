@@ -11,7 +11,8 @@ export interface Space { x0: number; z0: number; x1: number; z1: number }
 export interface Spot { x: number; z: number; yaw: number }
 type Side = 'n' | 's' | 'e' | 'w';
 type Bit = ContainerKind | PropKind | '*crate';
-export type Role = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'study' | 'cabin' | 'shop' | 'stock' | 'office' | 'armory' | 'lockers' | 'cells' | 'waiting' | 'ward' | 'pharmacy' | 'warehouse' | 'garage' | 'barn' | 'barracks' | 'stash';
+export type Role = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'study' | 'cabin' | 'shop' | 'stock' | 'office' | 'armory' | 'lockers' | 'cells' | 'waiting' | 'ward' | 'pharmacy' | 'warehouse' | 'garage' | 'barn' | 'barracks' | 'stash'
+  | 'hall' | 'stairs' | 'changing' | 'reception' | 'er' | 'exam' | 'scan' | 'surgery' | 'icu' | 'beds' | 'station' | 'lab' | 'dispensary' | 'morgue' | 'wc' | 'laundry' | 'canteen';
 
 export interface House {
   r: Rng; /** Cells nothing may stand on: in front of doors, windows and stairs. */ keep: Set<number>;
@@ -88,6 +89,24 @@ export class Furnisher {
     }
     return null;
   }
+  /** Lengthways against a wall, the way a stretcher is parked in a corridor. */
+  along(q: Space, k: Bit) {
+    const { r } = this.h, h = sizeOf(k); for (let t = 0; t < 16; t++) {
+      const ns = r.next() < (q.x1 - q.x0) / (q.x1 - q.x0 + q.z1 - q.z0), lo = (ns ? q.x0 : q.z0) / 2 + h[2] + 0.05, hi = (ns ? q.x1 : q.z1) / 2 + 0.5 - h[2] - 0.05; if (hi < lo) continue; const a = r.range(lo, hi), near = r.next() < 0.5, o = h[0] + 0.06;
+      const x = ns ? a : near ? q.x0 / 2 + o : q.x1 / 2 + 0.5 - o, z = ns ? near ? q.z0 / 2 + o : q.z1 / 2 + 0.5 - o : a; if (this.at(q, k, x, z, ns ? Math.PI / 2 : 0, r.range(-0.05, 0.05))) return true;
+    }
+    return false;
+  }
+  /** Beds in rows, heads to two facing walls, with something beside each: the walls with the fewest doors and windows in them. */
+  bays(q: Space, beside: Bit[], most: number, full = 0.9, step = 2.1) {
+    const { r } = this.h, busy = (ns: boolean) => { let n = 0; for (let a = ns ? q.x0 : q.z0; a <= (ns ? q.x1 : q.z1); a++) for (const w of ns ? [q.z0, q.z1] : [q.x0, q.x1]) if (this.h.keep.has(ns ? idx(a, w) : idx(w, a))) n++; return n / (ns ? q.x1 - q.x0 : q.z1 - q.z0); };
+    const deep = (ns: boolean) => (ns ? q.z1 - q.z0 : q.x1 - q.x0) + 1 >= 11, ns = deep(true) && (!deep(false) || busy(true) < busy(false)), lo = (ns ? q.x0 : q.z0) / 2, len = (ns ? q.x1 - q.x0 : q.z1 - q.z0) / 2 + 0.5, k = Math.max(1, Math.floor(len / step)), h = sizeOf('hbed'); let n = 0;
+    for (let i = 0; i < k; i++) for (const near of [true, false]) {
+      if (n >= most || r.next() > full) continue; const a = lo + len * (i + 0.5) / k, w = ns ? near ? q.z0 / 2 : q.z1 / 2 + 0.5 : near ? q.x0 / 2 : q.x1 / 2 + 0.5, o = (near ? 1 : -1) * (h[2] + 0.06), yaw = ns ? near ? 0 : Math.PI : near ? Math.PI / 2 : -Math.PI / 2, s = { x: ns ? a : w + o, z: ns ? w + o : a, yaw };
+      if (!this.at(q, 'hbed', s.x, s.z, yaw)) continue; n++; const b = r.pick(beside), z = sizeOf(b); this.by(q, b, s, r.sign() * (h[0] + z[0] + 0.06), -h[2] + z[2], 0); if (r.next() < 0.25) this.by(q, 'divider', s, h[0] + 0.34, 0.35, Math.PI / 2, 0.08);
+    }
+    return n;
+  }
   loose(q: Space, k: Bit, n: number) { for (let i = 0; i < n; i++) this.free(q, k, 0.3); }
   /** Beside something: u to its right, v out in front of it. */
   by(q: Space, k: Bit, s: Spot, u: number, v: number, turn: number, wobble = 0) { const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw); return this.at(q, k, s.x + cs * u + sn * v, s.z - sn * u + cs * v, s.yaw + turn, wobble ? this.h.r.range(-wobble, wobble) : 0); }
@@ -144,6 +163,28 @@ export class Furnisher {
       case 'garage': this.each(q, 'crate', 'toolbox'); this.row(q, ['toolbox', 'shelf']); this.loose(q, 'barrel', 2); this.loose(q, '*crate', 2); if (maybe(0.5)) this.each(q, 'shelf'); if (maybe(0.6)) this.each(q, 'bin'); break;
       case 'barn': this.each(q, 'toolbox', 'crate'); this.row(q, ['hay', 'hay', 'hay']); this.row(q, ['hay', 'hay']); if (maybe(0.6)) this.each(q, 'hay'); this.loose(q, '*crate', 3); this.loose(q, 'barrel', 1); break;
       case 'barracks': this.each(q, 'ammobox'); this.row(q, ['locker', 'locker', 'locker'], 3) ?? this.each(q, 'locker', 'locker', 'locker'); for (let i = 0; i < 2; i++) this.row(q, ['bed', 'nightstand', 'bed']); this.table(q, 3); break;
+      // --- hospital
+      case 'stairs': break; // kept clear
+      case 'changing': this.row(q, ['locker', 'locker', 'locker'], 1); this.row(q, ['basin']); this.free(q, 'seats'); this.each(q, 'bin'); break;
+      case 'hall': { // whatever was being pushed along it when they ran
+        this.h.tile?.(q); for (let i = Math.floor(area / 13); i > 0; i--) { const k = r.next(); if (k < 0.3) this.along(q, 'gurney'); else if (k < 0.45) this.free(q, 'wheelchair', 1.5); else if (k < 0.6) this.row(q, ['seats']); else if (k < 0.72) this.each(q, 'bin'); else if (k < 0.8) this.each(q, 'plant'); else if (k < 0.87) this.each(q, 'medcart'); else if (k < 0.93) this.free(q, 'ivstand'); else this.each(q, 'vending'); } break;
+      }
+      case 'reception': {
+        const c = this.free(q, 'counter'); if (c) { this.by(q, 'counter', c, 2.02, 0, 0); this.by(q, 'chair', c, 0, -0.75, 0, 0.4); } this.aisles(q, ['seats'], 8, 1.3); this.row(q, ['filing', 'filing'], 1); this.row(q, ['vending', 'vending'], 1); this.each(q, 'plant', 'plant', 'bin'); this.free(q, 'wheelchair', 1.5); if (maybe(0.7)) this.free(q, 'gurney', 0.6); break;
+      }
+      case 'er': this.bays(q, ['medcart', 'ivstand', 'ivstand'], 6, 0.85); this.row(q, ['basin']); this.each(q, 'medcab'); this.loose(q, 'gurney', 2); this.loose(q, 'divider', 2); this.each(q, 'bin'); break;
+      case 'exam': { this.first(q, ['hbed']); const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.5); this.row(q, ['basin']); if (maybe(0.5)) this.each(q, 'medcart'); if (maybe(0.6)) this.free(q, 'divider', 0.4); if (maybe(0.5)) this.each(q, 'filing'); break; }
+      case 'scan': this.free(q, 'scanner'); this.row(q, ['desk', 'filing'], 1); this.along(q, 'gurney'); if (maybe(0.5)) this.free(q, 'wheelchair', 1); break;
+      case 'surgery': { const t = this.free(q, 'optable'); if (t) { this.by(q, 'ivstand', t, 0.75, -0.7, 0); this.by(q, 'medcart', t, -1.15, 0.2, Math.PI / 2); } this.row(q, ['basin', 'basin'], 1); this.each(q, 'medcart'); if (maybe(0.6)) this.each(q, 'medcab'); if (maybe(0.7)) this.along(q, 'gurney'); this.each(q, 'bin'); break; }
+      case 'icu': this.bays(q, ['medcart', 'ivstand'], 8, 1, 2.3); this.free(q, 'counter'); this.each(q, 'medcab', 'bin'); break;
+      case 'beds': this.bays(q, ['nightstand', 'nightstand', 'ivstand'], 6, 0.88); this.row(q, ['basin']); if (maybe(0.4)) this.free(q, 'wheelchair', 1.5); if (maybe(0.3)) this.free(q, 'divider', 0.5); if (maybe(0.25)) this.each(q, 'wardrobe'); break;
+      case 'station': { const c = this.free(q, 'counter'); if (c) { this.by(q, 'counter', c, 2.02, 0, 0); this.by(q, 'chair', c, 0.2, -0.75, 0, 0.5); } this.row(q, ['desk', 'filing', 'filing'], 1); this.each(q, 'medcab', 'medcart', 'bin'); break; }
+      case 'lab': this.row(q, ['labbench', 'labbench', 'labbench'], 1); this.row(q, ['labbench', 'labbench'], 1); this.free(q, 'labbench'); this.each(q, 'fridge', 'medshelf', 'basin'); if (maybe(0.6)) this.each(q, 'filing'); this.loose(q, 'chair', 2); break;
+      case 'dispensary': this.row(q, ['medshelf', 'medshelf', 'medshelf'], 1); this.row(q, ['medshelf', 'medshelf'], 1); this.each(q, 'medcab'); this.free(q, 'counter'); if (maybe(0.5)) this.each(q, 'fridge'); break;
+      case 'morgue': this.row(q, ['coldroom', 'coldroom', 'coldroom'], 1); this.row(q, ['coldroom', 'coldroom'], 1); this.free(q, 'optable'); this.along(q, 'gurney'); this.along(q, 'gurney'); this.row(q, ['basin']); break;
+      case 'wc': this.h.tile?.(q); this.row(q, ['toilet', 'toilet', 'toilet'], 1); this.row(q, ['basin', 'basin', 'basin'], 1); if (maybe(0.5)) this.row(q, ['toilet', 'toilet'], 1); this.each(q, 'bin'); break;
+      case 'laundry': this.row(q, ['washer', 'washer', 'washer'], 1); this.row(q, ['shelf', 'shelf'], 1); this.loose(q, '*crate', 2); this.along(q, 'gurney'); break;
+      case 'canteen': for (let i = Math.min(4, Math.floor(area / 13)); i > 0; i--) this.table(q, 2 + r.int(3)); this.row(q, ['cooler', 'vending'], 1); this.row(q, ['fridge', 'sink', 'stove', 'cupboard'], 2); this.each(q, 'bin'); break;
       case 'stash': this.each(q, 'gunlocker', 'ammobox', 'medcab', 'gunlocker', 'duffel', 'bed'); if (maybe(0.6)) this.table(q, 1); break; // somebody held out up here
     }
   }

@@ -33,8 +33,9 @@ import { Cars, newCar, type Car } from './cars.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
-  | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay';
-export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow' }> = {
+  | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay'
+  | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent';
+export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow'; /** on wheels: how little it grips the floor */ roll?: number }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
   table: { h: [0.65, 0.38, 0.4], mass: 30, hp: 80, mat: 'wood', hold: 'slow' },
@@ -50,6 +51,18 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   armchair: { h: [0.42, 0.4, 0.42], mass: 32, hp: 90, mat: 'fabric', hold: 'fixed' },
   plant: { h: [0.2, 0.4, 0.2], mass: 9, hp: 20, mat: 'wood' },
   hay: { h: [0.6, 0.36, 0.4], mass: 60, hp: 110, mat: 'fabric', hold: 'fixed' },
+  hbed: { h: [0.47, 0.46, 1.02], mass: 75, hp: 140, mat: 'metal', hold: 'slow' },
+  gurney: { h: [0.32, 0.44, 0.95], mass: 30, hp: 90, mat: 'metal', roll: 0.06 },
+  wheelchair: { h: [0.29, 0.44, 0.38], mass: 14, hp: 50, mat: 'metal', roll: 0.08 },
+  ivstand: { h: [0.17, 0.82, 0.17], mass: 4, hp: 20, mat: 'metal', roll: 0.15 },
+  divider: { h: [0.72, 0.8, 0.12], mass: 9, hp: 25, mat: 'fabric' },
+  optable: { h: [0.36, 0.48, 0.98], mass: 180, hp: 260, mat: 'metal', hold: 'fixed' },
+  scanner: { h: [0.95, 0.9, 1.35], mass: 900, hp: 500, mat: 'metal', hold: 'fixed' },
+  counter: { h: [1, 0.52, 0.33], mass: 90, hp: 160, mat: 'wood', hold: 'fixed' },
+  seats: { h: [0.85, 0.4, 0.3], mass: 40, hp: 90, mat: 'metal', hold: 'fixed' },
+  labbench: { h: [0.9, 0.5, 0.36], mass: 95, hp: 150, mat: 'wood', hold: 'fixed' },
+  vent: { h: [0.65, 0.5, 0.65], mass: 160, hp: 260, mat: 'metal', hold: 'fixed' },
+  coldroom: { h: [0.9, 1, 0.5], mass: 300, hp: 400, mat: 'metal', hold: 'fixed' },
   wreck: { h: [0.88, 0.5, 2.1], mass: 1100, hp: 1, mat: 'metal' }, // a blown car, see wrecks.ts; nothing breaks it further
 };
 export interface Prop {
@@ -351,7 +364,7 @@ export class Sim {
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(s.x, s.y < 0 ? d.h[1] + 0.005 : s.y, s.z)
       .setRotation(s.q).setLinearDamping(0.6).setAngularDamping(0.8).setSleeping(true));
     const desc = s.kind === 'barrel' ? RAPIER.ColliderDesc.cylinder(d.h[1], d.h[0]) : RAPIER.ColliderDesc.cuboid(...d.h);
-    const col = this.world.createCollider(desc.setMass(d.mass).setFriction(0.8).setCollisionGroups(GROUPS.prop), body);
+    const col = this.world.createCollider(desc.setMass(d.mass).setFriction(d.roll ?? 0.8).setCollisionGroups(GROUPS.prop), body); if (d.roll) col.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
     const p: Prop = { id: this.nextId++, kind: s.kind, body, col, hp: s.hp < 0 ? d.hp : s.hp, alive: true };
     if (s.kind === 'wreck') { col.setRestitution(0.28); body.enableCcd(true); body.setLinearDamping(0.05); body.setAngularDamping(0.25); }
     plant(p); this.tag(col, { kind: 'prop', mat: d.mat, p });

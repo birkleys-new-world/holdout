@@ -1,0 +1,122 @@
+// Plans for the big buildings: walls, doors, rooms and stairwells of every storey, drawn before anything is built. worldgen.ts puts up the
+// ground floor and floors.ts the rest, both from the same sheets. A plan is drawn as if its front faced south, u cells from the left and v
+// from the back, and then turned to face the street; half of them come out mirrored. To add a building, write another function like
+// `hospital` and list it in BIG. What a room is furnished with goes by its role, in rooms.ts.
+import { ROWS, STRIDE, type Mat } from './config.ts';
+import { steadyMath as Math, type Rng } from './rng.ts';
+import type { Role, Space } from './rooms.ts';
+import { idx, type WallSpec } from './structures.ts';
+
+type Side = 'n' | 's' | 'e' | 'w';
+type Axis = 'x' | 'z';
+export type Cut = 'door' | 'mdoor' | 'window' | 'gap' | 'open';
+export interface PlanRoom extends Space { role: Role }
+/** Where a staircase stands: against the wall on `side`, the first step at a0. at: that wall, if it is not the outside one. */
+export interface Flight { side: Side; a0: number; dir: 1 | -1; at?: number }
+export interface Sheet {
+  walls: { axis: Axis; at: number; a0: number; a1: number; mat: Mat; ext: boolean }[]; cuts: { axis: Axis; at: number; a: number; n: number; kind: Cut }[];
+  rooms: PlanRoom[]; /** where corridors meet: nothing stands here */ clear: Space[]; /** stairs from here to the next storey */ up: Flight[]; /** how many of the dead are in here */ zeds: [number, number];
+}
+/** All of it in cells on the ground, the ground floor first. door: just outside the main entrance, in metres. */
+export interface Big { x0: number; z0: number; x1: number; z1: number; sheets: Sheet[]; door: { x: number; z: number } }
+
+/** Draws one storey in u and v. */
+class Draft {
+  s: Sheet = { walls: [], cuts: [], rooms: [], clear: [], up: [], zeds: [0, 0] }; r: Rng; W: number; D: number; inner: Mat;
+  constructor(r: Rng, W: number, D: number, ext: Mat, inner: Mat) {
+    this.r = r; this.W = W; this.D = D; this.inner = inner;
+    for (const v of [0, D - 1]) this.s.walls.push({ axis: 'x', at: v, a0: 0, a1: W - 1, mat: ext, ext: true }); for (const u of [0, W - 1]) this.s.walls.push({ axis: 'z', at: u, a0: 0, a1: D - 1, mat: ext, ext: true });
+  }
+  /** Along u at v, and along v at u. */
+  across(v: number, a0: number, a1: number, mat = this.inner) { this.s.walls.push({ axis: 'x', at: v, a0, a1, mat, ext: false }); }
+  down(u: number, a0: number, a1: number, mat = this.inner) { this.s.walls.push({ axis: 'z', at: u, a0, a1, mat, ext: false }); }
+  cut(axis: Axis, at: number, a: number, n: number, kind: Cut) { this.s.cuts.push({ axis, at, a: Math.round(a), n, kind }); }
+  room(role: Role, x0: number, z0: number, x1: number, z1: number) { this.s.rooms.push({ role, x0, z0, x1, z1 }); }
+  /** Windows spread over a stretch of outside wall. */
+  windows(axis: Axis, at: number, a0: number, a1: number, n = 3, every = 6) { const len = a1 - a0 + 1, k = len >= n + 2 ? Math.max(1, Math.floor(len / every)) : 0; for (let i = 0; i < k; i++) this.cut(axis, at, a0 + len * (i + 0.5) / k - n / 2, n, 'window'); }
+  /** Rooms side by side between two walls. door: the wall towards the corridor. out: an outside wall, which gets windows. */
+  strip(u0: number, u1: number, v0: number, v1: number, list: [role: Role, share: number, way?: Cut][], door: number, out?: number) {
+    const { r } = this, n = list.length, free = u1 - u0 + 1 - (n - 1), w = list.map(([, k]) => k * r.range(0.88, 1.12)), sum = w.reduce((a, b) => a + b, 0); let u = u0, left = free;
+    list.forEach(([role, , way], i) => {
+      const len = i === n - 1 ? left : Math.round(w[i] / sum * free), e = u + len - 1; left -= len; this.room(role, u, v0, e, v1);
+      const k = way ?? 'door', wide = k === 'open' ? Math.min(len - 4, 10) : k === 'gap' ? 3 : 2, at = k === 'open' ? u + (len - wide) / 2 : r.next() < 0.5 ? u + 1 + r.int(2) : e - wide - r.int(2); this.cut('x', door, at, wide, k);
+      if (len > 15 && k !== 'open') this.cut('x', door, at < u + len / 2 ? e - 2 : u + 1, 2, 'door'); // a second way out of anything large
+      if (out !== undefined) this.windows('x', out, u, e);
+      if (i < n - 1) { this.down(e + 1, v0, v1); if (r.next() < 0.3) this.cut('z', e + 1, v0 + 3 + r.int(v1 - v0 - 6), 2, 'door'); } u = e + 2;
+    });
+  }
+}
+
+/** Turn a finished storey to face the street. */
+function turn(s: Sheet, W: number, D: number, X0: number, Z0: number, face: Side, flip: boolean): Sheet {
+  const at = (u: number, v: number): [number, number] => { if (flip) u = W - 1 - u; return face === 's' ? [X0 + u, Z0 + v] : face === 'n' ? [X0 + u, Z0 + D - 1 - v] : face === 'e' ? [X0 + v, Z0 + u] : [X0 + D - 1 - v, Z0 + u]; };
+  const space = <T extends Space>(q: T): T => { const [a, b] = at(q.x0, q.z0), [c, d] = at(q.x1, q.z1); return { ...q, x0: Math.min(a, c), z0: Math.min(b, d), x1: Math.max(a, c), z1: Math.max(b, d) }; };
+  const line = (axis: Axis, l: number, a0: number, a1: number) => { const q = space(axis === 'x' ? { x0: a0, x1: a1, z0: l, z1: l } : { x0: l, x1: l, z0: a0, z1: a1 }), x = q.z0 === q.z1; return x ? { axis: 'x' as Axis, at: q.z0, a0: q.x0, a1: q.x1 } : { axis: 'z' as Axis, at: q.x0, a0: q.z0, a1: q.z1 }; };
+  const flight = (f: Flight): Flight => {
+    const wall = f.at ?? (f.side === 'w' || f.side === 'n' ? 0 : f.side === 'e' ? W - 1 : D - 1), cell = (i: number, d: number) => { const a = f.a0 + f.dir * i, w = wall + (f.side === 'w' || f.side === 'n' ? d : -d); return f.side === 'w' || f.side === 'e' ? at(w, a) : at(a, w); };
+    const [x, z] = cell(0, 0), [ix, iz] = cell(0, 1), [nx, nz] = cell(1, 0); return { side: ix > x ? 'w' : ix < x ? 'e' : iz > z ? 'n' : 's', a0: ix === x ? x : z, dir: nx + nz > x + z ? 1 : -1, at: ix === x ? z : x };
+  };
+  return {
+    walls: s.walls.map(w => ({ ...line(w.axis, w.at, w.a0, w.a1), mat: w.mat, ext: w.ext })), cuts: s.cuts.map(c => { const l = line(c.axis, c.at, c.a, c.a + c.n - 1); return { axis: l.axis, at: l.at, a: l.a0, n: c.n, kind: c.kind }; }),
+    rooms: s.rooms.map(space), clear: s.clear.map(space), up: s.up.map(flight), zeds: s.zeds,
+  };
+}
+
+/** Two corridors joined at both ends, rooms along the outside and a dark row of them in the middle, and a stairwell in two opposite corners.
+ *  Only one of the two goes on up to the roof. */
+function hospital(r: Rng): Draft[] {
+  const W = 90, D = 51, N = 13, A = 19, B = 31, S = 37, STAIRS = 11, E = 78; // the long walls, back to front, and where the stairwells end
+  return [0, 1, 2].map(k => {
+    const d = new Draft(r, W, D, 'concrete', 'drywall'), { s } = d, back = D - 1;
+    for (const v of [N, S]) d.across(v, 1, W - 2); for (const v of [A, B]) d.across(v, 6, W - 7); for (const u of [6, W - 7]) d.down(u, A + 1, B - 1); d.down(STAIRS, 1, N - 1, 'concrete'); d.down(E, S + 1, back - 1, 'concrete');
+    // Corridors, and light at the ends of them.
+    d.room('hall', 1, N + 1, W - 2, A - 1); d.room('hall', 1, B + 1, W - 2, S - 1); d.room('hall', 1, A, 5, B); d.room('hall', W - 6, A, W - 2, B); for (const u of [1, W - 6]) for (const v of [N + 1, B + 1]) s.clear.push({ x0: u, x1: u + 4, z0: v, z1: v + 4 });
+    for (const u of [0, W - 1]) d.windows('z', u, A + 1, B - 1);
+    if (k) for (const [u, v] of [[0, N + 2], [W - 1, N + 2], [0, B + 2], [W - 1, B + 2]]) d.cut('z', u, v, 3, 'window'); else { d.cut('z', W - 1, N + 2, 2, 'mdoor'); d.cut('z', 0, B + 2, 2, 'mdoor'); d.cut('z', 0, N + 2, 3, 'window'); d.cut('z', W - 1, B + 2, 3, 'window'); }
+    // Stairwells: up along the outside wall, back along the inside one, and so on.
+    d.room('stairs', 1, 1, STAIRS - 1, N - 1); d.room('stairs', E + 1, S + 1, W - 2, back - 1); d.cut('x', N, 5, 2, 'mdoor'); d.cut('x', S, E + 5, 2, 'mdoor'); d.cut('x', 0, 5, 3, 'window'); d.cut('x', back, E + 5, 3, 'window');
+    s.up.push(k % 2 ? { side: 'e', at: STAIRS, a0: 3, dir: 1 } : { side: 'w', a0: 10, dir: -1 }); if (k < 2) s.up.push(k % 2 ? { side: 'w', at: E, a0: back - 3, dir: -1 } : { side: 'e', a0: S + 3, dir: 1 });
+
+    if (!k) {
+      const lobby = 32 + r.int(5), end = lobby + 21;
+      d.strip(STAIRS + 1, W - 2, 1, N - 1, r.shuffle([['scan', 17], ['lab', 15], ['dispensary', 13], ['exam', 11], ['canteen', 17]] as [Role, number][]), N, 0);
+      d.strip(7, W - 8, A + 1, B - 1, r.shuffle([['stock', 14], ['changing', 12], ['wc', 11], ['laundry', 13], ['morgue', 17]] as [Role, number][]), r.next() < 0.5 ? A : B);
+      d.strip(1, lobby - 2, S + 1, back - 1, [['er', 19, 'gap'], ['exam', 11]], S, back); d.strip(end + 2, E - 1, S + 1, back - 1, [['exam', 10], ['office', 10]], S, back); d.down(lobby - 1, S + 1, back - 1); d.down(end + 1, S + 1, back - 1);
+      s.cuts = s.cuts.filter(c => !(c.kind === 'window' && c.at === back && c.axis === 'x' && c.a < 9)); d.cut('x', back, 3, 2, 'mdoor'); d.cut('x', back, 6, 2, 'mdoor'); // the ambulances' way in
+      const mid = (lobby + end) >> 1; d.room('reception', lobby, S + 1, end, back - 1); d.cut('x', S, lobby + 2, end - lobby - 3, 'open');
+      d.cut('x', back, mid - 2, 2, 'mdoor'); d.cut('x', back, mid + 1, 2, 'mdoor'); d.cut('x', back, lobby + 1, 5, 'window'); d.cut('x', back, end - 5, 5, 'window'); s.zeds = [11, 15];
+    } else {
+      const top = k === 2, bed = (): [Role, number][] => Array.from({ length: 5 }, () => ['beds', 14] as [Role, number]);
+      d.strip(STAIRS + 1, W - 2, 1, N - 1, top ? r.shuffle([...bed().slice(0, 4), ['office', 11]] as [Role, number][]) : r.shuffle([['surgery', 15, 'gap'], ['surgery', 15, 'gap'], ['icu', 18, 'gap'], ['dispensary', 10], ['changing', 10]] as [Role, number, Cut?][]), N, 0);
+      d.strip(7, W - 8, A + 1, B - 1, r.shuffle([['stock', 13], ['wc', 11], ['station', 17, 'open'], ['office', 12], [top ? 'stash' : 'laundry', 12]] as [Role, number, Cut?][]), B);
+      d.strip(1, E - 1, S + 1, back - 1, bed(), S, back); s.zeds = top ? [7, 10] : [8, 11];
+    }
+    return d;
+  });
+}
+export const BIG = { hospital: { size: [90, 51], draw: hospital } } as const;
+export type BigKind = keyof typeof BIG;
+export const isBig = (k: string): k is BigKind => Object.hasOwn(BIG, k);
+
+/** x, z: the middle of it, in metres. */
+export function drawBig(kind: BigKind, x: number, z: number, face: Side, r: Rng): Big {
+  const [W, D] = BIG[kind].size, w = face === 'n' || face === 's' ? W : D, d = face === 'n' || face === 's' ? D : W, X0 = Math.round(x * 2 - w / 2), Z0 = Math.round(z * 2 - d / 2), flip = r.next() < 0.5, sheets = BIG[kind].draw(r).map(q => turn(q.s, W, D, X0, Z0, face, flip));
+  const at = { s: [X0 + w / 2, Z0 + d], n: [X0 + w / 2, Z0], e: [X0 + w, Z0 + d / 2], w: [X0, Z0 + d / 2] }[face]; return { x0: X0, z0: Z0, x1: X0 + w - 1, z1: Z0 + d - 1, sheets, door: { x: at[0] / 2, z: at[1] / 2 } };
+}
+
+/** A storey as walls to build, windows and doors to put in, and what furniture has to keep off. shift: cells east, for the storeys above. */
+export function frame(s: Sheet, shift: number) {
+  const cuts = new Map<number, Cut>(), wins: { cells: number[]; axis: Axis }[] = [], doors: { cells: number[]; axis: Axis; mat: Mat }[] = [], keep = new Set<number>(), ways = new Set<number>(), at = (axis: Axis, l: number, a: number) => (axis === 'x' ? idx(a, l) : idx(l, a)) + shift;
+  for (const c of s.cuts) {
+    const cells = Array.from({ length: c.n }, (_, i) => at(c.axis, c.at, c.a + i)), n = c.axis === 'x' ? STRIDE : 1, win = c.kind === 'window'; if (cells.some(q => cuts.has(q))) continue;
+    for (const q of cells) { cuts.set(q, c.kind); for (let i = win ? 1 : 2; i > 0; i--) { keep.add(q + n * i); keep.add(q - n * i); } if (!win) { ways.add(q + n); ways.add(q - n); } }
+    if (win) wins.push({ cells, axis: c.axis }); else if (c.kind === 'door' || c.kind === 'mdoor') doors.push({ cells, axis: c.axis, mat: c.kind === 'mdoor' ? 'metal' : 'wood' });
+  }
+  for (const q of s.clear) for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) { keep.add(idx(x, z) + shift); if (x === (q.x0 + q.x1) >> 1 || z === (q.z0 + q.z1) >> 1) ways.add(idx(x, z) + shift); }
+  const spec: WallSpec = new Map();
+  for (const w of s.walls) for (let a = w.a0; a <= w.a1; a++) {
+    const c = at(w.axis, w.at, a), old = spec.get(c), k = cuts.get(c); if (old) { old[w.axis] = true; continue; } if (k === 'open') continue;
+    spec.set(c, { mat: w.mat, x: w.axis === 'x', z: w.axis === 'z', ext: w.ext, rows: Array.from({ length: ROWS }, (_, y) => !k || y === 4 || (k === 'window' && y < 2)) });
+  }
+  return { spec, wins, doors, keep, ways, rooms: s.rooms.map(q => ({ ...q, x0: q.x0 + shift, x1: q.x1 + shift })) };
+}

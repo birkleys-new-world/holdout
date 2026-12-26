@@ -1,7 +1,7 @@
 // Upper storeys on screen. The simulation keeps storey k of a building k * OFF metres east (sim/floors.ts); everything that draws
 // goes through here to put it back over the ground floor, and to leave out the storeys above whoever we are looking at.
 import * as THREE from 'three';
-import { ROOFING, timber, type Floors, type Stairs, type Tall } from '../sim/floors.ts';
+import { HELIPAD, ROOFING, timber, type Floors, type Stairs, type Tall } from '../sim/floors.ts';
 import { flat, level, levelOf, OFF, STOREY } from '../sim/levels.ts';
 import { STRIDE } from '../sim/config.ts';
 import { cellAt, cellX, cellZ } from '../sim/structures.ts';
@@ -65,9 +65,24 @@ function floorMat(type: number) {
 }
 /** What a storey is floored with. */
 export const flooring = (b: Tall, k: number) => b.roof && k === b.top ? ROOFING : timber(b) ? 4 : 5;
+let pad: THREE.MeshStandardMaterial | undefined;
+/** The landing mark on a hospital's roof, square by square, so that it goes wherever the roof does. */
+function helipad(F: Floors, b: Tall, k: number) {
+  if (!pad) {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')!; g.strokeStyle = g.fillStyle = 'rgba(176,170,146,.8)'; g.lineWidth = 20; g.beginPath(); g.arc(256, 256, 236, 0, 7); g.stroke(); g.fillStyle = 'rgba(150,52,42,.8)'; g.fillRect(150, 130, 52, 252); g.fillRect(310, 130, 52, 252); g.fillRect(150, 230, 212, 52);
+    g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 900; i++) { const f = (n: number) => { const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); }; g.globalAlpha = 0.25 + f(3) * 0.5; g.fillRect(f(1) * 512, f(2) * 512, 2 + f(4) * 16, 2 + f(5) * 5); } // worn by the weather
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; pad = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  }
+  const X = Math.round(b.x0 + b.x1) / 2, Z = Math.round(b.z0 + b.z1) / 2, pos: number[] = [], uv: number[] = [], nor: number[] = [], n = HELIPAD * 2;
+  for (let j = -n; j < n; j++) for (let i = -n; i < n; i++) {
+    const x = X + i / 2, z = Z + j / 2; if (!F.floorAt(x + 0.25 + k * OFF, z + 0.25)) continue;
+    for (const [u, v] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { pos.push(x + u / 2 + k * OFF, 0.012, z + v / 2); uv.push((i + u + n) / (2 * n), 1 - (j + v + n) / (2 * n)); nor.push(0, 1, 0); }
+  }
+  const g = new THREE.BufferGeometry(); for (const [name, a, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]] as [string, number[], number][]) g.setAttribute(name, new THREE.Float32BufferAttribute(a, size)); const m = new THREE.Mesh(g, pad); m.receiveShadow = true; return m;
+}
 /** What is left of the floor of storey k, in the game's coordinates, splintered where it broke. */
 export function floorMesh(F: Floors, b: Tall, k: number, type: number) {
-  const g = new THREE.Group(), s = b.stairs.find(q => q.k === k - 1);
+  const g = new THREE.Group();
   for (const { x0, z0, x1, z1 } of F.strips(b, k)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.2, z1 - z0), [edge, edge, floorMat(type), edge, edge, edge]); m.castShadow = m.receiveShadow = true; m.position.set((x0 + x1) / 2 + k * OFF, -0.1, (z0 + z1) / 2); g.add(m);
   }
@@ -80,7 +95,8 @@ export function floorMesh(F: Floors, b: Tall, k: number, type: number) {
     }
     if (n) { const m = mesh(kit.build(), plain); m.position.x = k * OFF; g.add(m); }
   }
-  if (s && !s.gone) g.add(rails(s, k)); return g;
+  if (b.kind === 'hospital' && k === b.top) g.add(helipad(F, b, k));
+  for (const s of b.stairs) if (s.k === k - 1 && !s.gone) g.add(rails(s, k)); return g;
 }
 /** Is there still floor under the steps, a metres along? */
 function stood(s: Stairs, F: Floors, a: number) { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; return [-0.25, 0.25].every(o => F.floorAt((s.axis === 'x' ? u : v + o) + s.k * OFF, s.axis === 'x' ? v + o : u)); }

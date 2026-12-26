@@ -19,6 +19,7 @@ import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
+import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
 export type DevOp = 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
@@ -173,6 +174,12 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'place': { // to the front room of the next building of a kind: press again for another
+      if (b === 1) { // one part of a big building, or its front, roof or car park: press again for the next of the same
+        const say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), mid = (q: Building) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z), q = sim.map.buildings.filter(q => q.plan).sort((x, y) => mid(x) - mid(y))[0]; if (!q) { say('No big building yet: walk further out'); break; }
+        if (a === 'front') { const { door } = q.plan!, x = (q.x0 + q.x1) / 2, z = (q.z0 + q.z1) / 2, l = Math.hypot(door.x - x, door.z - z); sim.teleport(p, door.x + (door.x - x) / l * 9, door.z + (door.z - z) / l * 9); break; }
+        if (a === 'roof') { const k = q.plan!.sheets.length; sim.teleport(p, (q.x0 + q.x1) / 2 + k * OFF, (q.z0 + q.z1) / 2); break; }
+        const l = q.plan!.sheets.flatMap((s, k) => s.rooms.map((r, i) => ({ r, k, i }))).filter(o => o.r.role === a); if (!l.length) { say('Nothing like that in this building'); break; } const o = l.find(o => !seen.has(o.r)) ?? (l.forEach(o => seen.delete(o.r)), l[0]); seen.add(o.r); sim.teleport(p, (o.r.x0 + o.r.x1 + 1) / 4 + o.k * OFF, (o.r.z0 + o.r.z1 + 1) / 4); break;
+      }
       const l = sim.map.buildings.filter(q => q.kind === a), d = (q: (typeof l)[0]) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z); if (!l.length) { sim.emit({ t: 'msg', p: p.id, text: 'None of those yet: walk further out' }); break; }
       if (l.every(q => seen.has(q))) for (const q of l) seen.delete(q); const q = l.filter(o => !seen.has(o)).sort((x, y) => d(x) - d(y))[0]; seen.add(q); sim.teleport(p, (q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); break;
     }

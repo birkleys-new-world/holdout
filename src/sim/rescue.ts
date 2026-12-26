@@ -9,7 +9,7 @@ import { spawnZombie } from './zombies.ts';
 
 export interface Radio { id: number; x: number; z: number; yaw: number; poi: number }
 export interface Call { r: number; t: number; alone: number; spawned: number; end?: string }
-export const RADIO_AT = new Set(['police', 'military', 'clinic', 'warehouse']);
+export const RADIO_AT = new Set(['police', 'military', 'clinic', 'warehouse', 'hospital']);
 export const CALL = { time: 60, radius: 13, giveUp: 30, fall: 7 };
 
 /** One radio per key place, in a clear spot near the middle. Same world, same spots, in every copy of the game. */

@@ -13,6 +13,7 @@ import { Furnisher, type Role } from './rooms.ts';
 import { flat, level, levelOf, OFF, onto, STOREY, TOP } from './levels.ts';
 import { cellAt, cellX, cellZ, idx, type Structure, type WallSpec, type Window } from './structures.ts';
 import { tileOf } from './tiles.ts';
+import { frame, isBig, type Flight, type Sheet } from './plans.ts';
 import type { Building } from './worldgen.ts';
 
 /** Steps are STEPS cells long and two wide, along an outside wall. Near the top you pass to the storey above. */
@@ -22,8 +23,10 @@ export const TIMBER = 700;
 const FLIGHT = STEPS + 3, IRON = 1200, BAR_HP = 420;
 export interface Stairs { b: Tall; /** the storey they start on */ k: number; axis: 'x' | 'z'; dir: 1 | -1; /** along the axis: where they start */ at: number; /** across it: the near and far side */ lo: number; hi: number; /** which side the open banister is on */ open: 'lo' | 'hi'; /** broken */ gone: boolean; cols: RAPIER.Collider[]; frame: RAPIER.Collider[]; /** cells it closes off, cells whose floor holds it up, and the ends of it */ solid: number[]; rest: number[]; ends: number[]; plan: Plan; hp: number; /** a flight of a fire escape, and the landing at its top */ metal: boolean; deck: number[]; shed: boolean; /** broken or rebuilt by somebody: for whoever joins later */ told: boolean; /** cells for a barricade, at the foot and at the top */ bars: [number[], number[]] }
 export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[] }
-type Side = 'n' | 's' | 'e' | 'w';
-interface Plan { side: Side; a0: number; dir: 1 | -1; /** on the outside of the wall */ out?: boolean }
+type Side = Flight['side'];
+/** Half the width of the landing mark on a hospital's roof, in metres. */
+export const HELIPAD = 5.5;
+interface Plan extends Flight { /** on the outside of the wall */ out?: boolean }
 interface Room { x0: number; z0: number; x1: number; z1: number }
 
 const KINDS: Partial<Record<Building['kind'], { p: number; min: number; zeds: [number, number]; rooms: Role[] }>> = {
@@ -167,10 +170,11 @@ export class Floors {
   strain(s: Structure) { const b = this.sids.get(s.id); if (b) { const j = b.sids.indexOf(s.id); if (j < b.top) this.weak.add(b.id * 4 + j); } }
   /** How well each square of storey k is held up by the walls below it. fresh: as it was built. */
   private held(b: Tall, k: number, fresh: boolean) {
-    const { st } = this.sim, posts: [number, number, number][] = [], out = new Map<number, number>();
-    for (const c of st.structures[b.sids[k - 1]].cells) { let n = 0; for (const q of st.plan.get(c) ?? []) if (fresh || q.alive) n++; if (n) posts.push([flat(cellX(c)), cellZ(c), n]); }
+    const { st } = this.sim, near = new Map<number, [number, number, number][]>(), out = new Map<number, number>(), box = (x: number, z: number) => Math.floor(x / SPAN) * 65536 + Math.floor(z / SPAN); // posts, in squares as wide as they reach
+    for (const c of st.structures[b.sids[k - 1]].cells) { let n = 0; for (const q of st.plan.get(c) ?? []) if (fresh || q.alive) n++; if (!n) continue; const x = flat(cellX(c)), z = cellZ(c), l = near.get(box(x, z)); if (l) l.push([x, z, n]); else near.set(box(x, z), [[x, z, n]]); }
     for (const p of this.panels(b, k)) {
-      const x = flat(cellX(p)) + 0.25, z = cellZ(p) + 0.25; let h = 0; for (const [u, v, n] of posts) { const d = (u - x) ** 2 + (v - z) ** 2; if (d < SPAN * SPAN) h += n / (0.6 + d); } out.set(p, h);
+      const x = flat(cellX(p)) + 0.25, z = cellZ(p) + 0.25; let h = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const [u, v, n] of near.get(box(x + i * SPAN, z + j * SPAN)) ?? []) { const d = (u - x) ** 2 + (v - z) ** 2; if (d < SPAN * SPAN) h += n / (0.6 + d); } out.set(p, h);
     }
     return out;
   }
@@ -348,25 +352,27 @@ export class Floors {
   raise(all: Building[], seed: number) {
     const { sim } = this, st = sim.st, from = { b: st.blocks.length, w: st.windows.length, d: st.doors.length }, picked: { b: Building; r: Rng; n: number }[] = [];
     for (const b of all) {
-      const k = KINDS[b.kind]; if (!k) continue;
+      if (b.plan) continue; const k = KINDS[b.kind]; if (!k) continue;
       const r = new Rng((seed ^ Math.imul(Math.round(b.x0 * 2) + 77, 73856093) ^ Math.imul(Math.round(b.z0 * 2) - 31, 83492791)) >>> 0 || 1);
       if (r.next() < k.p) picked.push({ b, r, n: r.next() < THIRD ? 3 : 2 });
     }
     const big = (b: Building) => (b.x1 - b.x0) * (b.z1 - b.z0);
     if (picked.length && !picked.some(q => q.n > 2)) picked.reduce((a, q) => big(q.b) > big(a.b) ? q : a).n = 3;
     for (const q of picked) this.build(q.b, q.r, q.n);
+    for (const b of all) if (b.plan) this.build(b, new Rng((seed ^ Math.imul(Math.round(b.x0 * 2) + 5, 73856093) ^ Math.imul(Math.round(b.z0 * 2) + 9, 83492791)) >>> 0 || 1), b.plan.sheets.length);
     sim.stream.index(from, { x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9 });
   }
   private build(q: Building, r: Rng, floors: number) {
     const { sim } = this, { st } = sim, low = st.structures.find(s => s.roof && !s.roof.slab && s.roof.x0 === q.x0 && s.roof.z0 === q.z0); if (!low) return;
     const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [] };
-    const first = this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
+    const P = q.plan?.sheets, first = P ? P[0].up[0] : this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
     for (const c of this.cells(b, 0)) this.over.set(c, b);
-    this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); this.lay(b, first, 0);
-    let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 ? this.outside(b, r, first) : [];
+    if (!P) this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); for (const p of P?.[0].up ?? [first]) this.lay(b, p, 0);
+    let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 && !P ? this.outside(b, r, first) : [];
     /** Inside the doors onto the fire escape: kept clear on every storey. */
     const clear = (k: number) => esc.flatMap(p => [1, 2, 3].flatMap(d => [STEPS, STEPS + 1].map(i => this.cell(b, { ...p, out: false }, k, i, d))));
-    for (let k = 1; k < floors; k++) {
+    if (P) for (let k = 1; k < floors; k++) { this.planned(b, k, r, P[k]); for (const p of P[k].up) this.lay(b, p, k); below = P[k].up[0] ?? below; b.roof = k === floors - 1 && P[k].up.length > 0; }
+    else for (let k = 1; k < floors; k++) {
       const last = k === floors - 1, more = !last || flatTop ? this.site(b, k, r, new Set([...this.taken(b, below, k, true), ...clear(k)])) : null; if (!last && !more) b.floors = floors = k + 1; b.roof = last && !!more;
       this.storey(b, k, r, below, more, esc[k - 1] ?? null); if (more) { this.lay(b, more, k); below = more; }
     }
@@ -382,8 +388,8 @@ export class Floors {
   /** A cell of a staircase plan: i along it from the first step, d inwards from the wall (outwards for a fire escape). */
   private cell(b: Tall, p: Plan, k: number, i: number, d: number) {
     if (p.out) d = -d;
-    const X0 = Math.round(b.x0 * 2), Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1, Z1 = Math.round(b.z1 * 2) - 1, a = p.a0 + p.dir * i;
-    const [x, z] = p.side === 'n' ? [a, Z0 + d] : p.side === 's' ? [a, Z1 - d] : p.side === 'w' ? [X0 + d, a] : [X1 - d, a]; return idx(x + k * LC, z);
+    const w = p.at ?? (p.side === 'n' ? Math.round(b.z0 * 2) : p.side === 's' ? Math.round(b.z1 * 2) - 1 : p.side === 'w' ? Math.round(b.x0 * 2) : Math.round(b.x1 * 2) - 1), a = p.a0 + p.dir * i;
+    const [x, z] = p.side === 'n' ? [a, w + d] : p.side === 's' ? [a, w - d] : p.side === 'w' ? [w + d, a] : [w - d, a]; return idx(x + k * LC, z);
   }
   /** The cells of its steps, on both storeys. */
   private steps(s: Stairs) { const l: number[] = []; for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) l.push(this.cell(s.b, s.plan, s.k, i, d), this.cell(s.b, s.plan, s.k + 1, i, d)); return l; }
@@ -412,7 +418,13 @@ export class Floors {
     for (let x = X0; x <= X1; x++) { add(idx(x, Z0), true); add(idx(x, Z1), true); } for (let z = Z0; z <= Z1; z++) { add(idx(X0, z), false); add(idx(X1, z), false); }
     const s = st.build(spec, low.tint); b.sids[k] = s.id; this.sids.set(s.id, b); for (const c of this.cells(b, k)) this.ground.set(c, ROOFING); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
     const stay = this.taken(b, below, k, true), used: { x: number; z: number }[] = [];
-    const spot = () => { for (let t = 0; t < 30; t++) { const x = r.range(b.x0 + 1.4, b.x1 - 1.4) + k * OFF, z = r.range(b.z0 + 1.4, b.z1 - 1.4); let ok = !used.some(q => Math.hypot(q.x - x, q.z - z) < 2.2); for (let j = -3; ok && j <= 3; j++) for (let i = -3; i <= 3; i++) if (stay.has(cellAt(x + i / 2, z + j / 2))) ok = false; if (ok) { const p = { x, z }; used.push(p); return p; } } return null; };
+    const pad = b.kind === 'hospital', mx = (b.x0 + b.x1) / 2 + k * OFF, mz = (b.z0 + b.z1) / 2; if (pad) used.push({ x: mx, z: mz }); // nothing on the helipad
+    const spot = () => { for (let t = 0; t < 30; t++) { const x = r.range(b.x0 + 1.4, b.x1 - 1.4) + k * OFF, z = r.range(b.z0 + 1.4, b.z1 - 1.4); let ok = !used.some((q, i) => Math.hypot(q.x - x, q.z - z) < (pad && !i ? HELIPAD + 1 : 2.2)); for (let j = -3; ok && j <= 3; j++) for (let i = -3; i <= 3; i++) if (stay.has(cellAt(x + i / 2, z + j / 2))) ok = false; if (ok) { const p = { x, z }; used.push(p); return p; } } return null; };
+    if (isBig(b.kind)) for (let i = 5 + r.int(4); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('vent', p.x, p.z, r.int(4) * Math.PI / 2); }
+    if (pad) { // the ones who were carried up here to be flown out
+      const e = r.sign(); for (let i = 0; i < 4; i++) sim.stream.addProp(i < 3 ? 'gurney' : 'wheelchair', mx + e * (HELIPAD + 0.8), mz - 2.6 + i * 1.6, Math.PI / 2 + r.range(-0.25, 0.25)); const x = mx - e * (HELIPAD + 0.7); used.push({ x: mx + e * (HELIPAD + 0.8), z: mz });
+      for (const [c, z] of [['medcart', mz - 1], ['duffel', mz + 0.8]] as [ContainerKind, number][]) sim.addContainer(c, x, z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); for (let i = 2 + r.int(3); i > 0; i--) sim.stream.addPop(mx + r.range(-3, 3), mz + r.range(-3, 3), r.next() < 0.3 ? 'crawler' : 'walker');
+    }
     for (let i = 1 + r.int(3); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('crate', p.x, p.z, r.range(0, 1.5)); }
     if (r.next() < 0.4) for (const c of ['ammobox', 'duffel'] as ContainerKind[]) { const p = spot(); if (p) sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))).items.push(...c === 'duffel' ? [makeItem('rope')] : []); }
   }
@@ -525,6 +537,16 @@ export class Floors {
     const tilt = Math.atan2(STOREY, RUN), len = Math.hypot(STOREY, RUN), sg = ax === 'x' ? s.dir : -s.dir, ry = Math.sin(sg * tilt / 2), rc = Math.cos(tilt / 2), nx = -Math.sin(tilt) * 0.1, ny = -Math.cos(tilt) * 0.1;
     const a = mid - s.dir * nx, d = RAPIER.ColliderDesc.cuboid(ax === 'x' ? len / 2 : 0.5, 0.1, ax === 'x' ? 0.5 : len / 2).setTranslation((ax === 'x' ? a : w) + k * OFF, STOREY / 2 + ny, ax === 'x' ? w : a).setRotation(ax === 'x' ? { x: 0, y: 0, z: ry, w: rc } : { x: ry, y: 0, z: 0, w: rc }).setCollisionGroups(GROUPS.ramp).setFriction(0.9);
     const ramp = sim.world.createCollider(d); sim.tag(ramp, { kind: 'static', mat: 'wood' }); s.cols.push(ramp);
+  }
+  /** Storey k of a big building, from its plan. */
+  private planned(b: Tall, k: number, r: Rng, sheet: Sheet) {
+    const { sim } = this, { st } = sim, s = frame(sheet, k * LC), w = st.build(s.spec, st.structures[b.sids[0]].tint); b.sids[k] = w.id; this.sids.set(w.id, b);
+    for (const q of s.wins) st.addWindow(q.cells, q.axis); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat); for (const c of this.cells(b, k)) this.ground.set(c, 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
+    const F = new Furnisher({ r, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); } });
+    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); F.furnish(q.role, q); if (r.next() < 0.14) sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
+    const open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = sheet.zeds[0] + r.int(sheet.zeds[1] - sheet.zeds[0] + 1), t = 0; i > 0 && t < 200; t++) {
+      const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)), n = r.next(); if (F.used.has(c) || st.cells.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), n < 0.08 ? 'runner' : n < 0.11 ? 'armored' : n < 0.3 ? 'crawler' : 'walker'); i--;
+    }
   }
   /** Walls, rooms, furniture and floor of storey k. */
   private storey(b: Tall, k: number, r: Rng, below: Plan, above: Plan | null, exit: Plan | null = null) {
