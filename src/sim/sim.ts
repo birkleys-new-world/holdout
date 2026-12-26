@@ -34,7 +34,7 @@ import { updateCorpses, type Corpse } from './ragdoll.ts';
 
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
   | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay'
-  | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent';
+  | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent' | 'pram' | 'bike' | 'piano' | 'cot' | 'mattress';
 export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow'; /** on wheels: how little it grips the floor */ roll?: number }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
@@ -61,6 +61,11 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   counter: { h: [1, 0.52, 0.33], mass: 90, hp: 160, mat: 'wood', hold: 'fixed' },
   seats: { h: [0.85, 0.4, 0.3], mass: 40, hp: 90, mat: 'metal', hold: 'fixed' },
   labbench: { h: [0.9, 0.5, 0.36], mass: 95, hp: 150, mat: 'wood', hold: 'fixed' },
+  pram: { h: [0.26, 0.48, 0.42], mass: 11, hp: 35, mat: 'fabric', roll: 0.08 },
+  bike: { h: [0.2, 0.5, 0.82], mass: 13, hp: 60, mat: 'metal' },
+  piano: { h: [0.74, 0.6, 0.31], mass: 210, hp: 220, mat: 'wood', hold: 'fixed' },
+  cot: { h: [0.33, 0.45, 0.6], mass: 16, hp: 50, mat: 'wood' },
+  mattress: { h: [0.45, 0.1, 0.95], mass: 12, hp: 60, mat: 'fabric' },
   vent: { h: [0.65, 0.5, 0.65], mass: 160, hp: 260, mat: 'metal', hold: 'fixed' },
   coldroom: { h: [0.9, 1, 0.5], mass: 300, hp: 400, mat: 'metal', hold: 'fixed' },
   wreck: { h: [0.88, 0.5, 2.1], mass: 1100, hp: 1, mat: 'metal' }, // a blown car, see wrecks.ts; nothing breaks it further

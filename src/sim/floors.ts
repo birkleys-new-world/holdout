@@ -41,6 +41,8 @@ const PANEL = 2, WEAK = 0.45, SPAN = 6; /** Cells of loose floor that one cell o
 const BURNT = 44;
 /** Ground types of a flat roof and of iron grating: both outdoors. */
 export const ROOFING = 12, GRATE = 3;
+/** Wooden boards underfoot, except where a room is tiled; under them it can still be concrete. */
+export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments';
 export const timber = (b: Tall) => b.kind === 'house' || b.kind === 'store';
 /** Ways a rope can hang, as steps from cell to cell. */
 const HANG = [1, -1, STRIDE, -STRIDE];
@@ -371,7 +373,7 @@ export class Floors {
     let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 && !P ? this.outside(b, r, first) : [];
     /** Inside the doors onto the fire escape: kept clear on every storey. */
     const clear = (k: number) => esc.flatMap(p => [1, 2, 3].flatMap(d => [STEPS, STEPS + 1].map(i => this.cell(b, { ...p, out: false }, k, i, d))));
-    if (P) for (let k = 1; k < floors; k++) { this.planned(b, k, r, P[k]); for (const p of P[k].up) this.lay(b, p, k); below = P[k].up[0] ?? below; b.roof = k === floors - 1 && P[k].up.length > 0; }
+    if (P) for (let k = 1; k < floors; k++) { this.planned(b, k, r, P[k], q.plan!.taken); for (const p of P[k].up) this.lay(b, p, k); below = P[k].up[0] ?? below; b.roof = k === floors - 1 && P[k].up.length > 0; }
     else for (let k = 1; k < floors; k++) {
       const last = k === floors - 1, more = !last || flatTop ? this.site(b, k, r, new Set([...this.taken(b, below, k, true), ...clear(k)])) : null; if (!last && !more) b.floors = floors = k + 1; b.roof = last && !!more;
       this.storey(b, k, r, below, more, esc[k - 1] ?? null); if (more) { this.lay(b, more, k); below = more; }
@@ -539,11 +541,13 @@ export class Floors {
     const ramp = sim.world.createCollider(d); sim.tag(ramp, { kind: 'static', mat: 'wood' }); s.cols.push(ramp);
   }
   /** Storey k of a big building, from its plan. */
-  private planned(b: Tall, k: number, r: Rng, sheet: Sheet) {
+  private planned(b: Tall, k: number, r: Rng, sheet: Sheet, taken: number) {
+    let rich = false;
     const { sim } = this, { st } = sim, s = frame(sheet, k * LC), w = st.build(s.spec, st.structures[b.sids[0]].tint); b.sids[k] = w.id; this.sids.set(w.id, b);
-    for (const q of s.wins) st.addWindow(q.cells, q.axis); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat); for (const c of this.cells(b, k)) this.ground.set(c, 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
-    const F = new Furnisher({ r, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); } });
-    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); F.furnish(q.role, q); if (r.next() < 0.14) sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
+    for (const q of s.wins) st.boarded(st.addWindow(q.cells, q.axis), q.nails); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat, q.lock, q.nails); for (const c of this.cells(b, k)) this.ground.set(c, boarded(b) ? 4 : 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
+    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (taken && r.next() < taken && !rich) o.items.length = 0; } });
+    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14) sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
+    for (const q of s.rooms) for (let i = q.pack ?? 0, t = 0; i > 0 && t < 60; t++) { const c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), r.next() < 0.15 ? 'runner' : 'walker'); i--; }
     const open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = sheet.zeds[0] + r.int(sheet.zeds[1] - sheet.zeds[0] + 1), t = 0; i > 0 && t < 200; t++) {
       const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)), n = r.next(); if (F.used.has(c) || st.cells.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), n < 0.08 ? 'runner' : n < 0.11 ? 'armored' : n < 0.3 ? 'crawler' : 'walker'); i--;
     }

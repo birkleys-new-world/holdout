@@ -122,14 +122,14 @@ test('shots land where the shooter sees the zombie, and everyone sees it die', (
 test('world changes reach everyone, and someone who joins late gets them all', () => {
   const { net, bots: [a, b], sim } = game(2), p = net.real(a);
   const door = sim.st.doors.reduce((m, d) => Math.hypot(d.hx - p.x, d.hz - p.z) < Math.hypot(m.hx - p.x, m.hz - p.z) ? d : m), win = sim.st.windows.reduce((m, d) => dist(d, p) < dist(m, p) ? d : m);
-  sim.st.toggleDoor(door, p.x, p.z); sim.st.addBoard(win); sim.st.addBoard(win); sim.st.damageBoard(win, win.boards[0], 500, 0, 0); sim.explode(door.hx + 3, 0.5, door.hz, 7, 400); net.run(2);
+  assert.ok(sim.st.unlock(sim.st.doors.find(d => d.lock === 1 && !d.braces)!)); sim.st.toggleDoor(door, p.x, p.z); sim.st.addBoard(win); sim.st.addBoard(win); sim.st.damageBoard(win, win.boards[0], 500, 0, 0); sim.explode(door.hx + 3, 0.5, door.hz, 7, 400); net.run(2);
   const broken = () => sim.st.blocks.filter(q => !q.alive).length; assert.ok(broken() > 5);
   sim.dropItem(makeItem('medkit'), p.x, p.z);
   const box = sim.containers.reduce((m, c) => dist(c, p) < dist(m, p) ? c : m); box.items = [makeItem('frag', 2)]; box.searched = true; sim.touched.add(box.id); net.run(1);
   const c = net.join('Late'); net.run(1.5);
   for (const q of [a, b, c]) {
     const s = q.rep.sim; assert.equal(s.st.blocks.filter(k => !k.alive).length, broken()); for (const k of s.st.blocks) assert.equal(k.alive, sim.st.blocks[k.id].alive);
-    for (const d of sim.st.doors) { assert.equal(s.st.doors[d.id].alive, d.alive); assert.equal(s.st.doors[d.id].target, d.target); }
+    for (const d of sim.st.doors) { assert.equal(s.st.doors[d.id].alive, d.alive); assert.equal(s.st.doors[d.id].lock, d.lock); assert.equal(s.st.doors[d.id].braces, d.braces); assert.equal(s.st.doors[d.id].target, d.target); }
     assert.equal(s.st.boardCount(s.st.windows[win.id]), sim.st.boardCount(win)); assert.equal(s.st.windows[win.id].glass, win.glass); assert.deepEqual(s.st.windows[win.id].boards.map(k => k.alive && k.wear), win.boards.map(k => k.alive && k.wear));
     assert.deepEqual(s.containers[box.id].items.map(i => [i.uid, i.id, i.n]), box.items.map(i => [i.uid, i.id, i.n])); assert.deepEqual(s.ground.map(g => g.id), sim.ground.map(g => g.id));
     assert.ok(!q.rep.mismatch); for (const [i, v] of sim.st.structures.entries()) assert.equal(!!s.st.structures[i].roof?.gone, !!v.roof?.gone);

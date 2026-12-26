@@ -78,7 +78,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -479,7 +479,7 @@ function smash(sim: Sim, p: Player, reach: number, dmg = 0) {
 function decide(sim: Sim, f: () => void) { if (!sim.auth) return; const q = sim.quiet; sim.quiet = 0; f(); sim.quiet = q; }
 
 /** Work the dev build speed applies to. */
-const BUILDING = new Set(['board', 'brace', 'repair', 'pry', 'salvage', 'plate', 'mend', 'fix', 'pickup', 'place', 'crank', 'refuel', 'siphon', 'bar', 'unbar', 'steps', 'car']);
+const BUILDING = new Set(['force', 'board', 'brace', 'repair', 'pry', 'salvage', 'plate', 'mend', 'fix', 'pickup', 'place', 'crank', 'refuel', 'siphon', 'bar', 'unbar', 'steps', 'car']);
 export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, dt: number) {
   p.px = p.x; p.pz = p.z; p.pyaw = p.yaw;
   if (!inp) return;
@@ -826,7 +826,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (it.kind === 'flame') { if (inp.use && !p.carry) { p.action = { kind: 'beat', t: 0, dur: 0.55 }; p.useT = -1; p.reload = null; snd(sim, p, 'shove'); } }
     else if (it.kind === 'door') {
       const d = it.d;
-      if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
+      if (d.lock === 1 && !d.braces && d.target === 0) {
+        if (tap && countOf(p.inv, 'keys')) decide(sim, () => { if (!sim.st.unlock(d)) return; snd(sim, p, 'rack'); say(sim, p, 'One of the keys fits'); sim.st.toggleDoor(d, p.x, p.z); });
+        else if (tap) { snd(sim, p, 'click'); sim.noise(p.x, p.z, 4); say(sim, p, 'Locked. Hold E to force it, or find a key'); }
+        else if (held) { p.action = { kind: 'force', t: 0, dur: (d.mat === 'metal' ? 5 : 2.6) * (countOf(p.inv, 'axe') ? 0.5 : 1), d }; if (first) snd(sim, p, 'shove'); }
+      } else if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
       else if (tap) p.action = { kind: 'pry', t: 0, dur: 0.9, d };
       else if (held && d.target === 0 && d.braces < MAX_BOARDS && planks) p.action = { kind: 'brace', t: 0, dur: 0.8, d };
       else if (held && d.target === 0 && plates && d.plates < d.braces) p.action = { kind: 'plate', t: 0, dur: 1.1, d };
@@ -906,7 +910,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
+    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
@@ -920,6 +924,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
         case 'treat': { const c = a.note as Care; if (c in CARE && consume(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
+        case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, 17); sim.st.toggleDoor(d, p.x, p.z); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'repair': if (a.d ? sim.st.repairDoor(a.d) : sim.st.repairBoard(a.w!)) nailed(); break;
         case 'pry': { const got = a.d ? sim.st.unbrace(a.d) : sim.st.pryBoard(a.w!); if (got) { give(got > 1 ? [makeItem('plank'), makeItem('plate')] : [makeItem('plank')]); snd(sim, p, 'click'); } break; }

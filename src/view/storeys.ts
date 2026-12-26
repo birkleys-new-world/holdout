@@ -1,7 +1,7 @@
 // Upper storeys on screen. The simulation keeps storey k of a building k * OFF metres east (sim/floors.ts); everything that draws
 // goes through here to put it back over the ground floor, and to leave out the storeys above whoever we are looking at.
 import * as THREE from 'three';
-import { HELIPAD, ROOFING, timber, type Floors, type Stairs, type Tall } from '../sim/floors.ts';
+import { boarded, HELIPAD, ROOFING, type Floors, type Stairs, type Tall } from '../sim/floors.ts';
 import { flat, level, levelOf, OFF, STOREY } from '../sim/levels.ts';
 import { STRIDE } from '../sim/config.ts';
 import { cellAt, cellX, cellZ } from '../sim/structures.ts';
@@ -64,7 +64,7 @@ function floorMat(type: number) {
   m.customProgramCacheKey = () => 'floor' + type; mats.set(type, m); return m;
 }
 /** What a storey is floored with. */
-export const flooring = (b: Tall, k: number) => b.roof && k === b.top ? ROOFING : timber(b) ? 4 : 5;
+export const flooring = (b: Tall, k: number) => b.roof && k === b.top ? ROOFING : boarded(b) ? 4 : 5;
 let pad: THREE.MeshStandardMaterial | undefined;
 /** The landing mark on a hospital's roof, square by square, so that it goes wherever the roof does. */
 function helipad(F: Floors, b: Tall, k: number) {

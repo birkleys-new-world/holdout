@@ -16,7 +16,7 @@ export interface Mark { id: number; kind: MarkKind; name: string; x: number; z: 
 /** A road sign, and the places it names. */
 export interface Sign { id: number; x: number; z: number; places: number[] }
 export interface AtlasWire { marks: Mark[]; cross: [building: number, on: 0 | 1][]; hints: number[]; maps: number[] }
-export const ATLAS = { marks: 40, name: 20, /** one in this many boxes indoors has a paper map in it */ maps: 90, /** metres a sign can be read from */ read: 4.5, signs: 7 };
+export const ATLAS = { marks: 40, name: 20, /** one in this many boxes indoors has a paper map in it */ maps: 130, /** metres a sign can be read from */ read: 4.5, signs: 7 };
 export const markName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _.,!?'-]/gu, '').trim().slice(0, ATLAS.name);
 const WINDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const windOf = (dx: number, dz: number) => WINDS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];

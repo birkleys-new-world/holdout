@@ -2,7 +2,7 @@
 import { CELL, STRIDE } from './config.ts';
 
 /** How far east each storey is kept, and how high one really is. OFF is a whole number of map tiles. */
-export const OFF = 8192, STOREY = 2.6, TOP = 3; // three floors, and a roof to stand on
+export const OFF = 8192, STOREY = 2.6, TOP = 4; // four floors at most, and a roof to stand on
 /** Nobody walks this far from the start: beyond it the next storey's land begins. */
 export const EDGE = 3900;
 export const level = (x: number) => { const k = Math.round(x / OFF); return k > 0 ? Math.min(k, TOP) : 0; };

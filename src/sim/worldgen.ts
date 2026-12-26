@@ -50,6 +50,7 @@ const STYLE: Record<Exclude<BKind, BigKind>, { w: [number, number]; d: [number, 
 /** Big buildings (plans.ts). half: room to look for, in metres: across the front and from front to back. back: how far the middle of the building is behind the middle of its land. near: to a highway. odds: on tiles past the first, those with a town. */
 const BIGS: Record<BigKind, { half: [number, number]; back: number; near: number; odds: number; ext: Mat; tints: number[]; roof: number; name: string }> = {
   hospital: { half: [25, 23], back: 8.5, near: 60, odds: 0.35, ext: 'concrete', tints: [0xd9ddd6, 0xcfd6d8, 0xdcd3c2], roof: 0x565a59, name: 'Городская больница [City hospital]' },
+  apartments: { half: [23, 20], back: 9.5, near: 70, odds: 0.45, ext: 'concrete', tints: [0xcfc7b4, 0xbfc4bd, 0xc9bba6, 0xb9bfc6], roof: 0x55524c, name: 'Жилой дом [Apartment block]' },
 };
 const ROOFS = { gable: [0x4a3b34, 0x3e4347, 0x5a3a30, 0x45483c], flat: [0x4d4f4e, 0x5a5751, 0x3f4448] };
 const CARS = [0x7d2f2a, 0x4a5a63, 0x8a8468, 0x35523f, 0x55606e, 0x9a9a94, 0x2d2f33];
@@ -272,9 +273,10 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   /** The ground floor of a big building. floors.ts puts the rest on top. */
   function big(kind: BigKind, x: number, z: number, face: Side): Built {
     const B = BIGS[kind], plan = drawBig(kind, x, z, face, r), s = frame(plan.sheets[0], 0), roof: Roof = { x0: plan.x0 / 2, z0: plan.z0 / 2, x1: plan.x1 / 2 + 0.5, z1: plan.z1 / 2 + 0.5, kind: 'flat', color: B.roof, total: 0, gone: false };
-    sim.st.build(s.spec, r.pick(B.tints), roof); for (const w of s.wins) sim.st.addWindow(w.cells, w.axis); for (const d of s.doors) sim.st.addDoor(d.cells, d.axis, d.mat); fill(roof.x0, roof.z0, roof.x1, roof.z1, GROUND.tile);
+    sim.st.build(s.spec, r.pick(B.tints), roof); for (const w of s.wins) sim.st.boarded(sim.st.addWindow(w.cells, w.axis), w.nails); for (const d of s.doors) sim.st.addDoor(d.cells, d.axis, d.mat, d.lock, d.nails); fill(roof.x0, roof.z0, roof.x1, roof.z1, kind === 'apartments' ? GROUND.wood : GROUND.tile);
     const b: Building = { kind, x0: roof.x0, z0: roof.z0, x1: roof.x1, z1: roof.z1, plan }; W.buildings.push(b); claim((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2 + 1, (b.z1 - b.z0) / 2 + 1);
-    const F = new Furnisher({ r, keep: s.keep, ways: s.ways, box, prop }); for (const q of s.rooms) { F.furnish(q.role, q); if (r.next() < 0.14) W.lamps.push({ x: (q.x0 + q.x1 + 1) / 4, y: 1.9, z: (q.z0 + q.z1 + 1) / 4, kind: 'lantern', yaw: 0 }); }
+    let rich = false; const F = new Furnisher({ r, tile: q => fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile), keep: s.keep, ways: s.ways, prop, box: (c, x, z, yaw) => { const o = box(c, x, z, yaw); if (plan.taken && r.next() < plan.taken && !rich) o.items.length = 0; } }); for (const q of s.rooms) { rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14) W.lamps.push({ x: (q.x0 + q.x1 + 1) / 4, y: 1.9, z: (q.z0 + q.z1 + 1) / 4, kind: 'lantern', yaw: 0 }); }
+    const care = s.rooms.find(q => q.role === 'caretaker'); if (care) { const l = sim.containers.filter(c => c.x * 2 > care.x0 && c.x * 2 < care.x1 + 1 && c.z * 2 > care.z0 && c.z * 2 < care.z1 + 1); (l.find(c => c.kind === 'desk') ?? l[0])?.items.push(makeItem('keys')); } // for every locked flat
     const [lo, hi] = plan.sheets[0].zeds, open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = lo + r.int(hi - lo + 1), t = 0; i > 0 && t < 200; t++) { const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; pop(cellX(c), cellZ(c), 1, 0, { runner: 0.08, armored: 0.03, crawler: 0.16 }); i--; }
     return { rooms: s.rooms, b, door: plan.door };
   }
@@ -521,8 +523,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     const { x, z, face } = p, was = r, B = BIGS[p.kind]; r = p.r; const f = face === 's' ? [0, 1] : face === 'n' ? [0, -1] : face === 'e' ? [1, 0] : [-1, 0], at = (u: number, v: number) => ({ x: x + f[1] * u + f[0] * v, z: z - f[0] * u + f[1] * v }), yaw = Math.atan2(f[0], f[1]); // u: along the front, v: out from it
     const lot = (u0: number, v0: number, u1: number, v1: number, t: number, over = true) => { const a = at(u0, v0), b = at(u1, v1); fill(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), t, over); }, [HU, HV] = B.half, top = at(0, HV - 1), t = highway.reduce((a, b) => Math.hypot(a.x - top.x, a.z - top.z) < Math.hypot(b.x - top.x, b.z - top.z) ? a : b), L = Math.hypot(t.x - top.x, t.z - top.z), n = Math.ceil(L / 1.5);
     for (let i = 0; i <= n; i++) disc(top.x + (t.x - top.x) * i / Math.max(1, n), top.z + (t.z - top.z) * i / Math.max(1, n), 3, GROUND.lot, false); W.roads.push({ pts: [top, { x: t.x, z: t.z }], width: 6, paved: false });
-    const c = at(0, -B.back), h = big(p.kind, c.x, c.z, face), wall = Math.abs((h.b.plan!.door.x - x) * f[0] + (h.b.plan!.door.z - z) * f[1]); lot(-HU + 0.5, -HV + 0.5, HU - 0.5, wall, GROUND.dirt, false); lot(-HU + 1, wall, HU - 1, HV - 1, GROUND.lot);
-    poi(p.kind, B.name, c.x, c.z, 34, true); for (const u of [-16, 0, 16]) { const l = at(u, HV - 1.5); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw: yaw + Math.PI }); }
+    const c = at(0, -B.back), h = big(p.kind, c.x, c.z, face), wall = Math.abs((h.b.plan!.door.x - x) * f[0] + (h.b.plan!.door.z - z) * f[1]); lot(-HU + 0.5, -HV + 0.5, HU - 0.5, wall, GROUND.dirt, false); if (p.kind === 'hospital') lot(-HU + 1, wall, HU - 1, HV - 1, GROUND.lot); else { lot(-HU + 1, wall, HU - 1, wall + 7, GROUND.lot); lot(-3, wall, 3, HV - 1, GROUND.lot); }
+    poi(p.kind, B.name, c.x, c.z, 34, true); for (const u of p.kind === 'hospital' ? [-16, 0, 16] : [-15, 15]) { const l = at(u, HV - 1.5); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw: yaw + Math.PI }); }
     if (p.kind === 'hospital') {
       // Which end the ambulances use depends on which way round the plan came out: beside the pair of doors furthest from the middle.
       const er = h.b.plan!.sheets[0].cuts.filter(q => q.kind === 'mdoor').map(q => { const m = q.axis === 'x' ? { x: q.a / 2 + 0.5, z: q.at / 2 } : { x: q.at / 2, z: q.a / 2 + 0.5 }; return { u: (m.x - x) * f[1] - (m.z - z) * f[0], v: (m.x - x) * f[0] + (m.z - z) * f[1] }; }).filter(q => Math.abs(q.v - wall) < 1).reduce((a, q) => Math.abs(q.u) > Math.abs(a.u) ? q : a), e = Math.sign(er.u);
@@ -530,6 +532,14 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       for (const [k, u] of [[0, -e * 8], [1, -e * 14]]) { const a = at(u, wall + 9.5); if (k === 0 || r.next() < 0.6) tent(a.x, a.z, yaw + Math.PI / 2, true); } // where they sorted the sick once the wards were full
       for (let i = -7; i <= 7; i++) if (Math.abs(i) > 1 && r.next() < 0.5) { const a = at(i * 2.95, HV - 4); car(a.x, a.z, yaw + r.range(-0.1, 0.1) + (r.next() < 0.5 ? Math.PI : 0), undefined, 2.7); } // the drive comes in between them
       for (let i = 0; i < 3; i++) { const a = at(r.range(-HU + 4, HU - 4), wall + r.range(2, 4)); if (r.next() < 0.7) prop(r.pick(['gurney', 'wheelchair', 'crate'] as PropKind[]), a.x, a.z, r.range(0, 3)); } const m = at(0, HV - 8); pop(m.x, m.z, 8, 13, { crawler: 0.15 });
+    } else if (p.kind === 'apartments') { // cars under the windows, a playground on one side of the drive, and washing lines and benches on the other
+      const e = r.sign(), put = (look: string, u: number, v: number, t: number, boxes: number[][], mat: Mat = 'metal') => { const a = at(e * u, v); thing(look, a.x, a.z, yaw + t, boxes, mat); }, y0 = wall + 8, yard = HV - 1.5 - y0; // no trees grow on sand or trodden earth
+      lot(e * 3, wall + 7, e * 20.5, HV - 0.5, GROUND.gravel); lot(-e * 3, wall + 7, -e * 21.5, HV - 0.5, GROUND.dirt);
+      for (let i = -7; i <= 7; i++) if (Math.abs(i) > 1 && r.next() < 0.45) { const a = at(i * 2.9, wall + 4.2); car(a.x, a.z, yaw + r.range(-0.08, 0.08) + (r.next() < 0.5 ? Math.PI : 0), undefined, 2.7); }
+      put('swings', 7, y0 + yard * 0.6, 0.1, [[1.7, 1.1, 0.35, 1.1]]); put('slide', 13, y0 + yard * 0.45, Math.PI / 2 + 0.2, [[0.4, 0.9, 1.6, 0.9]]); put('sandbox', 18, y0 + yard * 0.6, 0, [[1.2, 0.16, 1.2, 0.16]], 'wood');
+      put('washline', -8, y0 + yard * 0.35, 0, [[0.1, 1, 0.1, 1]]); put('washline', -8, y0 + yard * 0.8, 0, [[0.1, 1, 0.1, 1]]); put('dumpster', -19.5, wall + 9, Math.PI / 2, [[0.95, 0.65, 0.6, 0.65]]); put('dumpster', -19.5, wall + 11.4, Math.PI / 2 + 0.15, [[0.95, 0.65, 0.6, 0.65]]);
+      for (const [u, v] of [[4.6, y0 + 1], [15.5, y0 + yard - 0.4], [-4.6, y0 + 1], [-14, y0 + yard * 0.5]]) put('parkbench', u, v, v > y0 + yard - 1 ? Math.PI : 0, [[0.9, 0.42, 0.28, 0.42]], 'wood'); { const a = at(e * 9.5, y0 + 1); prop('pram', a.x, a.z, r.range(0, 6)); const b = at(-e * 17, wall + 1); prop('bike', b.x, b.z, yaw + Math.PI / 2); const q = at(-e * 17.6, wall + 9.5); box('bin', q.x, q.z, 0); }
+      const m = at(0, y0); pop(m.x, m.z, 5, 12, { crawler: 0.15 });
     }
     r = was;
   }
@@ -592,8 +602,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
 
   // --- start: a quiet house or cabin away from the worst of it (tile 0 only) ---
   if (!home0) return W;
-  const mil = W.pois.find(p => p.kind === 'military'), sick = W.pois.find(p => p.kind === 'hospital'), far = (h: { x: number; z: number }) => Math.hypot(h.x - tx, h.z - tz);
-  const ok = houses.filter(h => far(h) > 100 && (!mil || Math.hypot(h.x - mil.x, h.z - mil.z) > 90) && (!sick || Math.hypot(h.x - sick.x, h.z - sick.z) > 70)).sort((a, b) => far(a) - far(b));
+  const mil = W.pois.find(p => p.kind === 'military'), sick = W.pois.filter(p => isBig(p.kind)), far = (h: { x: number; z: number }) => Math.hypot(h.x - tx, h.z - tz);
+  const ok = houses.filter(h => far(h) > 100 && (!mil || Math.hypot(h.x - mil.x, h.z - mil.z) > 90) && sick.every(q => Math.hypot(h.x - q.x, h.z - q.z) > (q.kind === 'hospital' ? 70 : 60))).sort((a, b) => far(a) - far(b));
   const home = ok[r.int(Math.min(4, ok.length))] ?? houses[0];
   W.start = { ...home.stand };
   sim.stream.clearPop(home.x, home.z, 38);

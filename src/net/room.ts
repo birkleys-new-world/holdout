@@ -164,7 +164,7 @@ export class Room {
       if (s.out.ev.length > 3000) s.out.ev.splice(0, 1000);
     }
   }
-  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, d.alive ? 1 : 0, d.wear, d.plates]; };
+  private door = (id: number): WireDoor => { const d = this.sim!.st.doors[id]; return [id, d.target, d.braces, +d.alive + d.lock * 2, d.wear, d.plates]; };
   private window = (id: number): WireWindow => { const w = this.sim!.st.windows[id]; return [id, w.glass ? 1 : 0, ...w.boards.map(b => b.alive ? [b.y, b.tilt, b.wear, b.metal ? 1 : 0] as [number, number, number, number] : 0 as const)]; };
   private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base && !this.sim!.worldBox(id) ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
@@ -190,7 +190,7 @@ export class Room {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
       tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive && !(sim.floors.bars.has(b.cell) && st.plan.get(b.cell)!.every(q => !q.alive))).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
-      d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
+      d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear || d.lock === 2).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), c: [...sim.garage.known].map(sim.garage.wire), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), pl: sim.plants.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
       fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), m: sim.atlas.wire(), mi: sim.missions.wire(), h: this.head(), pub,

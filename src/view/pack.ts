@@ -24,6 +24,7 @@ export const NOTE: Record<ItemId, string> = {
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
+  keys: 'Opens every locked flat, quietly.',
   battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',
   knife: 'Kills quietly from behind.', bat: 'Rocks them back.', machete: 'A heavy blade.', axe: 'The hardest hit, and the most tiring.',
   vest1: 'Light armour.', vest2: 'Heavy armour.', pack1: 'Carries 15 kg.', pack2: 'Carries 22 kg.', pack3: 'Carries 32 kg.', gun: 'A gun.',

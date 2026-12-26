@@ -5,6 +5,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { STRIDE } from '../src/sim/config.ts';
 import type { Stairs } from '../src/sim/floors.ts';
 import { flat, level, OFF } from '../src/sim/levels.ts';
+import { makeItem } from '../src/sim/items.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
 import { BIG, type BigKind } from '../src/sim/plans.ts';
 import { PROPS, Sim } from '../src/sim/sim.ts';
@@ -38,19 +39,20 @@ test('big buildings: every room and everything to search can be reached on every
       const well = sheet.rooms.find(r => r.role === 'stairs')!, from = idx((well.x0 + well.x1) >> 1, (well.z0 + well.z1) >> 1) + k * OFF * 2, seen = new Set([from]), q = [from]; for (const c of q) for (const d of [1, -1, STRIDE, -STRIDE]) if (!seen.has(c + d) && inside(c + d) && !wall(c + d)) { seen.add(c + d); q.push(c + d); }
       for (const r of sheet.rooms) { let n = 0, all = 0; for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) { all++; if (seen.has(idx(x, z) + k * OFF * 2)) n++; } assert.ok(n > all * 0.3, `${r.role} on storey ${k}, world ${seed}: ${n} of ${all}`); }
       let boxes = 0, far = 0; for (const c of sim.containers) if (inside(cellAt(c.x, c.z))) { boxes++; let ok = false; for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (seen.has(cellAt(c.x + u / 2, c.z + v / 2))) ok = true; if (!ok) far++; }
-      assert.ok(boxes > 25, `${boxes} on storey ${k}`); assert.ok(far <= 1, `${far} of ${boxes} out of reach on storey ${k}, world ${seed}`);
+      assert.ok(boxes > (kind === 'hospital' ? 25 : 18), `${boxes} on storey ${k}`); assert.ok(far <= 1, `${far} of ${boxes} out of reach on storey ${k}, world ${seed}`);
     });
   }
 });
 
-test('a hospital is worth the trip but no gold mine', () => {
-  let finds = 0, boxes = 0, full = 0; for (let seed = 1; seed <= 6; seed++) { const sim = new Sim(seed), [b] = find(sim, 'hospital'); for (const c of sim.containers) if (flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) { boxes++; finds += c.items.length; if (c.items.length) full++; } }
+test('a big building is worth the trip but no gold mine', () => { for (const kind of KINDS) {
+  let finds = 0, boxes = 0, full = 0; for (let seed = 1; seed <= 6; seed++) { const sim = new Sim(seed), [b] = find(sim, kind); for (const c of sim.containers) if (flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) { boxes++; finds += c.items.length; if (c.items.length) full++; } }
   assert.ok(finds / 6 > 80 && finds / 6 < 170, `${finds / 6} finds`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
-});
+} });
 
-test('both stairwells of the hospital can be climbed, one of them to the roof', () => {
+for (const kind of KINDS) test(`both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
+  const top = { hospital: 3, apartments: 4 }[kind];
   for (const seed of [4, 6]) {
-    const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === 'hospital')!; assert.equal(b.floors, 3); assert.equal(b.top, 3); assert.deepEqual(b.stairs.map(s => s.k).sort(), [0, 0, 1, 1, 2]);
+    const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === kind)!; assert.equal(b.floors, top); assert.equal(b.top, top); assert.equal(b.stairs.length, top * 2 - 1);
     const walk = (s: Stairs) => ({ mx: s.axis === 'x' ? -s.dir : 0, mz: s.axis === 'z' ? s.dir : 0 });
     for (const s of b.stairs) {
       const v = (s.lo + s.hi) / 2, a = s.at - s.dir * 0.6; sim.teleport(p, (s.axis === 'x' ? a : v) + s.k * OFF, s.axis === 'x' ? v : a); quiet(); let up = false; const m = walk(s);
@@ -74,6 +76,33 @@ test('stretchers and wheelchairs roll, hospital beds hardly move', () => {
 test('dev buttons: to the hospital, each part of it, the front and the roof', () => {
   const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'hospital');
   dev('place', 'hospital'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1 && p.z > b.z0 - 1 && p.z < b.z1 + 1);
-  for (const a of ['reception', 'er', 'hall', 'beds', 'icu', 'surgery', 'scan', 'lab', 'dispensary', 'morgue', 'stash', 'stairs']) { dev('place', a, 1); const c = [flat(p.x) * 2, p.z * 2]; assert.ok(b.plan!.sheets[level(p.x)].rooms.some(r => r.role === a && c[0] > r.x0 - 3 && c[0] < r.x1 + 4 && c[1] > r.z0 - 3 && c[1] < r.z1 + 4), a); }
-  const at = { x: p.x, z: p.z }; dev('place', 'stairs', 1); assert.ok(Math.hypot(at.x - p.x, at.z - p.z) > 5, 'another one'); dev('place', 'roof', 1); assert.equal(level(p.x), 3); dev('place', 'front', 1); assert.equal(level(p.x), 0); assert.ok(!sim.indoors(p.x, p.z));
+  for (const a of ['reception', 'er', 'hall', 'beds', 'icu', 'surgery', 'scan', 'lab', 'dispensary', 'morgue', 'stash', 'stairs']) { dev('place', `hospital:${a}`, 1); const c = [flat(p.x) * 2, p.z * 2]; assert.ok(b.plan!.sheets[level(p.x)].rooms.some(r => r.role === a && c[0] > r.x0 - 3 && c[0] < r.x1 + 4 && c[1] > r.z0 - 3 && c[1] < r.z1 + 4), a); }
+  const at = { x: p.x, z: p.z }; dev('place', 'hospital:stairs', 1); assert.ok(Math.hypot(at.x - p.x, at.z - p.z) > 5, 'another one'); dev('place', 'hospital:roof', 1); assert.equal(level(p.x), 3); dev('place', 'hospital:front', 1); assert.equal(level(p.x), 0); assert.ok(!sim.indoors(p.x, p.z));
+});
+
+test('locked flats: keys open them quietly, boots loudly, and neither works on planks', () => {
+  const { sim, p, run, quiet } = open(), [b] = find(sim, 'apartments'), marks = b.plan!.sheets.flatMap((s, k) => s.marks.map(m => ({ ...m, k })));
+  const go = (m: (typeof marks)[0]) => { const x = m.x0 / 2 + 0.25 + m.k * OFF, z = m.z0 / 2 + 0.25; sim.teleport(p, x, z); quiet(); for (const o of [...sim.props]) if (Math.hypot(o.body.translation().x - x, o.body.translation().z - z) < 2) sim.removeProp(o); return sim.st.doors.filter(d => d.alive).sort((u, v) => Math.hypot(cellX(u.cells[0]) - x, cellZ(u.cells[0]) - z) - Math.hypot(cellX(v.cells[0]) - x, cellZ(v.cells[0]) - z))[0]; };
+  const at = (d: { cells: number[] }) => ({ ax: (cellX(d.cells[0]) + cellX(d.cells[1])) / 2, az: (cellZ(d.cells[0]) + cellZ(d.cells[1])) / 2 }), locked = marks.filter(m => m.tag === 'locked'); let noise = 0; const old = sim.noise.bind(sim); sim.noise = ((x: number, z: number, r: number) => { noise = Math.max(noise, r); old(x, z, r); }) as typeof sim.noise;
+  const d = go(locked[0]); assert.equal(d.lock, 1); run(0.2, at(d)); run(0.1, { ...at(d), use: true }); run(0.3, at(d)); assert.equal(d.target, 0, 'a tap does not open it'); assert.equal(d.lock, 1);
+  noise = 0; run(6, { ...at(d), use: true }); assert.equal(d.lock, 2); assert.notEqual(d.target, 0, 'forced open'); assert.ok(noise >= 15, `heard ${noise} m away`);
+  const e = go(locked[1]); assert.equal(e.lock, 1); p.inv.push(makeItem('keys')); run(0.5, at(e)); noise = 0; run(0.1, { ...at(e), use: true }); run(0.3, at(e)); assert.equal(e.lock, 2); assert.notEqual(e.target, 0, 'unlocked'); assert.ok(noise < 8, `heard ${noise} m away`);
+  const n = go(marks.find(m => m.tag === 'nailed')!), had = n.braces; assert.ok(had >= 2); run(0.3, at(n)); run(0.1, { ...at(n), use: true }); run(1.2, at(n)); assert.equal(n.braces, had - 1, 'one plank off'); assert.equal(n.target, 0);
+  const h = go(marks.find(m => m.tag === 'holdout')!); assert.equal(h.lock, 1); assert.equal(h.mat, 'metal');
+});
+
+test('the caretaker keeps the keys, somebody is shut in behind the planks, and the last ones to hold out boarded their windows', () => {
+  for (let seed = 1; seed <= 6; seed++) {
+    const sim = new Sim(seed), [b] = find(sim, 'apartments'), P = b.plan!.sheets, inside = (r: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number) => x * 2 > r.x0 && x * 2 < r.x1 + 1 && z * 2 > r.z0 && z * 2 < r.z1 + 1, care = P[0].rooms.find(r => r.role === 'caretaker')!;
+    assert.equal(sim.containers.filter(c => c.items.some(i => i.id === 'keys') && inside(care, c.x, c.z)).length, 1); assert.equal(P.flatMap(s => s.marks).filter(m => m.tag === 'nailed').length, 2); assert.equal(P.flatMap(s => s.marks).filter(m => m.tag === 'holdout').length, 1);
+    const dens = P.flatMap((s, k) => s.rooms.filter(r => r.pack).map(r => ({ r, k }))); assert.equal(dens.length, 2);
+    for (const { r, k } of dens) { let n = 0; for (const c of sim.stream.chunks.values()) for (const z of c.pop) if (level(z.x) === k && inside(r, flat(z.x), z.z)) n++; assert.ok(n >= 3, `${n} in there`); }
+    const held = P.flatMap((s, k) => s.rooms.filter(r => r.role === 'holdout').map(r => ({ r, k })))[0]; assert.ok(sim.st.windows.some(w => w.boards.length === 3 && level(w.x) === held.k)); assert.ok(sim.containers.some(c => c.kind === 'gunlocker' && level(c.x) === held.k && inside(held.r, flat(c.x), c.z)), `guns, world ${seed}`);
+  }
+});
+
+test('dev buttons: every part of the apartments', () => {
+  const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'apartments'); dev('place', 'apartments'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1);
+  for (const a of ['lobby', 'corridor', 'locked', 'nailed', 'holdout', 'bare', 'caretaker', 'bikes', 'stairs']) { sim.teleport(p, 0, 0); dev('place', `apartments:${a}`, 1); assert.ok(flat(p.x) > b.x0 && flat(p.x) < b.x1 && p.z > b.z0 && p.z < b.z1, a); }
+  dev('place', 'apartments:roof', 1); assert.equal(level(p.x), 4); dev('item', 'keys', 1); assert.ok(p.inv.some(i => i.id === 'keys'));
 });

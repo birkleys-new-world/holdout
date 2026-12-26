@@ -17,6 +17,7 @@ export interface Door {
   open: number; target: number; hp: number; maxHp: number; alive: boolean; body: RAPIER.RigidBody | null; col: RAPIER.Collider | null; mat: Mat;
   braces: number; // planks nailed across it
   plates: number; // how many of those carry a metal plate
+  lock: 0 | 1 | 2; // never had one, locked, or unlocked since
   wear: number;
 }
 export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean; /** it is really the floor of the storey above (floors.ts) */ slab?: boolean }
@@ -128,6 +129,8 @@ export class Structures {
       this.sim.tag(b.col, { kind: 'board', mat: b.metal ? 'metal' : 'wood', w, board: b });
     } else if (!want && b.col) { this.sim.untag(b.col); b.col = null; }
   }
+  /** Boards that were up before you came. */
+  boarded(w: Window, n: number) { for (let i = 0; i < n; i++) w.boards.push({ hp: BOARD_HP, wear: 0, alive: true, metal: false, col: null, y: 1.08 + i * 0.235, tilt: ((w.cells[0] * 7 + i * 5) % 11 - 5) * 0.011 }); }
   addBoard(w: Window) {
     let slot = w.boards.findIndex(b => !b.alive); // fill the lowest missing slot
     if (slot < 0) { if (w.boards.length >= MAX_BOARDS) return false; slot = w.boards.length; }
@@ -196,11 +199,12 @@ export class Structures {
     this.sim.noise(w.x, w.z, 14);
   }
 
-  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood') {
+  /** nails: planks somebody put across it before you came. */
+  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood', lock = false, nails = 0) {
     const first = cells[0];
     const hx = cellX(first) - (axis === 'x' ? CELL / 2 : 0), hz = cellZ(first) - (axis === 'z' ? CELL / 2 : 0);
-    const hp = mat === 'metal' ? 420 : 190;
-    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: 0, plates: 0, wear: 0 };
+    const hp = (mat === 'metal' ? 420 : 190) + nails * BRACE_HP;
+    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: nails, plates: 0, wear: 0, lock: lock ? 1 : 0 };
     this.doors.push(d);
     for (const c of cells) this.doorAt.set(c, d);
     return d;
@@ -238,8 +242,10 @@ export class Structures {
     const a = this.doorYaw(d) / 2;
     d.body?.setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }, false);
   }
+  /** With a key, or with a boot. */
+  unlock(d: Door) { if (d.lock !== 1) return false; d.lock = 2; this.moved.doors.add(d.id); return true; }
   toggleDoor(d: Door, px: number, pz: number) {
-    if (!d.alive || d.braces) return;
+    if (!d.alive || d.braces || d.lock === 1) return;
     const closing = d.target !== 0;
     if (closing) {
       // Don't close through somebody standing in the frame.
@@ -284,9 +290,9 @@ export class Structures {
     this.sim.nav.touch(d.cells);
   }
   // --- what the server says happened, applied to a client's copy ---
-  setDoor(d: Door, target: number, braces: number, alive: boolean, wear = 0, plates = 0) {
+  setDoor(d: Door, target: number, braces: number, alive: boolean, wear = 0, plates = 0, lock = 0) {
     if (d.target !== target) { d.target = target; d.col?.setCollisionGroups(target === 0 ? GROUPS.wall : GROUPS.doorOpen); }
-    d.braces = braces; d.wear = wear; d.plates = plates;
+    d.braces = braces; d.wear = wear; d.plates = plates; d.lock = lock as Door['lock'];
     if (d.alive && !alive) { d.alive = false; this.dropDoor(d); } else this.sim.nav.touch(d.cells);
     this.sim.emit({ t: 'brace', d });
   }
