@@ -51,8 +51,8 @@ export class Fire {
     if (wall) return WOODEN.has(wall.mat) ? { kind: BURN.wood, ...(wall.mat === 'wood' ? FIRE.wood : FIRE.siding) } : null;
     const d = st.doorAt.get(c);
     if (d?.alive) { if (burns(d)) return { kind: BURN.wood, ...FIRE.wood }; if (d.target === 0) return null; }
+    const p = this.things.get(c); if (p) return ['toilet', 'basin', 'bath'].includes(p.kind) ? null : { kind: BURN.wood, ...FIRE.furniture };
     if (st.solid.has(c)) return null;
-    const p = this.things.get(c); if (p) return { kind: BURN.wood, ...FIRE.furniture };
     if (this.burnt.has(c)) return null;
     const v = this.sim.plants.fuel(c); if (v) return { kind: BURN.grass, ...v, crop: true }; if (v === null) return null; // stubble makes a firebreak
     const g = this.sim.groundAt(c);
@@ -200,7 +200,7 @@ export class Fire {
 }
 
 /** Half the width and depth of furniture, a little inside its edge. */
-const SIZE: Record<Prop['kind'], [number, number]> = { crate: [0.25, 0.25], barrel: [0.2, 0.2], table: [0.5, 0.3], chair: [0.1, 0.1], sofa: [0.75, 0.3], shelf: [0.6, 0.1], bed: [0.55, 0.3], wreck: [0, 0] };
+const SIZE: Record<Prop['kind'], [number, number]> = { crate: [0.25, 0.25], barrel: [0.2, 0.2], table: [0.5, 0.3], chair: [0.1, 0.1], sofa: [0.75, 0.3], shelf: [0.6, 0.1], bed: [0.55, 0.3], wreck: [0, 0], dbed: [0.6, 0.8], toilet: [0.1, 0.1], basin: [0.1, 0.1], bath: [0.5, 0.2], coffee: [0.35, 0.1], armchair: [0.25, 0.25], plant: [0.1, 0.1], hay: [0.45, 0.25] };
 /** A wooden door burns unless every plank on it carries a plate. */
 const burns = (d: Door) => d.alive && d.mat !== 'metal' && !(d.braces > 0 && d.plates >= d.braces);
 /** Dry growth, in patches: fields and tundra always, grass and forest floor here and there. */

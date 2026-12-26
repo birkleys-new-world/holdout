@@ -2,6 +2,7 @@
 // Failing costs you the reward; the hard ones, and all of them later on, also make the next night worse.
 // Everything about a kind of mission is its entry in MISSIONS: a new one is a new entry, plus whatever it does in update().
 // One at a time, shared by the squad and decided by the auth copy; clients get the whole of it whenever `ver` changes.
+import { cluttered } from './furniture.ts';
 import type { Car } from './cars.ts';
 import { CYCLE, ZOMBIES, type GunId, type ZType } from './config.ts';
 import { gunItem, ITEMS, makeGun, makeItem, stash, type ContainerKind, type Item, type ItemId } from './items.ts';
@@ -101,7 +102,7 @@ export class Missions {
     const { sim } = this, R = Math.min(26, Math.max(10, q.r)); let any: { x: number; z: number } | null = null;
     for (let i = 0; i < 260; i++) {
       const a = g.range(0, 6.283), d = Math.sqrt(g.next()) * R, x = Math.floor((q.x + Math.sin(a) * d) * 2) / 2 + 0.25, z = Math.floor((q.z + Math.cos(a) * d) * 2) / 2 + 0.25;
-      let room = true; const w = indoors ? 2 : 3; for (let v = -w; v <= w && room; v++) for (let u = -w; u <= w && room; u++) room = sim.nav.isOpen(x + u * 0.5, z + v * 0.5); if (!room) continue;
+      let room = true; const w = indoors ? 2 : 3; for (let v = -w; v <= w && room; v++) for (let u = -w; u <= w && room; u++) room = sim.nav.isOpen(x + u * 0.5, z + v * 0.5); if (!room || cluttered(sim, x, z, 0.6)) continue;
       if (sim.containers.some(c => !c.gone && Math.abs(c.x - x) < 2 && Math.abs(c.z - z) < 2) || sim.cars.some(c => Math.abs(c.x - x) < 4 && Math.abs(c.z - z) < 4)) continue;
       if (indoors && [-2, 0, 2].some(u => [-2, 0, 2].some(v => sim.stream.at(x + u, z + v).props.some(o => Math.hypot(o.x - x, o.z - z) < 1.7)))) { if (sim.indoors(x, z)) any = { x, z }; continue; } // not on top of the furniture, if it can be helped
       if (sim.indoors(x, z) === indoors) return { x, z }; any ??= { x, z };

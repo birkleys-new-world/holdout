@@ -19,7 +19,7 @@ await RAPIER.init();
 function yard(green = false) {
   const sim = new Sim(4), p = sim.addPlayer(1), log: any[] = []; sim.phaseT = 1e6; let s = { x: 0, z: 0 };
   find: for (let z = -200; z < 200; z += 5) for (let x = -200; x < 200; x += 5) {
-    let ok = !sim.indoors(x, z); for (let a = -12; a <= 12 && ok; a++) for (let b = -12; b <= 12 && ok; b++) ok = sim.nav.cost.at(cellAt(x + a, z + b)) === 1;
+    let ok = !sim.indoors(x, z); for (let a = -12; a <= 12 && ok; a++) for (let b = -12; b <= 12 && ok; b++) ok = sim.nav.cost.at(cellAt(x + a, z + b)) === 1 && !sim.plants.at(cellAt(x + a, z + b));
     if (ok) { s = { x, z }; break find; }
   }
   sim.teleport(p, s.x, s.z); for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z);
@@ -99,7 +99,10 @@ test('co-op: everyone sees the same fire, latecomers too', () => {
 });
 /** Stand 9 m off a car (or pump), with nobody else about. */
 function beside(car: boolean, fuel: boolean) {
-  const y = yard(), { sim, p } = y; sim.dev.god = sim.dev.ghost = true; const k = sim.tanks.find(t => t.car === car && (!car || t.left > 0 === fuel) && Math.abs(t.x) < 200 && Math.abs(t.z) < 200)!; if (!fuel) k.left = 0;
+  const y = yard(), { sim, p } = y; sim.dev.god = sim.dev.ghost = true;
+  const far = (t: { x: number; z: number }, o: { x: number; z: number }) => Math.hypot(t.x - o.x, t.z - o.z) > 10, barrels = [...sim.stream.chunks.values()].flatMap(c => c.props.filter(q => q.kind === 'barrel')).concat(sim.props.filter(q => q.kind === 'barrel').map(q => q.body.translation() as never));
+  const lone = (t: (typeof sim.tanks)[0]) => !car || (sim.tanks.every(o => o === t || far(t, o)) && barrels.every(o => far(t, o))); // nothing beside it to go up as well
+  const k = sim.tanks.find(t => t.car === car && (!car || t.left > 0 === fuel) && Math.abs(t.x) < 200 && Math.abs(t.z) < 200 && lone(t))!; if (!fuel) k.left = 0;
   sim.teleport(p, k.x + Math.cos(k.yaw) * 9, k.z - Math.sin(k.yaw) * 9); for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); y.log.length = 0;
   return { ...y, k, wreck: () => sim.props.find(q => q.kind === 'wreck') };
 }

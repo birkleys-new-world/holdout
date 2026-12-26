@@ -12,7 +12,7 @@ import { ZOMBIES } from '../sim/config.ts';
 import { eyeY, gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import { MISSION, MISSIONS } from '../sim/missions.ts';
-import type { Sim, SimEvent } from '../sim/sim.ts';
+import type { PropKind, Sim, SimEvent } from '../sim/sim.ts';
 import { settings } from '../settings.ts';
 import { TEAM } from './team.ts';
 
@@ -23,6 +23,7 @@ const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
 const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', bar: 'Barricading the stairs', task: '', unbar: 'Taking the barricade down', steps: 'Rebuilding the stairs', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel', beat: 'Beating out the flames', boot: 'Opening it up', car: 'Working on it' };
 const TASK: Record<string, string> = { strongbox: 'Breaking the lock', relay: 'Starting the relay', siren: 'Pulling the wiring', lift: 'Lifting', share: 'Taking the other end', put: 'Putting it down', load: 'Loading the car', unload: 'Unloading' };
+const NAMES: Partial<Record<PropKind, string>> = { dbed: 'bed', basin: 'washbasin', bath: 'bathtub', coffee: 'coffee table', plant: 'potted plant', hay: 'hay bale' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const E1 = '<kbd>E</kbd>';
@@ -132,7 +133,7 @@ export class Hud {
     else if (it?.kind === 'door') tip = it.d.target ? `${E}Close door` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : plates && it.d.plates < it.d.braces ? ', hold to bolt a plate on' : it.d.wear ? `, hold to repair (${WEAR[it.d.wear]})` : ''}` : `${E}Open door${planks ? ', hold to nail it shut' : it.d.wear ? ', hold to repair' : ''}`;
     else if (it?.kind === 'loot' && it.c.kind === 'bench') tip = `${E}Use workbench${strippable(it.c) ? ', hold to break it up' : ''}`;
     else if (it?.kind === 'loot' && strippable(it.c)) tip = `${E}Hold to break up the empty ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
-    else if (it?.kind === 'prop') tip = `${E}Hold to break up the ${it.p.kind}${it.p.kind === 'wreck' ? ' for scrap' : ''}`;
+    else if (it?.kind === 'prop') tip = `${E}Hold to break up the ${NAMES[it.p.kind] ?? it.p.kind}${it.p.kind === 'wreck' ? ' for scrap' : ''}`;
     else if (it?.kind === 'wall') tip = `${E}Hold to mend the wall (2 planks, 4 nails)`;
     else if (it?.kind === 'rope') tip = it.up ? `${E}Climb the rope` : `${E}Climb down the rope, hold to take it`;
     else if (it?.kind === 'stairs') tip = it.broken ? `${E}Hold to rebuild the stairs (${STAIR_COST.plank} planks, ${STAIR_COST.nails} nails)` : it.bar ? `${E}${it.worn ? `Hold to repair the barricade (${WALL_COST.plank} planks, ${WALL_COST.nails} nails), tap` : 'Tap'} to take it down` : `${E}Hold to barricade the stairs (${BAR_COST.plank} planks, ${BAR_COST.nails} nails)`;

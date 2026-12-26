@@ -5,7 +5,9 @@ import { CONTAINERS, makeItem, rareFinds, rollLoot, type ContainerKind } from '.
 import { clamp, Rng, steadyMath as Math } from './rng.ts';
 import type { PropKind, Sim } from './sim.ts';
 import { PROPS } from './sim.ts';
-import { cellAt, idx, type Roof, type WallSpec } from './structures.ts';
+import { cellAt, cellX, cellZ, idx, type Roof, type WallSpec } from './structures.ts';
+import { Furnisher, type Role } from './rooms.ts';
+import { layTown } from './towns.ts';
 import { chooseFields, inside, sow } from './fields.ts';
 import type { Sown } from './plants.ts';
 import { hash01, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
@@ -25,11 +27,13 @@ export interface WorldMap {
   /** Corn, wheat, reeds and long grass (plants.ts). */ plants?: Sown;
 }
 export type BKind = 'house' | 'cabin' | 'store' | 'police' | 'clinic' | 'warehouse' | 'garage' | 'barn' | 'gas' | 'barracks';
-type Side = 'n' | 's' | 'e' | 'w';
-interface Room { x0: number; z0: number; x1: number; z1: number; role: string }
+export type Side = 'n' | 's' | 'e' | 'w';
+export interface Room { x0: number; z0: number; x1: number; z1: number; role: string }
 interface Line { axis: 'x' | 'z'; fixed: number; a0: number; a1: number; mat: Mat; ext: boolean }
 type Cut = 'door' | 'mdoor' | 'window' | 'gap' | 'open';
 
+/** What building() made. door: just outside the front door. */
+export interface Built { rooms: Room[]; b: Building; door: { x: number; z: number } }
 const STYLE: Record<BKind, { w: [number, number]; d: [number, number]; ext: Mat[]; tints: number[]; inner: Mat; metal: boolean; roof: 'gable' | 'flat'; minRoom: number; floor: number; big: number }> = {
   house: { w: [20, 28], d: [16, 22], ext: ['siding', 'brick', 'siding'], tints: [0xd8d2c0, 0xaebcc0, 0xc7b48c, 0xb7c0a2, 0xc09a86], inner: 'drywall', metal: false, roof: 'gable', minRoom: 6, floor: GROUND.wood, big: 0 },
   cabin: { w: [14, 18], d: [12, 14], ext: ['wood'], tints: [0xa88a68], inner: 'wood', metal: false, roof: 'gable', minRoom: 6, floor: GROUND.wood, big: 0 },
@@ -82,6 +86,9 @@ const REGIONS: Record<Exclude<Region, 'home'>, { woods: number; tree: [number, n
     ['cabin', 3, 9, 8], ['camp', 4, 7, 7]] },
 };
 
+/** The land round the starting town. */
+const HOME_LAND: { woods: number; tree: [number, number]; rock: number; dense: number } = { woods: 0, tree: [0.8, 1.35], rock: 0.06, dense: 1 };
+
 /** ti, tj: which tile. Everything is placed in world metres; `ground` holds just this tile. */
 export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const home0 = !ti && !tj, OX = ti * TILE, OZ = tj * TILE, rs = tileSeed(seed, ti, tj);
@@ -96,7 +103,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   // The starting tile draws exactly what it always did; everything region-specific below is for the other tiles.
   const region = regionOf(seed, ti, tj), RG = region === 'home' ? null : REGIONS[region], rv = region === 'river' ? riverOf(seed, ti) : null;
   const rects: { x: number; z: number; hx: number; hz: number }[] = [];
-  const houses: { x: number; z: number; room: Room; b: Building }[] = [];
+  const houses: { x: number; z: number; room: Room; b: Building; stand: { x: number; z: number } }[] = [];
 
   // --- helpers -------------------------------------------------------------------------------------------
   const at = (x: number, z: number) => { const c = Math.floor((x - OX) * 2) + HALF, d = Math.floor((z - OZ) * 2) + HALF; return c < 0 || d < 0 || c >= GRID || d >= GRID ? -1 : d * GRID + c; };
@@ -134,8 +141,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const poi = (kind: PoiKind, label: string, x: number, z: number, rad: number, special = false) => { const p: Poi = { id: W.pois.length, kind, name: label, x, z, r: rad, known: false, special }; W.pois.push(p); return p; };
   const box = (kind: ContainerKind, x: number, z: number, yaw: number) => sim.addContainer(kind, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, kind, rollLoot(r, kind)));
   const prop = (kind: PropKind, x: number, z: number, yaw: number) => sim.stream.addProp(kind, x, z, yaw);
-  const car = (x: number, z: number, yaw: number, color = r.pick(CARS)) => {
-    if (hits(x, z, 1.6, 1.6) || sim.cars.some(c => Math.hypot(c.hx - x, c.hz - z) < 4.8)) return;
+  const car = (x: number, z: number, yaw: number, color = r.pick(CARS), gap = 4.8) => {
+    if (hits(x, z, 1.6, 1.6) || sim.cars.some(c => Math.hypot(c.hx - x, c.hz - z) < gap)) return;
     sim.addCar(x, z, yaw, color, r.next() < 0.45);
   };
   const tent = (x: number, z: number, yaw: number, big = false) => {
@@ -145,23 +152,23 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
 
   // --- buildings -------------------------------------------------------------------------------------------
   /** x, z: centre in metres. */
-  function building(kind: BKind, x: number, z: number, face: Side): { rooms: Room[]; b: Building } {
+  function building(kind: BKind, x: number, z: number, face: Side, size?: [number, number]): Built {
     const st = STYLE[kind], turn = (face === 'e' || face === 'w') && kind !== 'warehouse';
     let w = st.w[0] + r.int(st.w[1] - st.w[0] + 1), d = st.d[0] + r.int(st.d[1] - st.d[0] + 1);
-    if (turn) [w, d] = [d, w];
+    if (turn) [w, d] = [d, w]; if (size) [w, d] = size;
     const X0 = Math.round(x * 2 - w / 2), Z0 = Math.round(z * 2 - d / 2), X1 = X0 + w, Z1 = Z0 + d;
     const ext = r.pick(st.ext), tint = ext === 'brick' && kind === 'house' ? 0xffffff : r.pick(st.tints);
     const lines: Line[] = [
       { axis: 'x', fixed: Z0, a0: X0, a1: X1, mat: ext, ext: true }, { axis: 'x', fixed: Z1, a0: X0, a1: X1, mat: ext, ext: true },
       { axis: 'z', fixed: X0, a0: Z0, a1: Z1, mat: ext, ext: true }, { axis: 'z', fixed: X1, a0: Z0, a1: Z1, mat: ext, ext: true }];
     const cuts = new Map<number, Cut>(), wins: { cells: number[]; axis: 'x' | 'z' }[] = [], doors: { cells: number[]; axis: 'x' | 'z'; mat: Mat }[] = [];
-    const keep = new Set<number>(), used = new Set<number>(), rooms: Room[] = [];
+    const keep = new Set<number>(), ways = new Set<number>(), rooms: Room[] = [];
     const cut = (axis: 'x' | 'z', fixed: number, a: number, n: number, k: Cut) => {
       const cells = Array.from({ length: n }, (_, i) => axis === 'x' ? idx(a + i, fixed) : idx(fixed, a + i));
       for (const c of cells) {
         cuts.set(c, k);
         const s = axis === 'x' ? STRIDE : 1, reach = k === 'window' ? 1 : 2; // keep doorways and windows clear of furniture
-        for (let q = 1; q <= reach; q++) { keep.add(c + s * q); keep.add(c - s * q); }
+        for (let q = 1; q <= reach; q++) { keep.add(c + s * q); keep.add(c - s * q); } if (k !== 'window') { ways.add(c + s); ways.add(c - s); }
       }
       if (k === 'window') wins.push({ cells, axis }); else if (k === 'door' || k === 'mdoor') doors.push({ cells, axis, mat: k === 'mdoor' ? 'metal' : 'wood' });
     };
@@ -239,69 +246,26 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       police: ['office', 'armory', 'lockers', 'cells', 'office', 'lockers'], clinic: ['waiting', 'ward', 'pharmacy', 'ward', 'ward', 'pharmacy'], warehouse: ['warehouse'], garage: ['garage'], barn: ['barn'], gas: ['shop', 'stock'], barracks: ['barracks'] };
     rooms.forEach((q, i) => { q.role = roles[kind][i] ?? roles[kind][roles[kind].length - 1]; });
 
-    /** Find free wall space in a room. hw: half width along the wall, hd: half depth. */
-    const wallSpot = (q: Room, hw: number, hd: number): { x: number; z: number; yaw: number } | null => {
-      for (let t = 0; t < 30; t++) {
-        const s = r.pick(['n', 's', 'e', 'w'] as Side[]), ax = s === 'n' || s === 's';
-        const lo = (ax ? q.x0 : q.z0) / 2, hi = (ax ? q.x1 : q.z1) / 2 + 0.5;
-        if (hi - lo < hw * 2 + 0.1) continue;
-        const a = r.range(lo + hw, hi - hw), depth = Math.max(1, Math.ceil(hd * 4 - 0.6) / 2), cells: number[] = [];
-        for (let u = Math.floor((a - hw + 0.08) * 2); u <= Math.floor((a + hw - 0.08) * 2); u++) for (let v = 0; v < depth; v++)
-          cells.push(s === 'n' ? idx(u, q.z0 + v) : s === 's' ? idx(u, q.z1 - v) : s === 'w' ? idx(q.x0 + v, u) : idx(q.x1 - v, u));
-        if (cells.some(c => used.has(c) || keep.has(c))) continue;
-        cells.forEach(c => used.add(c));
-        const off = hd + 0.03;
-        return s === 'n' ? { x: a, z: q.z0 / 2 + off, yaw: 0 } : s === 's' ? { x: a, z: q.z1 / 2 + 0.5 - off, yaw: Math.PI } : s === 'w' ? { x: q.x0 / 2 + off, z: a, yaw: Math.PI / 2 } : { x: q.x1 / 2 + 0.5 - off, z: a, yaw: -Math.PI / 2 };
-      }
-      return null;
-    };
-    const openSpot = (q: Room, hx: number, hz: number) => {
-      for (let t = 0; t < 24; t++) {
-        const x2 = r.range(q.x0 / 2 + hx + 0.6, q.x1 / 2 + 0.5 - hx - 0.6), z2 = r.range(q.z0 / 2 + hz + 0.6, q.z1 / 2 + 0.5 - hz - 0.6);
-        if (!(x2 > q.x0 / 2 + hx) || !(z2 > q.z0 / 2 + hz) || x2 > q.x1 / 2 + 0.5 - hx || z2 > q.z1 / 2 + 0.5 - hz) continue;
-        const cells: number[] = [];
-        for (let u = Math.floor((x2 - hx) * 2); u <= Math.floor((x2 + hx) * 2); u++) for (let v = Math.floor((z2 - hz) * 2); v <= Math.floor((z2 + hz) * 2); v++) cells.push(idx(u, v));
-        if (cells.some(c => used.has(c) || keep.has(c))) continue;
-        cells.forEach(c => used.add(c));
-        return { x: x2, z: z2 };
-      }
-      return null;
-    };
-    const C = (q: Room, ...ks: ContainerKind[]) => { for (const k of ks) { const h = CONTAINERS[k].h, s = wallSpot(q, h[0], h[2]); if (s) box(k, s.x, s.z, s.yaw); } };
-    const PW = (q: Room, ...ks: PropKind[]) => { for (const k of ks) { const h = PROPS[k].h, s = wallSpot(q, h[0], h[2] + 0.04); if (s) prop(k, s.x, s.z, s.yaw); } };
-    const table = (q: Room) => { const s = openSpot(q, 0.65, 0.4); if (!s) return; prop('table', s.x, s.z, 0); prop('chair', s.x + r.range(-0.3, 0.3), s.z + 0.75, Math.PI); if (r.next() < 0.6) prop('chair', s.x + r.range(-0.3, 0.3), s.z - 0.75, 0); };
-    const loose = (q: Room, k: PropKind, n: number) => { for (let i = 0; i < n; i++) { const h = PROPS[k].h, s = openSpot(q, h[0], h[2]); if (s) prop(k, s.x, s.z, r.range(-0.3, 0.3)); } };
+    if (kind === 'house' && rooms.length > 2) { const l = rooms[rooms.length - 1], o = rooms.find(q => q.role === 'bath'); if (o) o.role = l.role === 'bath' ? 'bath' : l.role; l.role = 'bath'; } // the smallest room
+    const F = new Furnisher({ r, keep, ways, box, prop, tile: q => fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile) });
     const maybe = (p: number) => r.next() < p;
     for (const q of rooms) {
       const mx = (q.x0 + q.x1 + 1) / 4, mz = (q.z0 + q.z1 + 1) / 4;
-      switch (q.role) {
-        case 'living': PW(q, 'sofa'); C(q, 'cabinet'); table(q); if (maybe(0.6)) PW(q, 'shelf'); break;
-        case 'kitchen': fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile); C(q, 'fridge', 'cupboard'); if (maybe(0.6)) C(q, 'cupboard'); table(q); break;
-        case 'bedroom': PW(q, 'bed'); C(q, 'dresser'); if (maybe(0.55)) C(q, 'wardrobe'); break;
-        case 'bath': fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile); C(q, 'medcab'); break;
-        case 'storage': C(q, 'toolbox'); loose(q, 'crate', 1 + r.int(3)); if (maybe(0.4)) C(q, 'crate'); break;
-        case 'cabin': PW(q, 'bed'); C(q, 'wardrobe', 'cabinet', 'toolbox'); table(q); break;
-        case 'shop': { const n = Math.min(6, Math.floor(area(q) / 42)); for (let i = 0; i < n; i++) { const s = openSpot(q, 0.8, 0.5); if (s) box('goods', s.x, s.z, 0); } C(q, 'goods', 'cabinet'); break; }
-        case 'stock': C(q, 'crate', 'crate', 'toolbox'); loose(q, 'crate', 3); break;
-        case 'office': table(q); table(q); C(q, 'cabinet', 'locker'); PW(q, 'shelf'); break;
-        case 'armory': C(q, 'gunlocker', 'gunlocker', 'ammobox'); break;
-        case 'lockers': C(q, 'locker', 'locker', 'locker', 'locker'); break;
-        case 'cells': PW(q, 'bed', 'bed'); C(q, 'locker'); break;
-        case 'waiting': PW(q, 'sofa', 'sofa'); C(q, 'cabinet'); table(q); break;
-        case 'ward': PW(q, 'bed', 'bed'); C(q, 'medcab'); break;
-        case 'pharmacy': C(q, 'medcab', 'medcab', 'medcab', 'goods'); break;
-        case 'warehouse': for (let i = 0; i < 5; i++) { const s = openSpot(q, 0.5, 0.45); if (s) box('crate', s.x, s.z, 0); } C(q, 'toolbox', 'crate', 'crate'); loose(q, 'crate', 12); loose(q, 'barrel', 3); PW(q, 'shelf', 'shelf', 'shelf'); break;
-        case 'garage': C(q, 'toolbox', 'toolbox', 'crate'); loose(q, 'barrel', 2); loose(q, 'crate', 2); PW(q, 'shelf'); break;
-        case 'barn': C(q, 'toolbox', 'crate'); loose(q, 'crate', 5); loose(q, 'barrel', 1); break;
-        case 'barracks': PW(q, 'bed', 'bed', 'bed', 'bed'); C(q, 'locker', 'locker', 'locker', 'ammobox'); table(q); break;
-      }
+      F.furnish(q.role as Role, q);
       if (area(q) > 60 && maybe(q === rooms[0] ? 0.45 : 0.12)) W.lamps.push({ x: mx, y: 1.9, z: mz, kind: 'lantern', yaw: 0 });
     }
     const n: Record<BKind, [number, number]> = { house: [0, 3], cabin: [0, 2], store: [3, 6], police: [8, 11], clinic: [7, 10], warehouse: [5, 9], garage: [2, 4], barn: [1, 4], gas: [2, 4], barracks: [4, 6] };
-    for (let i = n[kind][0] + r.int(n[kind][1] - n[kind][0] + 1); i > 0; i--) { const q = r.pick(rooms); pop((q.x0 + q.x1 + 1) / 4, (q.z0 + q.z1 + 1) / 4, 1, Math.min(q.x1 - q.x0, q.z1 - q.z0) / 5, { runner: kind === 'police' || kind === 'barracks' ? 0.2 : 0.08, armored: kind === 'police' || kind === 'barracks' ? 0.18 : 0 }); }
-    if (kind === 'house' || kind === 'cabin') houses.push({ x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2, room: rooms[0], b });
-    return { rooms, b };
+    for (let i = n[kind][0] + r.int(n[kind][1] - n[kind][0] + 1); i > 0; i--) { let u = 0, v = 0; for (let t = 0; t < 12; t++) { const q = r.pick(rooms), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; u = cellX(c); v = cellZ(c); break; } if (u || v) pop(u + 0.25, v + 0.25, 1, 0, { runner: kind === 'police' || kind === 'barracks' ? 0.2 : 0.08, armored: kind === 'police' || kind === 'barracks' ? 0.18 : 0 }); }
+    if (kind === 'house' || kind === 'cabin') { // stand: a metre and a half of bare floor, as near the middle as there is
+      const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2; let stand = { x: mx, z: mz }, best = Infinity;
+      for (const q of rooms) for (let z = q.z0 + 1; z < q.z1; z++) for (let x = q.x0 + 1; x < q.x1; x++) { let bare = true; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (F.used.has(idx(x + u, z + v))) bare = false; const at = { x: x / 2 + 0.25, z: z / 2 + 0.25 }, d = Math.hypot(at.x - mx, at.z - mz); if (bare && d < best) { best = d; stand = at; } }
+      houses.push({ x: mx, z: mz, room: rooms[0], b, stand });
+    }
+    const side = frontSide.axis === 'x' ? { x: front / 2 + 0.5, z: face === 'n' ? b.z0 : b.z1 } : { x: face === 'w' ? b.x0 : b.x1, z: front / 2 + 0.5 };
+    return { rooms, b, door: side };
   }
+  /** A worn path from a front door, so many metres in a direction. */
+  const path = (h: Built, dx: number, dz: number, l: number) => { const { x, z } = h.door; fill(Math.min(x, x + dx * l) - 0.5, Math.min(z, z + dz * l) - 0.5, Math.max(x, x + dx * l) + 0.5, Math.max(z, z + dz * l) + 0.5, GROUND.dirt, false); };
   /** Waist-high run along one axis, metres. Gaps are [from, to]. */
   function fence(axis: 'x' | 'z', a0: number, a1: number, fixed: number, mat: Mat, gaps: [number, number][] = [], tint = 0xffffff) {
     const spec: WallSpec = new Map(), f = Math.round(fixed * 2);
@@ -355,40 +319,15 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   road(hwX, 8, true); road(hwZ, 8, true);
   const highway = [...hwX, ...hwZ];
   const town = !RG || RG.town;
-  if (town) for (const dx of [-52, 52]) road([{ x: tx + dx, z: tz - 44 }, { x: tx + dx, z: tz + 44 }], 7, true);
-  if (town) for (const dz of [-44, 44]) road([{ x: tx - 52, z: tz + dz }, { x: tx + 52, z: tz + dz }], 7, true);
 
   if (town) poi('town', r.pick(TOWNS), tx, tz, 80);
-  const lots: { x: number; z: number; f: Side }[] = [];
-  for (const bx of [-26, 26]) for (const bz of [-22, 22]) for (const ox of [-11, 11]) for (const oz of [-9, 9]) lots.push({ x: tx + bx + ox, z: tz + bz + oz, f: oz < 0 ? 'n' : 's' });
-  for (const ox of [-39, -14, 14, 39]) lots.push({ x: tx + ox, z: tz - 58, f: 's' }, { x: tx + ox, z: tz + 58, f: 'n' });
-  for (const oz of [-22, 22]) lots.push({ x: tx - 66, z: tz + oz, f: 'e' }, { x: tx + 66, z: tz + oz, f: 'w' });
-  if (!town) lots.length = 0;
-  r.shuffle(lots); // never sort(() => random): each browser sorts its own way, and the town would differ between friends
-  const kinds: BKind[] = ['police', 'clinic', 'store', 'store', 'garage'];
-  lots.forEach((l, i) => {
-    const k = kinds[i] ?? 'house';
-    if (k === 'house' && r.next() < 0.08) { fill(l.x - 8, l.z - 6, l.x + 8, l.z + 6, GROUND.lot); for (let c = 0; c < 3; c++) car(l.x - 5 + c * 4.5, l.z, r.range(-0.1, 0.1)); return; }
-    const { b } = building(k, l.x, l.z, l.f);
-    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
-    if (k !== 'house') { // paved forecourt out to the street
-      const dz = l.f === 'n' ? -1 : l.f === 's' ? 1 : 0, dx = l.f === 'w' ? -1 : l.f === 'e' ? 1 : 0;
-      fill(dx ? (dx > 0 ? b.x1 : b.x0 - 5) : b.x0, dz ? (dz > 0 ? b.z1 : b.z0 - 5) : b.z0, dx ? (dx > 0 ? b.x1 + 5 : b.x0) : b.x1, dz ? (dz > 0 ? b.z1 + 5 : b.z0) : b.z1, GROUND.lot, false);
-      const title = k === 'police' ? 'Отдел полиции [Police station]' : k === 'clinic' ? 'Поликлиника [Clinic]' : k === 'store' ? PLACE.store(name()) : PLACE.garage(name());
-      poi(k as PoiKind, title, cx, cz, 16, k !== 'garage');
-      pop(cx, cz, k === 'police' || k === 'clinic' ? 5 : 2, 13, k === 'police' ? { armored: 0.3 } : {});
-    } else {
-      if (r.next() < 0.4) car(b.x1 + 2, cz + r.range(-2, 2), r.range(-0.1, 0.1));
-      if (r.next() < 0.5) { const back = l.f === 'n' ? b.z1 + 2 : b.z0 - 2; fence('x', b.x0, b.x1, back, 'wood', [[cx - 1.5, cx + 1.5]]); }
-    }
+  if (town) layTown({
+    r, tx, tz, road, lamps: W.lamps, car: (x, z, yaw, gap) => car(x, z, yaw, undefined, gap), building, fence, box, prop, hits, onRoad, claim,
+    size: k => { const st = STYLE[k]; return [st.w[0] + r.int(st.w[1] - st.w[0] + 1), st.d[0] + r.int(st.d[1] - st.d[0] + 1)]; },
+    fill, plaza: (x, z, rad) => disc(x, z, rad, GROUND.road, true), free: (x, z) => g(x, z) === GROUND.grass,
+    crowd: (x, z, n, spread, opt) => pop(x, z, n, spread, opt),
+    mark: (k, x, z) => poi(k as PoiKind, k === 'police' ? 'Отдел полиции [Police station]' : k === 'clinic' ? 'Поликлиника [Clinic]' : k === 'store' ? PLACE.store(name()) : PLACE.garage(name()), x, z, 16, k !== 'garage'),
   });
-  const streets: [number, number, number, number][] = [[tx - 52, tz - 44, tx + 52, tz - 44], [tx - 52, tz + 44, tx + 52, tz + 44], [tx - 52, tz - 44, tx - 52, tz + 44], [tx + 52, tz - 44, tx + 52, tz + 44], [tx - 70, tz, tx + 70, tz], [tx, tz - 62, tx, tz + 62]];
-  for (const [x0, z0, x1, z1] of town ? streets : []) {
-    const ax = z0 === z1, len = ax ? x1 - x0 : z1 - z0;
-    for (let t = 10; t < len - 6; t += 26) { const sd = r.sign(); W.lamps.push({ x: ax ? x0 + t : x0 + sd * 4.6, y: 6, z: ax ? z0 + sd * 4.6 : z0 + t, kind: 'street', yaw: ax ? (sd > 0 ? Math.PI : 0) : sd > 0 ? -Math.PI / 2 : Math.PI / 2 }); }
-    for (let t = 8; t < len - 6; t += r.range(14, 34)) { const sd = r.sign() * 2.4; car(ax ? x0 + t : x0 + sd, ax ? z0 + sd : z0 + t, (ax ? Math.PI / 2 : 0) + r.range(-0.15, 0.15) + (r.next() < 0.15 ? 0.9 : 0)); }
-    pop((x0 + x1) / 2, (z0 + z1) / 2, 7, len / 3);
-  }
 
   // --- places outside town ---
   type Place = { kind: PoiKind; hx: number; hz: number; x: number; z: number };
@@ -445,21 +384,28 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       }
       case 'hamlet': {
         poi('hamlet', PLACE.hamlet(name()), x, z, 32);
-        for (const [a, b, f] of [[-19, -12, 's'], [0, -12, 's'], [19, -12, 's'], [-12, 12, 'n'], [10, 12, 'n']] as [number, number, Side][]) if (r.next() < 0.9) building('house', x + a, z + b, f);
+        // Houses either side of a lane that wanders, at whatever distance somebody once felt like.
+        const lane = r.range(-3, 3), bend = r.range(-1, 1); road([-28, -14, 0, 14, 28].map(u => ({ x: x + u, z: z + lane * Math.sin(u / 16 + bend) })), 3.5, false);
+        for (let t = 0, n = 0, want = 4 + r.int(3); t < 60 && n < want; t++) {
+          const k: BKind = r.next() < 0.3 ? 'cabin' : 'house', st = STYLE[k], w = st.w[0] + r.int(st.w[1] - st.w[0] + 1), d = st.d[0] + r.int(st.d[1] - st.d[0] + 1), sd = r.sign(), a = x + r.range(-24, 24), b = z + sd * (4.5 + d / 4 + r.range(0.5, 5.5));
+          if (hits(a, b, w / 4 + 1, d / 4 + 1) || Math.abs(b - z) + d / 4 > 22) continue; const h = building(k, a, b, sd > 0 ? 'n' : 's', [w, d]); n++; path(h, 0, -sd, 7);
+          if (r.next() < 0.4) box('mailbox', h.door.x + 1.4, z + sd * 3.4, sd > 0 ? Math.PI : 0); if (r.next() < 0.4 && !hits(a, b + sd * (d / 4 + 4), 4, 2.2)) fill(a - 4, b + sd * (d / 4 + 4) - 2, a + 4, b + sd * (d / 4 + 4) + 2, GROUND.field, false);
+        }
         car(x + 4, z, 1.5); car(x - 14, z + 1, 1.7); pop(x, z, 8, 22); W.lamps.push({ x, y: 6, z: z - 3, kind: 'street', yaw: 0 }); break;
       }
       case 'farm': {
-        poi('farm', PLACE.farm(name()), x, z, 26); const m = r.sign();
-        fill(Math.min(x + m * 2, x + m * 22), z + 1, Math.max(x + m * 2, x + m * 22), z + 19, GROUND.field, false);
-        building('house', x - m * 12, z - 9, 's'); building('barn', x + m * 11, z - 10, m > 0 ? 'w' : 'e'); yard(x, z, 23.5, 20, 'wood', 's');
-        car(x - m * 2, z - 4, r.range(0, 1)); prop('barrel', x + m * 3, z - 14, 0); for (let i = 0; i < 3; i++) prop('crate', x + m * 3 + i * 0.9, z - 2 + r.range(-1, 1), r.range(0, 1));
+        poi('farm', PLACE.farm(name()), x, z, 26); const m = r.sign(), v = r.sign(), j = () => r.range(-1.2, 1.2), f: Side = v > 0 ? 's' : 'n'; // four ways round
+        fill(Math.min(x + m * 2, x + m * 22), v > 0 ? z + 1 : z - 19, Math.max(x + m * 2, x + m * 22), v > 0 ? z + 19 : z - 1, GROUND.field, false);
+        const h = building('house', x - m * 12 + j(), z - v * 9 + j(), f), n = building('barn', x + m * 11 + j(), z - v * 10 + j(), r.next() < 0.5 ? f : m > 0 ? 'w' : 'e'); yard(x, z, 23.5, 20, 'wood', f); path(h, 0, v, 6); void n;
+        car(x - m * 2, z - v * 4, r.range(0, 1)); prop('barrel', x + m * 2.6, z - v * 15, 0); for (let i = 0; i < 3; i++) prop('crate', x + m * 3 + i * 0.9, z - v * 2 + r.range(-1, 1), r.range(0, 1));
+        for (let i = 0, a = x - m * r.range(8, 16), b = z + v * r.range(8, 14); i < 4; i++) prop('hay', a + (i % 2) * 1.3, b + (i >> 1) * 0.95, r.range(-0.12, 0.12)); if (r.next() < 0.5) box('mailbox', x + 2.6, z + v * 21, v > 0 ? 0 : Math.PI);
         pop(x, z, 5, 18); break;
       }
       case 'warehouse': {
         poi('warehouse', PLACE.warehouse(name()), x, z, 20); fill(x - 15, z - 13, x + 15, z + 13, GROUND.lot); building('warehouse', x, z - 3, 's');
         car(x + 9, z + 9, 1.4, 0x9a9a94); for (let i = 0; i < 4; i++) prop('crate', x - 9 + r.range(-2, 2), z + 9 + r.range(-1.5, 1.5), r.range(0, 1)); pop(x, z, 4, 14); break;
       }
-      case 'cabin': poi('cabin', PLACE.cabin(name()), x, z, 13); building('cabin', x, z, r.pick(['n', 's'] as Side[])); prop('crate', x + 6, z + 5, 0.3); pop(x, z, 1, 8); break;
+      case 'cabin': poi('cabin', PLACE.cabin(name()), x, z, 13); building('cabin', x, z, r.pick(['n', 's', 'e', 'w'] as Side[])); prop('crate', x + r.sign() * 6, z + r.sign() * 5, 0.3); pop(x, z, 1, 8); break;
       case 'logging': {
         poi('logging', 'Лесопункт [Logging camp]', x, z, 28); fill(x - 24, z - 18, x + 24, z + 18, GROUND.dirt, false);
         building('barracks', x - 10, z - 10, 's'); building('garage', x + 13, z - 9, 's');
@@ -556,25 +502,36 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const inField = (x: number, z: number) => fields.some(f => inside(f, x, z) > -1);
 
   // --- nature ----------------------------------------------------------------------------------------------
-  grown = true; const perm = Array.from({ length: 4096 }, () => r.next());
-  const vn = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, h = (i: number, j: number) => perm[((i * 73 + j * 179) % 4096 + 4096) % 4096], s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (h(a, b) * (1 - s) + h(a + 1, b) * s) * (1 - t) + (h(a, b + 1) * (1 - s) + h(a + 1, b + 1) * s) * t; };
-  const woods = (x: number, z: number) => (RG?.woods ?? 0) + vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x - OX), Math.abs(z - OZ)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
-  const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
-  for (let z = OZ - 254; z < OZ + 254; z += 2) for (let x = OX - 254; x < OX + 254; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
-  for (let z = OZ - 252; z < OZ + 252; z += 3.6) for (let x = OX - 252; x < OX + 252; x += 3.6) {
-    const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2), w = woods(px, pz);
-    if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * (RG?.dense ?? 1)) continue;
-    if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.hx - px, c.hz - pz) < 3)) continue;
-    if (RG && r.next() < RG.rock) rock(px, pz, region === 'hills' ? r.range(0.6, 1.9) : r.range(0.4, 1));
-    else if (RG) { const s = r.range(RG.tree[0], RG.tree[1]), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
-    else if (r.next() < 0.06) { const s = r.range(0.5, 1.1), turn = r.range(0, 6); if (inField(px, pz)) continue; W.rocks.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
-    else { const s = r.range(0.8, 1.35), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+  // Noise and regions are worked out for the whole world at once, not tile by tile, so a wood or a bog runs on across the edge of a map tile.
+  grown = true; const at0 = (i: number, j: number) => { let h = (seed ^ Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) >>> 0; h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (at0(a, b) * (1 - s) + at0(a + 1, b) * s) * (1 - t) + (at0(a, b + 1) * (1 - s) + at0(a + 1, b + 1) * s) * t; };
+  const lands = new Map<string, Region>(), land = (i: number, j: number) => { const k = i + ',' + j; let l = lands.get(k); if (!l) lands.set(k, l = regionOf(seed, i, j)); return l; }, wild = (l: Region) => l === 'home' ? HOME_LAND : REGIONS[l];
+  /** Where a spot counts as being: the borders between regions wander. */
+  const drift = (x: number, z: number) => [x + (vn(x / 95 + 300, z / 95) - 0.5) * 140 + (vn(x / 21, z / 21 + 300) - 0.5) * 26, z + (vn(x / 95, z / 95 + 700) - 0.5) * 140 + (vn(x / 21 + 700, z / 21) - 0.5) * 26];
+  // Worked out once for every 2 m of the tile, because it is asked for twice.
+  const N = TILE / 2, treed = new Float32Array(N * N), lies: Region[] = [], nth = (x: number, z: number) => Math.min(N - 1, Math.max(0, Math.floor((z - OZ + 256) / 2))) * N + Math.min(N - 1, Math.max(0, Math.floor((x - OX + 256) / 2)));
+  for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
+    const x = OX - 256 + u * 2, z = OZ - 256 + v * 2, [a, b] = drift(x, z), i = Math.floor(a / TILE + 0.5), j = Math.floor(b / TILE + 0.5), p = a - i * TILE, q = b - j * TILE, f = (m: number, n: number) => wild(land(m, n)).woods;
+    // How wooded this region is, fading into the next one's near the border.
+    const s = clamp(0.5 - (TILE / 2 - Math.abs(p)) / 110, 0, 0.5), t = clamp(0.5 - (TILE / 2 - Math.abs(q)) / 110, 0, 0.5), m = i + (p < 0 ? -1 : 1), n = j + (q < 0 ? -1 : 1), near = s ? f(i, j) * (1 - s) + f(m, j) * s : f(i, j), base = t ? near * (1 - t) + (s ? f(i, n) * (1 - s) + f(m, n) * s : f(i, n)) * t : near;
+    let w = base + vn(a / 46 + 9, b / 46 + 4) * 0.55 + vn(a / 110 + 50, b / 110) * 0.2 + vn(x / 13, z / 13) * 0.28; if (town) w -= clamp((112 - Math.hypot(x - tx, z - tz) + (w - base) * 24) / 30, 0, 0.6);
+    treed[v * N + u] = w; lies.push(land(i, j));
   }
-  if (RG) { // open ground takes on the region's look: moss and lichen tundra, bog, scree
+  const woods = (x: number, z: number) => treed[nth(x, z)], regionAt = (x: number, z: number) => lies[nth(x, z)];
+  const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
+  for (let z = OZ - 256; z < OZ + 256; z += 2) for (let x = OX - 256; x < OX + 256; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
+  for (let z = OZ - 256; z < OZ + 256; z += 3.6) for (let x = OX - 256; x < OX + 256; x += 3.6) {
+    const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2); const rim = 256 - Math.max(Math.abs(px - OX), Math.abs(pz - OZ)); if (rim < 1) continue; /* nothing may reach over the edge: the next tile may not be there yet */ const w = woods(px, pz), L = wild(regionAt(px, pz));
+    if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * L.dense) continue;
+    if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.hx - px, c.hz - pz) < 3)) continue;
+    if (r.next() < L.rock) { if (rim > 3) rock(px, pz, L.rock > 0.3 ? r.range(0.6, 1.9) : r.range(0.4, 1.05)); }
+    else { const s = r.range(L.tree[0], L.tree[1]), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+  }
+  { // open ground takes on the region's look: moss and lichen tundra, bog, scree
     const n2 = (x: number, z: number) => vn(x / 21 + 40, z / 21 + 17) * 0.65 + vn(x / 7 + 3, z / 7 + 8) * 0.35;
     for (let z = OZ - 256; z < OZ + 256; z += 1) for (let x = OX - 256; x < OX + 256; x += 1) {
       const c = at(x + 0.01, z + 0.01); if (c < 0 || ground[c] !== GROUND.grass) continue;
-      const v = n2(x, z), t = region === 'tundra' ? (v > 0.72 ? GROUND.bog : v < 0.25 ? GROUND.gravel : GROUND.tundra)
+      const region = regionAt(x, z); if (region === 'home') continue; const v = n2(x, z), t = region === 'tundra' ? (v > 0.72 ? GROUND.bog : v < 0.25 ? GROUND.gravel : GROUND.tundra)
         : region === 'bog' ? (v > 0.5 ? GROUND.bog : v > 0.36 ? GROUND.tundra : -1)
         : region === 'hills' ? (v > 0.55 ? GROUND.gravel : v > 0.3 ? GROUND.tundra : -1)
         : region === 'taiga' ? (v > 0.8 ? GROUND.bog : -1) : (v > 0.78 ? GROUND.bog : -1);
@@ -600,7 +557,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   const mil = W.pois.find(p => p.kind === 'military'), far = (h: { x: number; z: number }) => Math.hypot(h.x - tx, h.z - tz);
   const ok = houses.filter(h => far(h) > 100 && (!mil || Math.hypot(h.x - mil.x, h.z - mil.z) > 90)).sort((a, b) => far(a) - far(b));
   const home = ok[r.int(Math.min(4, ok.length))] ?? houses[0];
-  W.start = { x: home.x, z: home.z };
+  W.start = { ...home.stand };
   sim.stream.clearPop(home.x, home.z, 38);
   const near = sim.containers.filter(c => Math.abs(c.x - home.x) < 9 && Math.abs(c.z - home.z) < 7).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
   if (near[0]) near[0].items = [makeItem('pack1'), makeItem('plank', 10), makeItem('bandage', 2)];

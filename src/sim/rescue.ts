@@ -1,4 +1,5 @@
 // Bringing a lost friend back: find a radio, call for help, hold the place until the plane comes.
+import { cluttered } from './furniture.ts';
 import { endStory, readyEnding } from './story.ts';
 import { CYCLE, type ZType } from './config.ts';
 import { makeGun, makeItem } from './items.ts';
@@ -19,7 +20,7 @@ export function placeRadios(sim: Sim) {
       const x = Math.floor(q.x) + a * 0.5 + 0.25, z = Math.floor(q.z) + b * 0.5 + 0.25, d = a * a + b * b, inside = sim.indoors(x, z);
       if (best && ((best.inside && !inside) || (best.inside === inside && d >= best.d))) continue;
       let room = true; for (let v = -2; v <= 2 && room; v++) for (let u = -2; u <= 2 && room; u++) room = sim.nav.isOpen(x + u * 0.5, z + v * 0.5);
-      if (room) best = { x, z, d, inside };
+      if (room && !cluttered(sim, x, z, 0.55)) best = { x, z, d, inside };
     }
     if (!best) continue;
     const r: Radio = { id: sim.radios.length, x: best.x, z: best.z, yaw: 0, poi: q.id }; sim.radios.push(r);

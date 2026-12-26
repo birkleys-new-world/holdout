@@ -25,7 +25,7 @@ function world(seed = 4, day = 5) {
 
 test('a radio tells you of one, a second go takes it, and then it is quiet for days', () => {
   const { sim, p, M, run, go, log } = world(4, 1), r = sim.radios[0]; go(r.x, r.z + 1); run(0.5); const n = sim.map.pois.map(q => q.known); const tap = () => { run(0.1, { use: true, ax: r.x, az: r.z }); run(3, { ax: r.x, az: r.z }); };
-  sim.story.notes.length = sim.story.extra.length = 0; run(0.1); assert.equal(p.interact?.kind, 'radio'); tap(); assert.ok(M.offer && !M.cur, 'heard'); assert.equal(MISSIONS[M.offer!.kind].from, 1, 'only easy ones on the first day'); const o = M.offer!; assert.ok(Math.hypot(o.x - r.x, o.z - r.z) > 80, 'some way off');
+  sim.story.notes.length = sim.story.extra.length = 0; run(0.1, { ax: r.x, az: r.z }); assert.equal(p.interact?.kind, 'radio'); tap(); assert.ok(M.offer && !M.cur, 'heard'); assert.equal(MISSIONS[M.offer!.kind].from, 1, 'only easy ones on the first day'); const o = M.offer!; assert.ok(Math.hypot(o.x - r.x, o.z - r.z) > 80, 'some way off');
   assert.deepEqual(sim.map.pois.map(q => q.known), n, 'nothing on the map yet'); tap(); assert.equal(M.cur, o); assert.ok(sim.map.pois[o.poi].known); tap(); assert.equal(M.cur, o, 'listening again only repeats it');
   M.drop(); tap(); assert.ok(!M.cur && !M.offer); assert.ok(log.some(e => e.t === 'msg' && /static/.test(e.text))); sim.day += MISSION.gap; tap(); assert.ok(M.offer, 'something new'); sim.startNight(); assert.ok(!M.offer, 'gone by night'); assert.ok(!M.debt, 'and no harm done');
 });

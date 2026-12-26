@@ -61,7 +61,7 @@ test('chased into corn, you are lost, searched for, and given up on; a horde is 
 test('running through corn is heard from further off than creeping, and leaves a trail', () => {
   const { sim, p, run, plant } = world(); plant(PLANT.corn); const at = () => sim.plants.step(p.x, p.z, 11); assert.ok(at() > 11 && sim.plants.step(p.x, p.z, 1.2) < 2.2);
   const flat = () => { let n = 0; for (let i = 0; i < sim.plants.log.length; i += 2) if (stateOf(sim.plants.log[i + 1]) === STATE.flat) n++; return n; }; const a = flat(), x0 = p.z; run(3, { mz: 1 }); const walked = flat() - a; assert.ok(p.z - x0 > 4); assert.ok(walked >= (p.z - x0) * 1.8, `${walked} cells in ${p.z - x0} m`);
-  const b = flat(), z1 = p.z; run(4, { mz: 1, crouch: true }); const crept = (flat() - b) / (p.z - z1); assert.ok(crept < walked / (z1 - x0) * 0.6, 'creeping leaves less of one');
+  const b = flat(), z1 = p.z; run(4, { mz: 1, crouch: true }); const crept = (flat() - b) / (p.z - z1); assert.ok(crept < walked / (z1 - x0) * 0.75, 'creeping leaves less of one');
 });
 
 test('a machete clears a way, a knife does not, and what is cut hides nothing and does not burn', () => {

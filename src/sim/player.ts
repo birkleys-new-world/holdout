@@ -354,11 +354,11 @@ function shoot(sim: Sim, p: Player) {
 
 export function findInteract(sim: Sim, p: Player): Interact | null {
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-  let best: Interact | null = null, bs = 1.75;
+  let best: Interact | null = null, bs = 1.75; const ax = onto(p.last.ax, p.x), az = p.last.az;
   const consider = (x: number, z: number, i: () => Interact, bias = 0) => {
     const dx = x - p.x, dz = z - p.z;
     if (dx > 2 || dx < -2 || dz > 2 || dz < -2) return;
-    const d = Math.hypot(dx, dz), s = d - (dx * fx + dz * fz) / (d + 0.01) * 0.45 + bias;
+    const d = Math.hypot(dx, dz), s = d - (dx * fx + dz * fz) / (d + 0.01) * 0.45 + bias - (Math.hypot(ax - x, az - z) < 0.55 ? 1 : 0); // what the cursor is on comes first
     if (d < 1.9 && s < bs) { bs = s; best = i(); }
   };
   for (const g of sim.ground) consider(g.x, g.z, () => ({ kind: 'item', g }), -0.2);

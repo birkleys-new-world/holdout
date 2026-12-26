@@ -1,0 +1,150 @@
+// What stands in a room, and where: the same rules furnish the ground floor (worldgen.ts) and every storey above it (floors.ts).
+// To add a kind of room, add a case to `furnish`. To add furniture, give it a size in PROPS or CONTAINERS, a model in view/models.ts,
+// and use its name here. Names in PROPS are plain furniture; names in CONTAINERS can be searched. '*crate' is the loose crate, 'crate' the one you search.
+import { CONTAINERS, type ContainerKind } from './items.ts';
+import { steadyMath as Math, type Rng } from './rng.ts';
+import { PROPS, type PropKind } from './sim.ts';
+import { cellAt, idx } from './structures.ts';
+
+/** In half-metre cells, both ends included. */
+export interface Space { x0: number; z0: number; x1: number; z1: number }
+export interface Spot { x: number; z: number; yaw: number }
+type Side = 'n' | 's' | 'e' | 'w';
+type Bit = ContainerKind | PropKind | '*crate';
+export type Role = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'study' | 'cabin' | 'shop' | 'stock' | 'office' | 'armory' | 'lockers' | 'cells' | 'waiting' | 'ward' | 'pharmacy' | 'warehouse' | 'garage' | 'barn' | 'barracks' | 'stash';
+
+export interface House {
+  r: Rng; /** Cells nothing may stand on: in front of doors, windows and stairs. */ keep: Set<number>;
+  /** Cells just inside each doorway. You can always walk from any of them to all the others in the same room. */ ways: Set<number>;
+  box: (k: ContainerKind, x: number, z: number, yaw: number) => void; prop: (k: PropKind, x: number, z: number, yaw: number) => void;
+  /** Lay tiles in this room. */ tile?: (q: Space) => void;
+  /** Another say in whether these cells can be filled, and told of nothing else: upstairs also has to keep its stairs in reach. */ ok?: (cells: number[]) => boolean;
+}
+const sizeOf = (k: Bit) => k === '*crate' ? PROPS.crate.h : (CONTAINERS as Record<string, { h: [number, number, number] }>)[k]?.h ?? PROPS[k as PropKind].h;
+const isBox = (k: Bit): k is ContainerKind => k in CONTAINERS;
+
+export class Furnisher {
+  used = new Set<number>(); private h: House;
+  /** In front of things you search: somewhere to stand. */ private fronts = new Set<number>(); private stands: number[][] = [];
+  constructor(h: House) { this.h = h; }
+
+  private put(k: Bit, x: number, z: number, yaw: number) { if (k === '*crate') this.h.prop('crate', x, z, yaw); else if (isBox(k)) this.h.box(k, x, z, yaw); else this.h.prop(k, x, z, yaw); }
+  private cells(x0: number, z0: number, x1: number, z1: number) { const l: number[] = []; for (let v = Math.floor(z0 * 2 + 0.16); v <= Math.floor(z1 * 2 - 0.16); v++) for (let u = Math.floor(x0 * 2 + 0.16); u <= Math.floor(x1 * 2 - 0.16); u++) l.push(idx(u, v)); return l; }
+  /** The cells a box covers, for a yaw in quarter turns. */
+  private under(s: Spot, hx: number, hz: number) { const t = Math.abs(Math.sin(s.yaw)) > 0.5, a = t ? hz : hx, b = t ? hx : hz; return this.cells(s.x - a, s.z - b, s.x + a, s.z + b); }
+  /** Is there still a way, a metre wide, between all the doors, and to the front of everything you can search? */
+  private open(q: Space, more: Set<number>) {
+    const w = q.x1 - q.x0 + 1, d = q.z1 - q.z0 + 1, bad = new Uint8Array(w * d), seen = new Uint8Array(w * d), c = (u: number, v: number) => idx(q.x0 + u, q.z0 + v), ways: number[] = [];
+    for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) { const k = c(u, v); if (this.used.has(k) || more.has(k)) bad[v * w + u] = 1; if (this.h.ways.has(k)) ways.push(v * w + u); }
+    const wide = (n: number) => { const u = n % w, v = (n - u) / w; return u < w - 1 && v < d - 1 && !bad[n] && !bad[n + 1] && !bad[n + w] && !bad[n + w + 1]; };
+    let start = -1; const around = (n: number) => { const u = n % w, v = (n - u) / w; return [n, u ? n - 1 : -1, v ? n - w : -1, u && v ? n - w - 1 : -1].filter(m => m >= 0 && wide(m)); };
+    for (const n of ways.length ? ways : Array.from({ length: w * d }, (_, i) => i)) { const a = around(n); if (a.length) { start = a[0]; break; } } if (start < 0) return false;
+    const list = [start]; seen[start] = 1; for (const n of list) for (const m of [n % w ? n - 1 : -1, n % w < w - 1 ? n + 1 : -1, n - w, n + w]) if (m >= 0 && m < w * d && !seen[m] && wide(m)) { seen[m] = 1; list.push(m); }
+    const there = (n: number) => around(n).some(m => seen[m]);
+    return ways.every(there) && this.stands.every(s => s.some(k => { for (let v = 0; v < d; v++) { const u = k - c(0, v); if (u >= 0 && u < w) return there(v * w + u); } return false; }) || !s.some(k => this.inside(q, k)));
+  }
+  private inside(q: Space, k: number) { for (let v = q.z0; v <= q.z1; v++) { const u = k - idx(q.x0, v); if (u >= 0 && u <= q.x1 - q.x0) return true; } return false; }
+  /** Take these cells if they are free and leave the room passable. */
+  private claim(q: Space, cells: number[], loose = false, front: number[][] = []) {
+    if (cells.some(c => this.used.has(c) || this.h.keep.has(c) || (!loose && this.fronts.has(c)) || !this.inside(q, c))) return false;
+    const n = this.stands.length; this.stands.push(...front); const fine = this.open(q, new Set(cells)) && (this.h.ok?.(cells) ?? true);
+    if (!fine) { this.stands.length = n; return false; } for (const c of cells) this.used.add(c); for (const f of front) for (const c of f) this.fronts.add(c); return true;
+  }
+
+  /** Things side by side against one wall, facing the room. Tries again without the last one if there is no wall long enough. */
+  row(q: Space, ks: Bit[], least = 1): Spot[] | null {
+    const { r } = this.h;
+    for (let n = ks.length; n >= least; n--) {
+      const l = ks.slice(0, n), hw = l.reduce((s, k) => s + sizeOf(k)[0] + 0.015, 0), hd = Math.max(...l.map(k => sizeOf(k)[2]));
+      for (let t = 0; t < 16; t++) {
+        const s = r.pick(['n', 's', 'e', 'w'] as Side[]), ax = s === 'n' || s === 's', lo = (ax ? q.x0 : q.z0) / 2, hi = (ax ? q.x1 : q.z1) / 2 + 0.5; if (hi - lo < hw * 2 + 0.04) continue;
+        let a = r.range(lo + hw, hi - hw); if (r.next() < 0.6) a = r.next() < 0.5 ? lo + hw + 0.02 : hi - hw - 0.02; // people push things into corners
+        const yaw = s === 'n' ? 0 : s === 's' ? Math.PI : s === 'w' ? Math.PI / 2 : -Math.PI / 2, fx = s === 'w' ? 1 : s === 'e' ? -1 : 0, fz = s === 'n' ? 1 : s === 's' ? -1 : 0, wall = s === 'n' ? q.z0 / 2 : s === 's' ? q.z1 / 2 + 0.5 : s === 'w' ? q.x0 / 2 : q.x1 / 2 + 0.5;
+        const out: Spot[] = [], cells: number[] = [], front: number[][] = []; let u = -hw;
+        for (const k of l) {
+          const h = sizeOf(k), o = u + h[0] + 0.015, off = h[2] + 0.03; u += (h[0] + 0.015) * 2;
+          const p = { x: ax ? a + o * (s === 'n' ? 1 : -1) : wall + fx * off, z: ax ? wall + fz * off : a + o * (s === 'w' ? -1 : 1), yaw }; out.push(p); cells.push(...this.under(p, h[0], h[2]));
+          if (isBox(k)) front.push(this.under({ x: p.x + fx * (h[2] + 0.35), z: p.z + fz * (h[2] + 0.35), yaw }, Math.min(h[0], 0.4), 0.2));
+        }
+        void hd; if (this.claim(q, cells, false, front)) { l.forEach((k, i) => this.put(k, out[i].x, out[i].z, out[i].yaw)); return out; }
+      }
+    }
+    return null;
+  }
+  /** The first of these rows that fits whole. */
+  first(q: Space, ...rows: Bit[][]) { for (const ks of rows) { const l = this.row(q, ks, ks.length); if (l) return l; } return null; }
+  /** Side by side as far as a wall allows, and the rest wherever there is room. */
+  spread(q: Space, ks: Bit[], least = 2) { const n = this.row(q, ks, least)?.length ?? 0; this.each(q, ...ks.slice(n)); }
+  /** One thing at a time, each along whatever wall has room. */
+  each(q: Space, ...ks: Bit[]) { for (const k of ks) this.row(q, [k]); }
+  /** Exactly here. */
+  at(q: Space, k: Bit, x: number, z: number, yaw: number, turn = 0) { const h = sizeOf(k), s = { x, z, yaw }, loose = !isBox(k) && k !== '*crate' ? PROPS[k as PropKind].hold === undefined : k === '*crate'; if (!this.claim(q, this.under(s, h[0], h[2]), loose)) return false; this.put(k, x, z, yaw + turn); return true; }
+  /** Somewhere in the middle, with room to walk round it. */
+  free(q: Space, k: Bit, turn = 0): Spot | null {
+    const { r } = this.h, h = sizeOf(k), m = 0.6;
+    for (let t = 0; t < 14; t++) {
+      const yaw = r.next() < 0.5 ? 0 : Math.PI / 2, a = yaw ? h[2] : h[0], b = yaw ? h[0] : h[2], w = (q.x1 - q.x0 + 1) / 2 - 2 * (a + m), d = (q.z1 - q.z0 + 1) / 2 - 2 * (b + m); if (w < 0 || d < 0) continue;
+      const x = q.x0 / 2 + a + m + r.next() * w, z = q.z0 / 2 + b + m + r.next() * d; if (this.at(q, k, x, z, yaw, turn ? r.range(-turn, turn) : 0)) return { x, z, yaw };
+    }
+    return null;
+  }
+  loose(q: Space, k: Bit, n: number) { for (let i = 0; i < n; i++) this.free(q, k, 0.3); }
+  /** Beside something: u to its right, v out in front of it. */
+  by(q: Space, k: Bit, s: Spot, u: number, v: number, turn: number, wobble = 0) { const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw); return this.at(q, k, s.x + cs * u + sn * v, s.z - sn * u + cs * v, s.yaw + turn, wobble ? this.h.r.range(-wobble, wobble) : 0); }
+  /** A table with chairs pulled up to it. */
+  table(q: Space, chairs = 2) { const s = this.free(q, 'table'); if (!s) return; const { r } = this.h; for (const [u, v, t] of r.shuffle([[-0.05, 0.68, Math.PI], [0.05, -0.68, 0], [0.95, 0, -Math.PI / 2], [-0.95, 0, Math.PI / 2]]).slice(0, chairs)) this.by(q, 'chair', s, u, v, t, 0.35); }
+  /** Rows of the same thing, back to back or not, with aisles you can walk down. */
+  aisles(q: Space, ks: Bit[], most: number, gap = 1.5) {
+    const { r } = this.h, w = (q.x1 - q.x0 + 1) / 2, d = (q.z1 - q.z0 + 1) / 2, long = w >= d, h = sizeOf(ks[0]), L = long ? w : d, D = long ? d : w; let n = 0;
+    const across = Math.max(1, Math.floor((D - 2.4 + gap) / (h[2] * 2 + gap))), along = Math.floor((L - 2.8) / (h[0] * 2 + 0.02)), o0 = (D - (across * (h[2] * 2 + gap) - gap)) / 2 + h[2];
+    for (let a = 0; a < across && n < most; a++) for (let i = 0; i < along && n < most; i++) {
+      if (r.next() < 0.14) continue; const u = L / 2 + (i - (along - 1) / 2) * (h[0] * 2 + 0.02), v = o0 + a * (h[2] * 2 + gap), x = q.x0 / 2 + (long ? u : v), z = q.z0 / 2 + (long ? v : u);
+      if (this.at(q, r.pick(ks), x, z, long ? (a % 2 ? Math.PI : 0) : (a % 2 ? -Math.PI / 2 : Math.PI / 2))) n++;
+    }
+    return n;
+  }
+
+  furnish(role: Role, q: Space) {
+    const { r } = this.h, maybe = (p: number) => r.next() < p, area = (q.x1 - q.x0 + 1) * (q.z1 - q.z0 + 1) / 4, big = area > 16;
+    switch (role) {
+      case 'living': {
+        const tv = this.row(q, r.pick<Bit[]>([['tvstand'], ['bookcase', 'tvstand'], ['tvstand', 'cabinet']]).slice() as Bit[]), seat = tv?.[tv.length > 1 && maybe(0.5) ? 1 : 0]; let sat = false;
+        if (seat) for (const d of [2.5, 2.1, 2.9]) if (this.by(q, 'sofa', seat, 0, d, Math.PI)) { sat = true; this.by(q, 'coffee', seat, 0, d - 1.05, 0); if (maybe(0.6)) this.by(q, 'armchair', seat, r.sign() * 1.6, d - 0.7, r.sign() * Math.PI / 2); break; }
+        if (!sat) this.row(q, maybe(0.5) ? ['sofa', 'armchair'] : ['sofa']);
+        if (big) this.table(q, 2 + r.int(3)); if (maybe(0.6)) this.each(q, 'cabinet'); if (maybe(0.4)) this.each(q, 'bookcase'); if (maybe(0.55)) this.each(q, 'plant'); break;
+      }
+      case 'kitchen':
+        this.h.tile?.(q); this.spread(q, r.pick<Bit[]>([['fridge', 'cupboard', 'sink', 'stove', 'cupboard'], ['stove', 'cupboard', 'sink', 'fridge'], ['sink', 'stove', 'cupboard', 'fridge', 'cupboard']]), 2);
+        if (maybe(0.25)) this.each(q, 'cupboard'); this.table(q, 1 + r.int(4)); if (maybe(0.7)) this.each(q, 'bin'); break;
+      case 'bedroom':
+        if (area > 9) this.first(q, ...(maybe(0.6) ? [['nightstand', 'dbed', 'nightstand']] as Bit[][] : []), ['nightstand', 'dbed'], ['dbed'], ['bed', 'nightstand'], ['bed']); else this.first(q, maybe(0.5) ? ['bed', 'nightstand'] : ['nightstand', 'bed'], ['bed']);
+        if (maybe(0.7)) this.each(q, 'dresser'); if (maybe(0.5)) this.each(q, 'wardrobe'); if (maybe(0.25)) { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.4); } if (maybe(0.25)) this.each(q, 'plant'); break;
+      case 'bath': this.h.tile?.(q); this.row(q, maybe(0.5) ? ['toilet', 'basin'] : ['basin', 'toilet']); this.each(q, 'bath', 'medcab'); if (maybe(0.35)) this.each(q, 'washer'); break;
+      case 'storage': this.each(q, 'toolbox'); if (maybe(0.5)) this.each(q, 'washer'); if (maybe(0.5)) this.each(q, 'shelf'); this.loose(q, '*crate', 1 + r.int(3)); if (maybe(0.35)) this.each(q, 'crate'); break;
+      case 'study': { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.4); this.row(q, ['bookcase', 'bookcase']); if (maybe(0.6)) this.each(q, r.pick<Bit>(['sofa', 'armchair'])); if (maybe(0.5)) this.each(q, 'cabinet'); if (maybe(0.3)) this.each(q, 'toolbox'); if (maybe(0.4)) this.each(q, 'plant'); break; }
+      case 'cabin': this.first(q, ['bed', 'nightstand'], ['bed']); this.spread(q, ['stove', 'cupboard']); this.each(q, r.pick<Bit>(['wardrobe', 'cabinet']), 'toolbox'); this.table(q, 1 + r.int(2)); break;
+      case 'shop': {
+        const c = this.free(q, 'register'); void c; this.aisles(q, ['goods'], Math.min(9, Math.floor(area / 9))); if (maybe(0.8)) this.row(q, ['cooler', 'cooler']); this.each(q, 'cabinet'); if (maybe(0.4)) this.each(q, 'vending'); if (maybe(0.6)) this.each(q, 'bin'); break;
+      }
+      case 'stock': this.row(q, ['crate', 'crate']); this.each(q, 'toolbox'); this.row(q, ['shelf', 'shelf']); this.loose(q, '*crate', 2 + r.int(3)); break;
+      case 'office':
+        for (let i = Math.min(4, 1 + Math.floor(area / 11)); i > 0; i--) { const d = maybe(0.5) ? this.free(q, 'desk') : this.row(q, ['desk'])?.[0]; if (d) this.by(q, 'chair', d, 0, 0.62, Math.PI, 0.5); }
+        this.row(q, ['filing', 'filing', 'bookcase'], 1); if (maybe(0.4)) this.each(q, 'locker'); if (maybe(0.7)) this.each(q, 'bin'); if (maybe(0.5)) this.each(q, 'plant'); break;
+      case 'armory': this.row(q, ['gunlocker', 'gunlocker']); this.each(q, 'ammobox', 'shelf'); break;
+      case 'lockers': this.row(q, ['locker', 'locker', 'locker']); if (maybe(0.7)) this.row(q, ['locker', 'locker']); this.free(q, 'coffee'); if (maybe(0.5)) this.each(q, 'bin'); break;
+      case 'cells': this.each(q, 'bed', 'toilet', 'bed'); if (maybe(0.6)) this.each(q, 'locker'); break;
+      case 'waiting': {
+        const d = this.free(q, 'desk'); if (d) this.by(q, 'chair', d, 0, 0.62, Math.PI, 0.4); this.row(q, ['sofa', 'plant']); this.row(q, ['sofa']); this.row(q, ['chair', 'chair', 'chair', 'chair'], 2); this.each(q, 'filing'); if (maybe(0.6)) this.each(q, 'vending'); this.each(q, 'bin'); break;
+      }
+      case 'ward': this.first(q, ['nightstand', 'bed'], ['bed']); this.first(q, ['bed', 'nightstand'], ['bed']); if (big) this.row(q, ['bed']); this.each(q, 'medcab'); if (maybe(0.6)) this.each(q, 'basin'); break;
+      case 'pharmacy': this.row(q, ['medcab', 'medcab']); this.each(q, 'medcab', 'goods'); if (maybe(0.5)) this.each(q, 'basin'); break;
+      case 'warehouse': {
+        for (let i = 0; i < 4; i++) this.free(q, 'crate'); this.each(q, 'toolbox', 'crate', 'crate', 'filing'); this.aisles(q, ['shelf', 'shelf', '*crate'], 9, 2.4); this.loose(q, '*crate', 7); this.loose(q, 'barrel', 3); if (maybe(0.6)) { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.4); } break;
+      }
+      case 'garage': this.each(q, 'crate', 'toolbox'); this.row(q, ['toolbox', 'shelf']); this.loose(q, 'barrel', 2); this.loose(q, '*crate', 2); if (maybe(0.5)) this.each(q, 'shelf'); if (maybe(0.6)) this.each(q, 'bin'); break;
+      case 'barn': this.each(q, 'toolbox', 'crate'); this.row(q, ['hay', 'hay', 'hay']); this.row(q, ['hay', 'hay']); if (maybe(0.6)) this.each(q, 'hay'); this.loose(q, '*crate', 3); this.loose(q, 'barrel', 1); break;
+      case 'barracks': this.each(q, 'ammobox'); this.row(q, ['locker', 'locker', 'locker'], 3) ?? this.each(q, 'locker', 'locker', 'locker'); for (let i = 0; i < 2; i++) this.row(q, ['bed', 'nightstand', 'bed']); this.table(q, 3); break;
+      case 'stash': this.each(q, 'gunlocker', 'ammobox', 'medcab', 'gunlocker', 'duffel', 'bed'); if (maybe(0.6)) this.table(q, 1); break; // somebody held out up here
+    }
+  }
+}

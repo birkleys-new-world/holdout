@@ -71,6 +71,7 @@ export function floorMesh(F: Floors, b: Tall, k: number, type: number) {
   for (const { x0, z0, x1, z1 } of F.strips(b, k)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, 0.2, z1 - z0), [edge, edge, floorMat(type), edge, edge, edge]); m.castShadow = m.receiveShadow = true; m.position.set((x0 + x1) / 2 + k * OFF, -0.1, (z0 + z1) / 2); g.add(m);
   }
+  if (type !== 5) for (const { x0, z0, x1, z1 } of F.strips(b, k, 5)) { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), floorMat(5)); m.receiveShadow = true; m.position.set((x0 + x1) / 2 + k * OFF, 0.006, (z0 + z1) / 2); g.add(m); } // tiled rooms
   if (b.left[k] < b.full[k]) {
     const kit = new Kit(); let n = 0;
     for (const p of F.fallen) if (levelOf(p) === k && F.tallAt(cellX(p), cellZ(p)) === b) for (const c of [p, p + 1, p + STRIDE, p + STRIDE + 1]) for (const [d, x, z] of [[1, 1, 0], [-1, -1, 0], [STRIDE, 0, 1], [-STRIDE, 0, -1]]) {

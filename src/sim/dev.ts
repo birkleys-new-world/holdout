@@ -5,7 +5,7 @@ import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
-import type { Sim } from './sim.ts';
+import { PROPS, type PropKind, type Sim } from './sim.ts';
 import { POWER } from './builds.ts';
 import { FIRE } from './fire.ts';
 import { canCarry, canShare, share, hold, legsBroken, letGo } from './carry.ts';
@@ -21,8 +21,10 @@ import { flat, level, OFF } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
+/** Buildings the 'place' button has been to. */
+const seen = new WeakSet<object>();
 const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
@@ -170,6 +172,15 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       break;
     }
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
+    case 'place': { // to the front room of the next building of a kind: press again for another
+      const l = sim.map.buildings.filter(q => q.kind === a), d = (q: (typeof l)[0]) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z); if (!l.length) { sim.emit({ t: 'msg', p: p.id, text: 'None of those yet: walk further out' }); break; }
+      if (l.every(q => seen.has(q))) for (const q of l) seen.delete(q); const q = l.filter(o => !seen.has(o)).sort((x, y) => d(x) - d(y))[0]; seen.add(q); sim.teleport(p, (q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); break;
+    }
+    case 'furniture': { const k = a as PropKind, x = p.x + Math.sin(p.yaw) * 1.9, z = p.z + Math.cos(p.yaw) * 1.9; if (PROPS[k]) sim.spawnProp({ kind: k, x, y: -1, z, q: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) }, hp: -1 }); break; }
+    case 'boxes': { // what is in the building you stand in, and how much of it is empty
+      const b = sim.map.buildings.find(q => flat(p.x) > q.x0 && flat(p.x) < q.x1 && p.z > q.z0 && p.z < q.z1), l = b ? sim.containers.filter(c => flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) : [];
+      sim.emit({ t: 'msg', p: p.id, text: b ? `${l.length} things to search, ${l.filter(c => c.items.length).length} with something in them, ${l.reduce((s, c) => s + c.items.length, 0)} finds in all` : 'Go into a building first' }); break;
+    }
     case 'tp': sim.teleport(p, n, b ?? 0); break;
     case 'plants': { // go to the nearest of a kind or a find in one, or do something to the nearest field
       const P = sim.plants, near = <T extends { x: number; z: number }>(l: T[]) => l.slice().sort((x, y) => Math.hypot(x.x - flat(p.x), x.z - p.z) - Math.hypot(y.x - flat(p.x), y.z - p.z)), say = (text: string) => sim.emit({ t: 'msg', p: p.id, text });

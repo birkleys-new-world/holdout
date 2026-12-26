@@ -27,25 +27,35 @@ import { Builds, type Built } from './builds.ts';
 import { Fire } from './fire.ts';
 import { Floors } from './floors.ts';
 import { EDGE, flat, levelOf, OFF } from './levels.ts';
+import { cluttered, plant, updateFurniture } from './furniture.ts';
 import { Wrecks } from './wrecks.ts';
 import { Cars, newCar, type Car } from './cars.ts';
 import { updateCorpses, type Corpse } from './ragdoll.ts';
 
-export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck';
-export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat }> = {
+export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
+  | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay';
+export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow' }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
-  table: { h: [0.65, 0.38, 0.4], mass: 30, hp: 80, mat: 'wood' },
+  table: { h: [0.65, 0.38, 0.4], mass: 30, hp: 80, mat: 'wood', hold: 'slow' },
   chair: { h: [0.22, 0.45, 0.22], mass: 7, hp: 30, mat: 'wood' },
-  sofa: { h: [0.95, 0.38, 0.42], mass: 65, hp: 120, mat: 'fabric' },
-  shelf: { h: [0.75, 0.75, 0.2], mass: 70, hp: 130, mat: 'wood' },
-  bed: { h: [0.7, 0.3, 0.45], mass: 60, hp: 120, mat: 'fabric' },
+  sofa: { h: [0.95, 0.38, 0.42], mass: 65, hp: 120, mat: 'fabric', hold: 'fixed' },
+  shelf: { h: [0.75, 0.75, 0.2], mass: 70, hp: 130, mat: 'wood', hold: 'fixed' },
+  bed: { h: [0.7, 0.3, 0.45], mass: 60, hp: 120, mat: 'fabric', hold: 'slow' },
+  dbed: { h: [0.75, 0.32, 1], mass: 90, hp: 150, mat: 'fabric', hold: 'slow' },
+  toilet: { h: [0.2, 0.38, 0.33], mass: 40, hp: 60, mat: 'concrete', hold: 'fixed' },
+  basin: { h: [0.28, 0.42, 0.22], mass: 30, hp: 50, mat: 'concrete', hold: 'fixed' },
+  bath: { h: [0.8, 0.28, 0.37], mass: 110, hp: 200, mat: 'metal', hold: 'fixed' },
+  coffee: { h: [0.5, 0.2, 0.28], mass: 16, hp: 50, mat: 'wood', hold: 'slow' },
+  armchair: { h: [0.42, 0.4, 0.42], mass: 32, hp: 90, mat: 'fabric', hold: 'fixed' },
+  plant: { h: [0.2, 0.4, 0.2], mass: 9, hp: 20, mat: 'wood' },
+  hay: { h: [0.6, 0.36, 0.4], mass: 60, hp: 110, mat: 'fabric', hold: 'fixed' },
   wreck: { h: [0.88, 0.5, 2.1], mass: 1100, hp: 1, mat: 'metal' }, // a blown car, see wrecks.ts; nothing breaks it further
 };
 export interface Prop {
   id: number; kind: PropKind; body: RAPIER.RigidBody; col: RAPIER.Collider; hp: number; alive: boolean;
   /** Wrecks: seconds of burning left, time loose, time still, the cells it blocks once at rest, and whom it has hit this flight. */
-  burn?: number; life?: number; still?: number; cells?: number[]; hits?: Set<number>;
+  burn?: number; life?: number; still?: number; cells?: number[]; hits?: Set<number>; /** Furniture somebody has shoved. */ shoved?: boolean;
 }
 export interface Debris { id: number; body: RAPIER.RigidBody; hx: number; hy: number; hz: number; mat: Mat; seed: number }
 export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner: number; bottle?: boolean; lit?: boolean; /** a bottle's velocity a tick ago */ v?: { x: number; y: number; z: number } }
@@ -274,10 +284,12 @@ export class Sim {
     p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true);
     this.settle(p);
   }
+  /** Somewhere to stand, there or as near as can be. */
   openNear(x: number, z: number) {
+    if ([[0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]].every(([a, b]) => this.nav.isOpen(x + a, z + b)) && !cluttered(this, x, z)) return { x, z }; // beside a wall will do
     for (let r = 0; r < 12; r += 0.5) for (let a = 0; a < 6.28; a += r ? 0.5 / r : 7) {
       const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r, c = cellAt(u, v);
-      if (c >= 0 && this.nav.cost.at(c) === 1) return { x: u, z: v };
+      if (c >= 0 && this.nav.cost.at(c) === 1 && !cluttered(this, u, v)) return { x: u, z: v };
     }
     return { x, z };
   }
@@ -342,7 +354,7 @@ export class Sim {
     const col = this.world.createCollider(desc.setMass(d.mass).setFriction(0.8).setCollisionGroups(GROUPS.prop), body);
     const p: Prop = { id: this.nextId++, kind: s.kind, body, col, hp: s.hp < 0 ? d.hp : s.hp, alive: true };
     if (s.kind === 'wreck') { col.setRestitution(0.28); body.enableCcd(true); body.setLinearDamping(0.05); body.setAngularDamping(0.25); }
-    this.tag(col, { kind: 'prop', mat: d.mat, p });
+    plant(p); this.tag(col, { kind: 'prop', mat: d.mat, p });
     this.props.push(p);
     return p;
   }
@@ -361,7 +373,7 @@ export class Sim {
   addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[], at = this.containers.length) {
     const h = CONTAINERS[kind].h, c: Container = { id: Math.min(at, this.containers.length), kind, x, z, yaw, items, searched: false };
     this.containers[c.id] = c; this.touched.add(c.id);
-    if (kind !== 'bag' && kind !== 'trunk') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' || kind === 'body' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
+    if (kind !== 'bag' && kind !== 'trunk') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop', 'stove', 'sink', 'washer', 'filing', 'bin', 'register', 'cooler', 'vending', 'mailbox'].includes(kind) ? 'metal' : kind === 'duffel' || kind === 'body' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
   /** Break an empty container up: it is gone for good. */
@@ -689,7 +701,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt);
+    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];

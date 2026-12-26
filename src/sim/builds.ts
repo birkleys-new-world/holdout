@@ -64,11 +64,14 @@ export const BAR_COST: Bill = { plank: 4, nails: 8 }, STAIR_COST: Bill = { plank
 export const FROM_PROPS: Record<PropKind, Bill> = {
   crate: { plank: 3, nails: 4 }, table: { plank: 3, nails: 4 }, chair: { plank: 1, nails: 2 }, shelf: { plank: 3, nails: 4 },
   sofa: { cloth: 3, plank: 1, nails: 2 }, bed: { cloth: 3, scrap: 1, plank: 1 }, barrel: { scrap: 3 }, wreck: { scrap: 6 },
+  dbed: { cloth: 4, scrap: 1, plank: 2 }, toilet: { scrap: 1 }, basin: { scrap: 1 }, bath: { scrap: 3 }, coffee: { plank: 2, nails: 2 }, armchair: { cloth: 2, plank: 1, nails: 2 }, plant: { plank: 1 }, hay: { cloth: 1 },
 };
 const FROM_BOXES: Partial<Record<ContainerKind, Bill>> = {
   cabinet: { plank: 3, nails: 5 }, cupboard: { plank: 3, nails: 5 }, dresser: { plank: 3, nails: 5 }, wardrobe: { plank: 5, nails: 6 }, crate: { plank: 3, nails: 4 },
   fridge: { scrap: 4 }, medcab: { scrap: 2 }, locker: { scrap: 3 }, toolbox: { scrap: 3, nails: 6 }, goods: { scrap: 3 }, gunlocker: { scrap: 5 }, ammobox: { scrap: 2 },
   duffel: { cloth: 2 }, airdrop: { scrap: 5, cloth: 3 }, bench: { plank: 4, nails: 4 },
+  nightstand: { plank: 2, nails: 2 }, desk: { plank: 3, nails: 4 }, bookcase: { plank: 4, nails: 4 }, tvstand: { plank: 2, scrap: 1 }, filing: { scrap: 3 }, stove: { scrap: 4 }, sink: { scrap: 2, plank: 1 }, washer: { scrap: 4 },
+  bin: { scrap: 1 }, register: { plank: 2, scrap: 1 }, cooler: { scrap: 4 }, vending: { scrap: 5 }, mailbox: { scrap: 1 },
 };
 /** What an emptied container can be broken down into, if anything. */
 export const strippable = (c: Container): Bill | undefined => c.searched && !c.gone && !c.items.length ? FROM_BOXES[c.kind] : undefined;
