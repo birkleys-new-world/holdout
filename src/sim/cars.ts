@@ -3,7 +3,7 @@
 // body of its own and moves here. The driver's browser runs the same driving code ahead of the server and is corrected (net/replica.ts).
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { GROUPS } from './config.ts';
+import { GROUPS, isBig } from './config.ts';
 import { letGo } from './carry.ts';
 import { consume, countOf, makeItem, rareFinds, rollLoot, type Item, type ItemId } from './items.ts';
 import type { Bill } from './builds.ts';
@@ -344,11 +344,11 @@ export class Cars {
     for (const z of [...sim.zombies]) {
       if (level(z.x) || z.high > 1.2 || Math.abs(z.x - m.x) > 3.2 || Math.abs(z.z - m.z) > 3.2) continue; const q = near(z.x, z.z, 0.42); if (!q) continue;
       const p = spot({ x: 0, z: 0, yaw: m.yaw }, q[0], q[1]), sx = m.vx + m.w * p.z, sz = m.vz - m.w * p.x, l = Math.hypot(p.x, p.z) + 0.01, s = Math.hypot(sx, sz), into = (sx * p.x + sz * p.z) / l; if (into < 0.6) continue;
-      const kg = z.type === 'brute' ? 230 : 75, last = m.hit.get(z.id) ?? -999; if (s < 2.6) { const k = 1 - kg / CAR.mass * dt60 * 6; m.vx *= k; m.vz *= k; continue; } // too slow to do more than shove it
+      const kg = isBig(z.type) ? 230 : 75, last = m.hit.get(z.id) ?? -999; if (s < 2.6) { const k = 1 - kg / CAR.mass * dt60 * 6; m.vx *= k; m.vz *= k; continue; } // too slow to do more than shove it
       if (sim.tick - last < 24) continue; m.hit.set(z.id, sim.tick); if (m.hit.size > 80) for (const [i, t] of m.hit) if (sim.tick - t > 60) m.hit.delete(i);
       const f = CAR.mass / (CAR.mass + kg * 1.6); m.vx *= f; m.vz *= f; m.w += (q[0] > 0 ? 1 : -1) * -0.04 * s * kg / 75 * 0.3; dir.set(sx / s, 0.35, sz / s); sim.shooter = by?.id ?? 0;
       sim.emit({ t: 'sound', id: 'thump', x: z.x, z: z.z }); this.hurt(c, s * s * kg / 75 * 0.011, q[1] > 1.2, by?.id);
-      const dmg = s * s * 1.55 * (z.crawl ? 1.5 : 1); damageZombie(sim, z, z.crawl ? P.chest : P.pelvis, dmg, dir, 45 * s, false); if (z.alive) { staggerZombie(z, z.type === 'brute' ? 0.5 : 1.6, dir.x * s * kg * 0.9, dir.z * s * kg * 0.9); if (z.alive && s > 6) { damageZombie(sim, z, this.r.next() < 0.5 ? P.shinL : P.shinR, dmg, dir, 45 * s, false); } } sim.shooter = 0;
+      const dmg = s * s * 1.55 * (z.crawl ? 1.5 : 1); damageZombie(sim, z, z.crawl ? P.chest : P.pelvis, dmg, dir, 45 * s, false); if (z.alive) { staggerZombie(z, isBig(z.type) ? 0.5 : 1.6, dir.x * s * kg * 0.9, dir.z * s * kg * 0.9); if (z.alive && s > 6) { damageZombie(sim, z, this.r.next() < 0.5 ? P.shinL : P.shinR, dmg, dir, 45 * s, false); } } sim.shooter = 0;
     }
     if (v > 2.5) for (const o of sim.players.values()) if (o.car < 0 && o.alive && !level(o.x) && o.high < 1.2) { const q = near(o.x, o.z, 0.35); if (!q || sim.tick - (m.hit.get(-o.id) ?? -999) < 40) continue; m.hit.set(-o.id, sim.tick); o.fallen = Math.max(o.fallen, 1.2); sim.hurtPlayer(o, (v - 2) * 2.6, 0.1, m.vx / v, m.vz / v, 'low'); }
   }
@@ -356,7 +356,7 @@ export class Cars {
   reach(p: Player, x: number, z: number) { const c = this.sim.cars[p.car]; return c ? this.side(c.m ? { ...c, x: c.m.x, z: c.m.z, yaw: c.m.yaw } : c, x, z) + 0.12 : 1e9; }
   /** A blow at somebody inside: the glass first, then they can get at you. Plates over the doors keep some of it out. */
   claw(p: Player, z: Zombie, dmg: number) {
-    const { sim } = this, c = sim.cars[p.car]; if (!c) return; sim.emit({ t: 'bash', x: z.x, z: z.z, mat: 'metal' }); this.hurt(c, dmg * 0.16 * (z.type === 'brute' ? 2.2 : 1));
+    const { sim } = this, c = sim.cars[p.car]; if (!c) return; sim.emit({ t: 'bash', x: z.x, z: z.z, mat: 'metal' }); this.hurt(c, dmg * 0.16 * (isBig(z.type) ? 2.2 : 1));
     if (c.glass > 0) { c.glass = Math.max(0, c.glass - dmg * 0.5 * (1 - CAR.plate * c.plates)); this.mark(c); if (c.glass <= 0) sim.emit({ t: 'glass', x: p.x, y: 1.1, z: p.z, axis: 'x', len: 1.4, dx: 0, dz: 0 }); return; }
     if (this.r.next() > c.plates * 0.17) sim.hurtPlayer(p, dmg * 0.5, 0.12, 0, 0, 'bite');
   }

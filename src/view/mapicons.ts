@@ -1,7 +1,7 @@
 // Small pictures for the map and the compass, drawn in a 24 x 24 box. Holes are cut with the even-odd rule.
 import type { MarkKind } from '../sim/atlas.ts';
 
-export type Icon = MarkKind | 'drop' | 'radio' | 'car';
+export type Icon = MarkKind | 'drop' | 'radio' | 'car' | 'mission';
 export const ICONS: Record<Icon, { d: string; ink: string }> = {
   home: { ink: '#2c5a7a', d: 'M3 11 12 3l9 8v10h-6v-6H9v6H3z' },
   stash: { ink: '#76552a', d: 'M4 5h16l1 4.5H3zM3 11h7v3h4v-3h7v9H3z' },
@@ -14,6 +14,7 @@ export const ICONS: Record<Icon, { d: string; ink: string }> = {
   pin: { ink: '#5c4270', d: 'M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
   drop: { ink: '#b5501f', d: 'M2 11C2 5 6.5 2 12 2s10 3 10 9l-5-1.5-5 1.5-5-1.5zM8 16h8v6H8zM5 11.8l1-.3 4 4H8.6zM19 11.8l-1-.3-4 4h1.4z' },
   car: { ink: '#7a3b2a', d: 'M2 13l2-1.5L6.5 7h9l3.5 4.5 3 1V17h-2.2a2.6 2.6 0 0 1-5.2 0H9.4a2.6 2.6 0 0 1-5.2 0H2zM7.5 8.6 6 11.5h4.6V8.6zM12.2 8.6v2.9h4.4l-2-2.9z' },
+  mission: { ink: '#8e1f16', d: 'M12 1.5 22.5 12 12 22.5 1.5 12zM10.7 6.5v7h2.6v-7zM10.7 15.2v2.5h2.6v-2.5z' },
   radio: { ink: '#3f5a48', d: 'M6 8h12v14H6zM15 1h2v7h-2zM8.5 10.5v4h7v-4zM8.5 17v2h7v-2z' },
 };
 const paths = new Map<Icon, Path2D>();

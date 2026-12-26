@@ -2,6 +2,7 @@
 // To add a tool, add a button to a section; the search finds it by itself. What each one does is in src/sim/dev.ts.
 import { WEAPONS } from '../sim/config.ts';
 import { ITEMS, type ItemId } from '../sim/items.ts';
+import { KINDS, MISSIONS } from '../sim/missions.ts';
 import type { DevOp } from '../sim/dev.ts';
 import type { Cmd } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -51,6 +52,11 @@ const SECTIONS: Section[] = [
     ['Bring a car to me', [T('Working car', 'car', 'good'), T('Broken car', 'car', 'broken'), T('Dead car', 'car', 'dead'), T('Parts for repairs', 'car', 'parts')]],
     ['Nearest car', [T('Get in', 'car', 'in'), T('Fix everything', 'car', 'fix'), T('Pop a tire', 'car', 'pop'), T('Fill the tank', 'car', 'fill'), T('Empty the tank', 'car', 'empty'), T('Break the glass', 'car', 'glass'), T('Damage it', 'car', 'hurt'), T('4 plates', 'car', 'plates')]],
     ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
+  { name: 'Missions', words: 'quest job radio strongbox medicine relay nest siren butcher', note: 'Normally: tap E at a radio to hear one, and again to take it. "Take on" skips that, whatever the day.', groups: [
+    ['Take on', KINDS.map(k => T(MISSIONS[k].name, 'mission', k))],
+    ['The one you have', [T('Go close to it', 'mission', 'near'), T('Go right to it', 'mission', 'go'), T('Go where it ends', 'mission', 'end'), T('Almost done', 'mission', 'almost'), T('Win it', 'mission', 'win'), T('Fail it', 'mission', 'fail'), T('Deadline in 6 seconds', 'mission', 'last'), T('Forget it', 'mission', 'none')]],
+    ['Carry the crate with a test friend (playing alone)', [T('Friend takes the other end', 'friend', 'crate'), T('Friend leads', 'friend', 'lead'), T('Send away', 'friend', 'none')]],
+    ['Try it', [T('Go to a radio with something new', 'mission', 'radio'), T('Butcher comes for you', 'spawn', 'butcher', 1), T('Working car', 'car', 'good')]]] },
   { name: 'Fire and explosions', words: 'burn blast grenade', groups: [
     ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
     ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],

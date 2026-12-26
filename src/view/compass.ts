@@ -25,6 +25,7 @@ export class Compass {
     const px = flat(p.x), l: { b: number; d: number; icon?: Icon; ink?: string; keep?: boolean }[] = [], add = (o: { x: number; z: number }, icon?: Icon, ink?: string, keep = false) => { const dx = flat(o.x) - px, dz = o.z - p.z, d = Math.hypot(dx, dz); if (d > 5) l.push({ b: Math.atan2(dx, -dz), d, icon, ink, keep }); };
     for (const m of sim.atlas.marks) add(m, m.kind, TEAM[m.p]?.ink, m.kind === 'home');
     if (sim.dropMark && !sim.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === sim.dropMark!.x)) add(sim.dropMark, 'drop');
+    if (sim.missions.cur) add(sim.missions.goal(sim.missions.cur), 'mission', undefined, true);
     if (lost(sim).length && sim.radios.length) add(sim.radios.reduce((a, b) => Math.hypot(b.x - px, b.z - p.z) < Math.hypot(a.x - px, a.z - p.z) ? b : a), 'radio');
     for (const q of sim.players.values()) if (q !== p && q.alive && !q.away) add(q, undefined, TEAM[q.id]?.ink);
     // Far ones first, so the nearest lie on top. Home waits at the end of the strip when it is behind you.

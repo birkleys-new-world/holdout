@@ -3,7 +3,7 @@
 import { applyStoryWire, endStory, markRead, pick } from '../sim/story.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { GROUPS, TICK, ZOMBIES } from '../sim/config.ts';
+import { GROUPS, isBig, TICK, ZOMBIES } from '../sim/config.ts';
 import { launch, stepProjectiles } from '../sim/ballistics.ts';
 import { uidsFrom } from '../sim/items.ts';
 import { tow } from '../sim/carry.ts';
@@ -52,7 +52,7 @@ export class Replica {
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) { s.roof.gone = true; sim.floors.collapse(s); } } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
-    for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m);
+    for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m); sim.missions.sync(f.mi);
     applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, c: f.c, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
@@ -110,7 +110,7 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!a, k, m);
-    if (o.m) sim.atlas.sync(o.m); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
+    if (o.m) sim.atlas.sync(o.m); if (o.mi) sim.missions.sync(o.mi); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
@@ -258,7 +258,7 @@ export class Replica {
     }
   }
   private add(s: ZState): Zombie {
-    const { sim } = this, rad = s.type === 'brute' ? 0.36 : 0.25, body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(s.x, 0.9, s.z));
+    const { sim } = this, rad = isBig(s.type) ? 0.36 : 0.25, body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(s.x, 0.9, s.z));
     const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setCollisionGroups(GROUPS.zombie), body);
     const z = { id: s.id, type: s.type, alive: true, horde: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
     sim.zombies.push(z); this.byId.set(s.id, z); return z;

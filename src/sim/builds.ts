@@ -1,7 +1,7 @@
 // Base building: what furniture breaks down into, what a workbench makes of it, and the defences you put up around a house.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { CELL, GROUPS } from './config.ts';
+import { CELL, GROUPS, isBig } from './config.ts';
 import { consume, countOf, makeItem, stash, type ContainerKind, type Item, type ItemId } from './items.ts';
 import { bit, P } from './rig.ts';
 import type { Container, PropKind, Sim } from './sim.ts';
@@ -216,7 +216,7 @@ export class Builds {
   tread(z: Zombie, dt: number) {
     const b = this.at.get(cellAt(z.x, z.z)), { sim } = this; if (!b) return;
     if (b.kind === 'wire' && z.type === 'crawler') return; // under it
-    if (b.kind === 'wire') this.damage(b, dt * (z.type === 'brute' ? 30 : 6));
+    if (b.kind === 'wire') this.damage(b, dt * (isBig(z.type) ? 30 : 6));
     else if (b.kind === 'cans') { if (sim.time - b.rang > 5) { b.rang = sim.time; sim.emit({ t: 'cans', x: b.x, z: b.z }); } }
     else if (b.kind === 'spikes' && (sim.tick + z.id) % 24 === 0) {
       const legs = [P.shinL, P.shinR].filter(q => z.mask & bit(q));

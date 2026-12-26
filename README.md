@@ -83,7 +83,8 @@ The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to
 
 ### Phase 5: world and polish
 - Vehicles (done): over half the cars are dead for good but can be stripped, nearly all the rest need repairs, and about one in a hundred just runs. Hold E at a car for its trunk and repairs (engine, battery, each tire, fuel, steel plates), tap E to get in once it runs, up to four of you. W and S drive, A and D steer, Space is the handbrake, F the headlights, V the horn; passengers can shoot. Tires pop on spikes, wire, bullets and hard crashes; weak walls give way to a fast car; every zombie you hit slows you and wears the car; at zero it burns and blows up with most of its trunk. Every number for how it drives and what it survives is in `CAR` at the top of `src/sim/cars.ts`, repairs in `JOBS`; the looks are in `src/view/cars.ts`.
-- More building types, missions
+- Missions (done): six kinds, a new one at most every two days. Tap E at any radio to hear one, tap again to take it, and be done by nightfall the next day. The strongbox (it has an alarm), heavy medicine (carry the crate, faster with a friend at the other end, or put it in a car), dead air (guard a relay), and three hard ones: the nest, the siren and the Butcher. Failing loses the reward; on the hard ones, or from day 6 on, the next night is also worse. Rules, places and rewards are in `src/sim/missions.ts`
+- More building types
 - Settings menu: sound, graphics, camera, holding or pressing, every key, and a search bar (done)
 - Better characters and animation
 - Desktop build for distribution

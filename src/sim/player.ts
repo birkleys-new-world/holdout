@@ -2,7 +2,7 @@ import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
-import { ATTACH, BOUND, GROUPS, HANDS, PLAYER, STRIDE, type AttId } from './config.ts';
+import { ATTACH, BOUND, GROUPS, HANDS, isBig, PLAYER, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
@@ -19,6 +19,7 @@ import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
+import { Missions, MISSION, type Task } from './missions.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
@@ -46,7 +47,7 @@ export const emptyInput = (): PlayerInput => ({
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
-export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame }
+export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank } | { kind: 'car'; c: Car }
   | { kind: 'rope'; u: Built; up: boolean } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
 
@@ -77,7 +78,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -367,7 +368,8 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   }
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
   for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && q.car < 0 && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
-  for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.5);
+  if (sim.missions.helping(p)) return null; const task = sim.missions.task(p); if (task && (task.act === 'put' || task.act === 'load')) return { kind: 'task', k: task }; if (task) consider(task.x, task.z, () => ({ kind: 'task', k: task }), -0.7); // both hands full: nothing else to do
+  for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.1);
   for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
   if (sim.fire.flames.size) { const f = sim.fire.nearest(p.x, p.z, 1.9); if (f) consider(f.x, f.z, () => ({ kind: 'flame', f }), -0.15); }
   for (const u of sim.builds.list.values()) if (u.kind === 'rope') {
@@ -443,7 +445,7 @@ export function throwNade(sim: Sim, id: number, owner: number, x: number, y: num
 /** An unaware zombie in front of you, close, with its back turned (or crawling): one you can kill quietly. */
 export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: boolean }): Zombie | null {
   for (const z of sim.zombies) {
-    if (z.aware || z.climb || ((z.type === 'brute' || z.mask & HELMET) && !m.brute)) continue;
+    if (z.aware || z.climb || z.type === 'butcher' || ((isBig(z.type) || z.mask & HELMET) && !m.brute)) continue;
     const dx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d > m.reach + 0.2 || Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 0.9) continue;
     const behind = Math.abs(wrap(Math.atan2(-dx, -dz) - z.yaw)) > 1.75;
@@ -593,7 +595,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const ha = handling(g), brl = g.def.barrel + ha.long;
   let rate = g.def.turnRate * ha.turn * (1 - 0.3 * p.ads * ha.aimTurn) * (1 - 0.35 * p.pain) * (1 - 0.3 * heavy);
   if (p.prone > 0.3) rate = Math.min(rate, 1.8);
-  if (p.carry) rate *= CARRY.turn;
+  const laden = sim.missions.hauling(p); if (p.carry || laden) rate *= CARRY.turn;
   if (p.stumble > 0 || fallen) rate *= 0.3;
   const spin = rate * 6.5 * (1 - 0.3 * heavy);
   const err = wrap(p.aimYaw - p.yaw), ae = Math.abs(err);
@@ -601,23 +603,23 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.yaw = wrap(p.yaw + p.yawVel * dt);
 
   // Stance
-  const sat = dragged(p), hauling = dragging(sim, p), oneArm = !!p.carry && !sat; // sat: being dragged, both hands free. hauling: doing the dragging, none free
+  const sat = dragged(p), hauling = laden || dragging(sim, p), oneArm = !!p.carry && !sat; // sat: being dragged, both hands free. hauling: doing the dragging, none free
   const moving = Math.hypot(inp.mx, inp.mz) > 0.1;
   const fwd = moving ? (inp.mx * Math.sin(p.yaw) + inp.mz * Math.cos(p.yaw)) / Math.hypot(inp.mx, inp.mz) : 0;
   if (p.stamina <= 0) p.winded = true;
   if (p.stamina > 30) p.winded = false;
-  const wantProne = fallen || (inp.prone && !p.climb && !p.carry);
+  const wantProne = fallen || (inp.prone && !p.climb && !p.carry && !laden);
   p.prone = approach(p.prone, wantProne ? 1 : 0, dt * (fallen ? 5 : wantProne ? 1.15 : 0.95));
   const shifting = p.prone > 0.02 && p.prone < 0.98, upright = p.prone < 0.02, busy = shifting || fallen || p.stumble > 0;
-  const sprinting = inp.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy && !p.carry && ill.leg < INJURY.noSprint;
+  const sprinting = inp.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy && !p.carry && !laden && ill.leg < INJURY.noSprint;
   p.crouch = approach(p.crouch, sat || (inp.crouch && !sprinting && !wantProne) ? 1 : 0, dt * 5);
-  p.ads = approach(p.ads, inp.ads && !oneArm && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim * (1 - INJURY.arm.aim * ill.arm));
+  p.ads = approach(p.ads, inp.ads && !oneArm && !laden && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim * (1 - INJURY.arm.aim * ill.arm));
   p.ready = approach(p.ready, sprinting || p.climb || busy || hauling ? 0 : 1, dt * (sprinting || busy ? 8 : 4));
   p.stamina = sim.dev.stamina ? PLAYER.stamina : clamp(p.stamina + dt * (sprinting ? -11 * (1 + heavy * 0.8) * (1 + INJURY.body.drain * ill.body) : (moving ? 7 : 13) * (1 - 0.35 * heavy) * (1 - INJURY.body.rest * ill.body)), 0, PLAYER.stamina);
 
   // Leaning: head and gun move out to the side while the feet stay behind cover. Never through a wall.
   const reachOut = (PLAYER.lean + (PLAYER.leanCrouch - PLAYER.lean) * p.crouch) * (1 - 0.75 * p.prone);
-  let lt = sprinting || p.climb || busy || p.carry ? 0 : clamp(inp.lean, -1, 1) * reachOut;
+  let lt = sprinting || p.climb || busy || p.carry || laden ? 0 : clamp(inp.lean, -1, 1) * reachOut;
   if (lt) {
     const sd = Math.sign(lt), hit = sim.castRay(p.x, eyeY(p) - 0.2, p.z, -Math.cos(p.yaw) * sd, 0, Math.sin(p.yaw) * sd, Math.abs(lt) + 0.17, GROUPS.qBullet);
     if (hit) lt = sd * Math.max(0, hit.timeOfImpact - 0.17);
@@ -641,7 +643,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (shifting) max *= 0.3;
     }
     max *= (1 - 0.12 * heavy) * g.def.weight * (0.72 + 0.28 * clamp(p.hp / 60, 0, 1)) * (fwd < -0.2 ? 0.75 : 1) * (1 - INJURY.leg.speed * ill.leg) * (legsBroken(p) > 1 ? 1 - (1 - INJURY.leg.both) * (p.numb > 0 ? INJURY.dull : 1) : 1);
-    if (p.carry > 0) max = Math.min(max, hauling ? CARRY.drag : CARRY.assist);
+    if (laden) max = Math.min(max, p.carry > 0 ? MISSION.pair : MISSION.laden); else if (p.carry > 0) max = Math.min(max, hauling ? CARRY.drag : CARRY.assist);
     if (Math.abs(p.lean) > 0.05) max *= 0.75;
     if (p.stumble > 0) max *= 0.4;
     if (fallen) max = 0;
@@ -669,7 +671,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });
-  if (hit('vault') && p.carry) { if (sim.auth) decide(sim, () => letGo(sim, p)); else p.carry = 0; }
+  if (hit('vault') && laden && p.carry >= 0) { if (sim.auth) decide(sim, () => sim.missions.release(p)); }
+  else if (hit('vault') && p.carry) { if (sim.auth) decide(sim, () => letGo(sim, p)); else p.carry = 0; }
   else if (hit('vault') && !p.climb && upright && !busy) tryVault(sim, p, moving ? inp.mx : Math.sin(p.yaw), moving ? inp.mz : Math.cos(p.yaw));
 
   // Gun geometry: where the barrel really points, including lag, sway and recoil.
@@ -768,7 +771,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         // Out in the open it is a fight: the head only when it is reeling or down, the body otherwise.
         const head = z.stagger > 0 || z.crawl || z.flinch > 0.5;
         damageZombie(sim, z, head ? PART.head : PART.chest, mel.dmg, dir, 60, false);
-        if (z.alive) staggerZombie(z, z.type === 'brute' ? mel.stun * 0.2 : mel.stun, dir.x * 200, dir.z * 200);
+        if (z.alive) staggerZombie(z, isBig(z.type) ? mel.stun * 0.2 : mel.stun, dir.x * 200, dir.z * 200);
         sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: p.id });
         sim.noise(p.x, p.z, 4);
       }
@@ -781,7 +784,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     for (const z of sim.zombies) {
       const zx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, zz = z.z - p.z, d = Math.hypot(zx, zz) + 0.01;
       if (d > 1.65 || Math.abs(wrap(Math.atan2(zx, zz) - p.yaw)) > 1.1) continue;
-      if (sim.auth) staggerZombie(z, z.type === 'brute' ? 0.2 : 1.1, zx / d * 360, zz / d * 360);
+      if (sim.auth) staggerZombie(z, isBig(z.type) ? 0.2 : 1.1, zx / d * 360, zz / d * 360);
       if (++n >= 5) break;
     }
     if (!n) decide(sim, () => smash(sim, p, 0.95));
@@ -846,10 +849,12 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         p.useT = -1; if (sim.auth) decide(sim, () => hold(sim, by, by === p ? it.q : p)); else p.carry = by === p ? it.q.id : -by.id;
       }
       if (c) { p.action = { kind: 'treat', t: 0, dur: CARE[c].time * HELPING, who: it.q, note: c }; p.reload = null; snd(sim, p, 'bandage'); }
+    } else if (it.kind === 'task') {
+      if (held || ((it.k.act === 'put' || it.k.act === 'share') && hit('use'))) { p.action = { kind: 'task', t: 0, dur: Missions.time[it.k.act], note: it.k.act }; p.reload = null; if (it.k.act !== 'work') p.useT = -1; else if (first) snd(sim, p, 'click'); }
     } else if (it.kind === 'radio') {
       if (hit('use')) {
         p.useT = -1;
-        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim)) say(sim, p, 'Nobody needs rescuing');
+        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim) && sim.missions.onAir() === 'quiet') say(sim, p, 'Nothing but static. Try again another day');
         else { p.action = { kind: 'radio', t: 0, dur: 2.5, r: it.r }; p.reload = null; snd(sim, p, 'click'); }
       }
     } else if (it.kind === 'note') {
@@ -899,7 +904,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps', q = a.who;
+    const a = p.action, hold = a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
@@ -960,7 +965,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         }
         case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); if (sim.auth) sim.atlas.searched(a.box!.id); p.open = a.box!.id; break;
         case 'revive': q!.down = q!.helped = 0; q!.hp = 35; for (const w of WOUNDS) q![w] = Math.min(q![w], INJURY.broken - 1); sim.emit({ t: 'up', p: q!.id, by: p.id }); break;
-        case 'radio': startCall(sim, a.r!); break;
+        case 'radio': if (lost(sim).length || readyEnding(sim)) startCall(sim, a.r!); else sim.missions.listen(a.r!, p); break;
+        case 'task': sim.missions.act(p, a.note!); break;
         case 'read': markRead(sim, a.note!, p.id); break;
       } });
       if (a.kind === 'repack' && nextRound(p.inv)) p.action = { kind: 'repack', t: 0, dur: UPKEEP.round }; // on to the next round

@@ -1,5 +1,6 @@
 // What travels between the server and the browsers. Lobby talk and input are JSON text; snapshots are binary with a JSON tail for rare changes.
 import { isMark, type AtlasWire } from '../sim/atlas.ts';
+import type { MissionWire } from '../sim/missions.ts';
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
 import { WOUNDS } from '../sim/injuries.ts';
@@ -9,7 +10,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 22;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 23;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -151,7 +152,7 @@ export function unpackPublic(p: Player, o: Public) {
 
 // --- zombies ---
 export interface ZState { id: number; type: ZType; crawl: boolean; climbing: boolean; burning: boolean; x: number; z: number; high: number; yaw: number; phase: number; gait: number; raise: number; attackT: number; stagger: number; flinch: number; fdx: number; fdz: number; twist: number; mask: number; climb: number; hp: number }
-const TYPES: ZType[] = ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored'], TAU = Math.PI * 2;
+const TYPES: ZType[] = ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored', 'butcher'], TAU = Math.PI * 2;
 export function writeZombie(w: Writer, z: Sim['zombies'][number], full: number) {
   w.u32(z.id); w.u8(TYPES.indexOf(z.type) | (z.crawl ? 8 : 0) | (z.climb ? 16 : 0) | (z.fire > 0 ? 32 : 0)); w.f32(z.x); w.f32(z.z); w.u8(Math.min(255, Math.round(z.high * 32))); w.i16(z.yaw * 10000); w.unit(((z.phase % TAU) + TAU) % TAU / TAU);
   w.unit(z.gait / 2); w.unit(z.raise); w.unit(z.attackT / 2); w.unit(z.staggerAmt); w.unit(z.flinchAmt); w.i8(Math.round(z.fdx * 100)); w.i8(Math.round(z.fdz * 100)); w.i8(Math.round(z.twist * 60)); w.u16(z.mask); w.unit(z.climb?.t ?? 0); w.unit(z.hp / full);
@@ -175,9 +176,9 @@ export interface Tail {
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
-  /** the squad's map, whole, when it changed */ m?: AtlasWire;
+  /** the squad's map, whole, when it changed */ m?: AtlasWire; /** the mission, the same way */ mi?: MissionWire;
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

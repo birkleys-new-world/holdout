@@ -8,18 +8,20 @@ import { gunOf, pickUp, type Player } from './player.ts';
 import type { Sim } from './sim.ts';
 import { POWER } from './builds.ts';
 import { FIRE } from './fire.ts';
-import { canCarry, hold, legsBroken, letGo } from './carry.ts';
+import { canCarry, canShare, share, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
 import { canJam, JAM } from './upkeep.ts';
 import { SPECIALS, specialOf } from './nights.ts';
+import { MISSIONS, type MissionKind } from './missions.ts';
 import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellX, cellZ } from './structures.ts';
 
-export type DevOp = 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
+const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
   const n = Number(a ?? 1);
   switch (op) {
@@ -82,6 +84,10 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       if (!q) { q = sim.addPlayer([2, 3, 4, 1].find(i => !sim.players.has(i))!); sim.bots.add(q.id); q.name = 'Test friend'; }
       letGo(sim, p); letGo(sim, q); if (!q.alive || q.down || Math.hypot(q.x - p.x, q.z - p.z) > 1.6) { q.alive = true; q.down = 0; sim.teleport(q, p.x + Math.cos(p.yaw), p.z - Math.sin(p.yaw)); }
       unhurt(q); q.hp = 100; q.bleed = 0; if (a === 'leg' || a === 'legs') q.wLegL = 85; if (a === 'legs') q.wLegR = 85;
+      if (a === 'crate' || a === 'lead') { // the medicine crate between the two of you: they have the other end, or lead
+        const M = sim.missions; if (M.cur?.kind !== 'haul' && !M.force('haul')) break; const [by, o] = a === 'lead' ? [q, p] : [p, q];
+        p.wLegL = p.wLegR = 0; M.cur!.car = -1; M.cur!.by = by.id; M.ver++; if (canShare(by, o)) share(sim, by, o);
+      }
       if (a === 'helper') { if (!legsBroken(p)) p.wLegL = 85; if (canCarry(q, p)) hold(sim, q, p); }
       break;
     }
@@ -163,6 +169,16 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'tp': sim.teleport(p, n, b ?? 0); break;
+    case 'mission': { // take one on at once, or see to the one you have
+      const M = sim.missions, say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), m = M.cur;
+      if (isMission(a)) { if (!M.force(a)) say('No place for it here. Add land all round, under Map, and try again'); break; }
+      if (a === 'radio') { const r = sim.radios.slice().sort((x, y) => Math.hypot(x.x - flat(p.x), x.z - p.z) - Math.hypot(y.x - flat(p.x), y.z - p.z))[0]; M.next = Math.min(M.next, sim.day); M.ver++; if (r) sim.teleport(p, r.x, r.z + 1.2); break; }
+      if (!m) { say('No mission right now'); break; }
+      const at = a === 'end' ? M.goal(m) : M.where(m); // 'go', 'near' and 'end' take you there, with the crate if you have it
+      if (a === 'go' || a === 'near' || a === 'end') { const mine = M.hauling(p), s = a === 'near' ? sim.findSpot(at.x, at.z, 32, 40) ?? at : at; sim.teleport(p, s.x + (a === 'go' ? 1.2 : 0), s.z + (a === 'go' ? 0.8 : 0)); if (mine) { m.by = p.id; M.ver++; } }
+      else if (a === 'almost') { if (m.kind === 'butcher') { const z = sim.zombies.find(z => z.type === 'butcher'); if (z) z.hp = m.hp = 60; else say('Go near it first'); } else if (m.kind === 'haul') { m.by = p.id; m.car = -1; const r = sim.radios[m.r], s = sim.findSpot(r.x, r.z, 24, 34); if (s) { sim.teleport(p, s.x, s.z); m.by = p.id; } } else { if (m.kind === 'relay') m.on = true; m.t = m.need - 2; } M.ver++; }
+      else if (a === 'win') M.finish(); else if (a === 'fail') M.fail(); else if (a === 'last') { m.due = sim.day; if (sim.phase === 'night') sim.startDay(); sim.phaseT = Math.min(sim.phaseT, 6); M.ver++; } else if (a === 'none') M.drop(); break;
+    }
     case 'drop': sim.drop = null; sim.callDrop(); break;
   }
 }

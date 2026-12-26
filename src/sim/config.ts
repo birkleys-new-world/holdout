@@ -127,7 +127,9 @@ export const PLAYER = {
   eye: 1.6, eyeCrouch: 0.85, eyeProne: 0.4, gunY: 1.38, gunYCrouch: 0.88, gunYProne: 0.3,
 };
 
-export type ZType = 'walker' | 'runner' | 'brute' | 'screamer' | 'crawler' | 'armored';
+export type ZType = 'walker' | 'runner' | 'brute' | 'screamer' | 'crawler' | 'armored' | 'butcher';
+/** The ones that break walls, shrug off shoves and can't climb through windows. */
+export const isBig = (t: ZType) => t === 'brute' || t === 'butcher';
 export const ZOMBIES: Record<ZType, {
   hp: number; head: number; limb: number; speed: [number, number]; scale: number;
   dmg: number; reach: number; structure: number; mass: number; attack: number;
@@ -138,6 +140,7 @@ export const ZOMBIES: Record<ZType, {
   screamer: { hp: 75, head: 25, limb: 34, speed: [1.5, 1.9],  scale: 1.04, dmg: 5,  reach: 1.0,  structure: 5,  mass: 58,  attack: 2.0 },
   crawler:  { hp: 80, head: 28, limb: 40, speed: [2.3, 2.8],  scale: 0.95, dmg: 10, reach: 1.05, structure: 9,  mass: 60,  attack: 0.8 },
   armored:  { hp: 170, head: 30, limb: 60, speed: [0.95, 1.3], scale: 1.05, dmg: 14, reach: 1.0, structure: 18, mass: 110, attack: 1.05 },
+  butcher:  { hp: 2300, head: 420, limb: 800, speed: [2.2, 2.3], scale: 1.42, dmg: 42, reach: 1.5, structure: 110, mass: 290, attack: 1.25 }, // only one, and only for its mission (missions.ts)
 };
 
 /** The scream: how close it wants you, how far it carries, how near the others must be to go into a frenzy, for how long and how fast, and seconds between screams. */

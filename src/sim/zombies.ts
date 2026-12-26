@@ -3,7 +3,7 @@ import { gunOf, headOf, type Player } from './player.ts';
 import { hasAtt } from './items.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { ARMOR, ATTACH, GROUPS, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
+import { ARMOR, ATTACH, GROUPS, isBig, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
 import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
@@ -51,7 +51,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
   const d = ZOMBIES[type], r = sim.rng;
   const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.9, z)
     .enabledTranslations(true, false, true).lockRotations().setCanSleep(false));
-  const rad = type === 'brute' ? 0.36 : 0.25;
+  const rad = isBig(type) ? 0.36 : 0.25;
   const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setMass(d.mass).setFriction(0).setCollisionGroups(GROUPS.zombie), body);
   const yaw = r.range(-3, 3), id = sim.nextId++;
   const zb: Zombie = {
@@ -179,7 +179,7 @@ function killZombie(sim: Sim, z: Zombie, part: number, dir: Vector3, impulse: nu
   sim.world.removeRigidBody(z.body);
   sim.zombies.splice(sim.zombies.indexOf(z), 1);
   sim.kills++; const by = sim.players.get(sim.shooter); if (by) by.kills++;
-  sim.emit({ t: 'kill', p: sim.shooter, type: z.type, x: z.x, z: z.z, head });
+  sim.emit({ t: 'kill', p: sim.shooter, type: z.type, x: z.x, z: z.z, head }); sim.missions.killed(z);
 }
 
 export function updateZombies(sim: Sim, dt: number) {
@@ -317,7 +317,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
           const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
           if (p.car >= 0) { sim.garage.claw(p, z, dmg); return; }
-          sim.hurtPlayer(p, dmg, z.type === 'brute' ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
+          sim.hurtPlayer(p, dmg, isBig(z.type) ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
           sim.emit({ t: 'sound', id: 'hit', x: p.x, z: p.z });
         }
@@ -369,8 +369,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       const ob = sim.st.obstacle(n), nx = onto(cellX(n), z.x), nz = cellZ(n);
       gx = nx - z.x; gz = nz - z.z; go = true;
       if (ob !== 'free') {
-        const close = Math.hypot(gx, gz) < (z.type === 'brute' ? 0.95 : 0.78);
-        if (close && ob === 'vault' && !z.crawl && z.type !== 'brute') { if (startClimb(sim, z, n)) return; }
+        const close = Math.hypot(gx, gz) < (isBig(z.type) ? 0.95 : 0.78);
+        if (close && ob === 'vault' && !z.crawl && !isBig(z.type)) { if (startClimb(sim, z, n)) return; }
         if (close) { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = n; z.bashProp = -1; turn(Math.atan2(gx, gz), 6); return; }
       } else {
         // Look one cell further ahead for smoother lines.
@@ -481,18 +481,18 @@ function bash(sim: Sim, z: Zombie, dmg: number) {
     return;
   }
   const c = z.bashCell, ob = sim.st.obstacle(c), m = sim.builds.at.get(c);
-  if (m && (m.kind === 'generator' || m.kind === 'flood')) { sim.builds.damage(m, dmg * (z.type === 'brute' ? 2 : 1), dx, dz); sim.emit({ t: 'bash', x: m.x, z: m.z, mat: 'metal' }); return; }
+  if (m && (m.kind === 'generator' || m.kind === 'flood')) { sim.builds.damage(m, dmg * (isBig(z.type) ? 2 : 1), dx, dz); sim.emit({ t: 'bash', x: m.x, z: m.z, mat: 'metal' }); return; }
   if (ob === 'free' || ob === 'solid') return;
   const w = sim.st.windowAt.get(c), door = sim.st.doorAt.get(c), bag = ob === 'vault' && sim.builds.bag(c);
   let mat: Mat = 'wood';
-  if (bag) { mat = 'sandbag'; sim.builds.damage(bag, dmg * (z.type === 'brute' ? 2 : 1), dx, dz); }
+  if (bag) { mat = 'sandbag'; sim.builds.damage(bag, dmg * (isBig(z.type) ? 2 : 1), dx, dz); }
   else if (ob === 'door') { mat = door!.mat; sim.st.damageDoor(door!, dmg, dx, dz); }
   else if (ob === 'boards') {
     sim.st.breakGlass(w!, dx, dz);
     for (let i = w!.boards.length - 1; i >= 0; i--) if (w!.boards[i].alive) { if (w!.boards[i].metal) mat = 'metal'; sim.st.damageBoard(w!, w!.boards[i], dmg, dx, dz); break; }
   } else {
     const col = sim.st.cells.get(c)!, b = col[2] ?? col[1] ?? col[3] ?? col[0];
-    if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (z.type === 'brute' ? 1.6 : 0.2), dx, dz); if (z.type === 'brute') for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }
+    if (b) { mat = b.mat; sim.st.damageBlock(b, dmg * (isBig(z.type) ? 1.6 : 0.2), dx, dz); if (isBig(z.type)) for (const o of [col[0], col[1], col[3]]) if (o) sim.st.damageBlock(o, dmg, dx, dz); }
   }
   sim.emit({ t: 'bash', x: cellX(c), z: cellZ(c), mat });
 }

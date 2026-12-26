@@ -39,15 +39,17 @@ const GEO = {
   // Riot gear: helmet with a visor over the face, and a plate vest over the chest.
   helm: body([[0.27, 0.2, 0.3, 0, 0.085, -0.015, CLOTH, 0.095], [0.25, 0.16, 0.14, 0, -0.03, -0.09, CLOTH, 0.05], [0.215, 0.15, 0.03, 0, -0.005, 0.135, SKIN, 0.013], [0.235, 0.03, 0.05, 0, 0.075, 0.13, DARK, 0.012]]),
   plate: body([[0.43, 0.4, 0.29, 0, -0.01, 0, CLOTH, 0.07], [0.3, 0.26, 0.04, 0, 0.03, 0.15, DARK, 0.015], [0.24, 0.07, 0.02, 0, 0.1, 0.175, SKIN, 0.008], [0.34, 0.09, 0.06, 0, -0.14, 0.15, DARK, 0.02], [0.26, 0.09, 0.02, 0, 0.06, -0.15, SKIN, 0.008], [0.16, 0.07, 0.17, 0.23, 0.17, 0, DARK, 0.03], [0.16, 0.07, 0.17, -0.23, 0.17, 0, DARK, 0.03]]),
+  apron: body([[0.36, 0.5, 0.05, 0, -0.16, 0.13, CLOTH, 0.02], [0.4, 0.36, 0.04, 0, -0.5, 0.15, CLOTH, 0.02], [0.05, 0.3, 0.27, 0.12, 0.13, 0, DARK, 0.015], [0.05, 0.3, 0.27, -0.12, 0.13, 0, DARK, 0.015], [0.42, 0.06, 0.27, 0, -0.18, 0, DARK, 0.02], [0.05, 0.24, 0.02, 0.15, -0.3, 0.17, SKIN, 0.008], [0.04, 0.2, 0.02, 0.07, -0.29, 0.17, SKIN, 0.008]]), // the Butcher's
 };
+const APRON = { cloth: new THREE.Color(0x5b1512), skin: new THREE.Color(0x9a9d9c), pants: new THREE.Color(0x1a1210) };
 const WORN: [number, number, keyof typeof GEO][] = [[HELMET, P.head, 'helm'], [VEST, P.chest, 'plate']];
 const GEAR = { cloth: new THREE.Color(0x232a33), skin: new THREE.Color(0x9aa0a2), pants: new THREE.Color(0x0d0f12) };
-const WIDE: Record<ZType, number> = { walker: 1, runner: 0.92, brute: 1.28, screamer: 0.8, crawler: 0.9, armored: 1.1 };
+const WIDE: Record<ZType, number> = { walker: 1, runner: 0.92, brute: 1.28, screamer: 0.8, crawler: 0.9, armored: 1.1, butcher: 1.32 };
 const SLOT: [keyof typeof GEO][] = [['head'], ['chest'], ['pelvis'], ['uarm'], ['farm'], ['uarm'], ['farm'], ['thigh'], ['shin'], ['thigh'], ['shin']];
 const CAP = 330;
 const m4 = new THREE.Matrix4(), s3 = new THREE.Vector3(), c1 = new THREE.Color();
 
-interface Look { cloth: THREE.Color; pants: THREE.Color; skin: THREE.Color; blood: number }
+interface Look { cloth: THREE.Color; pants: THREE.Color; skin: THREE.Color; blood: number; apron?: boolean }
 const looks = new Map<number, Look>();
 function lookOf(seed: number, type: string): Look {
   let l = looks.get(seed);
@@ -57,6 +59,7 @@ function lookOf(seed: number, type: string): Look {
     const pants = new THREE.Color(r.pick([0x2b303a, 0x39322a, 0x2d3329, 0x44403a, 0x232326]));
     if (type === 'screamer') { skin.setHSL(0.12, 0.1, 0.4); pants.set(0x8d877a); } else if (type === 'armored') pants.set(0x171b21); else if (type === 'crawler') { skin.multiplyScalar(0.7); pants.set(0x26251f); }
     l = { cloth, skin, pants, blood: type === 'armored' ? r.range(0.08, 0.25) : r.range(0.15, 0.62) };
+    if (type === 'butcher') { l.apron = true; l.cloth.set(0x8a8478); l.pants.set(0x17181b); l.skin.setHSL(0.06, 0.14, 0.3); l.blood = 0.34; }
     looks.set(seed, l);
   }
   return l;
@@ -99,6 +102,9 @@ export class HordeView {
       m.setColorAt(n, look.cloth);
       this.skin.get(k)!.setXYZ(n, look.skin.r, look.skin.g, look.skin.b); this.pants.get(k)!.setXYZ(n, look.pants.r, look.pants.g, look.pants.b);
       this.misc.get(k)!.setXY(n, Math.min(1, look.blood + extraBlood), fade);
+    }
+    if (look.apron && mask & (1 << P.chest)) {
+      const m = this.meshes.get('apron')!, n = m.count, w = scale * wide; if (n < m.instanceMatrix.count) { m.count = n + 1; m.setMatrixAt(n, at(m4.compose(pose.p[P.chest], pose.q[P.chest], s3.set(w, scale, w)))); m.setColorAt(n, APRON.cloth); this.skin.get('apron')!.setXYZ(n, APRON.skin.r, APRON.skin.g, APRON.skin.b); this.pants.get('apron')!.setXYZ(n, APRON.pants.r, APRON.pants.g, APRON.pants.b); this.misc.get('apron')!.setXY(n, 0.5, fade); }
     }
     if (mask > ALL_PARTS) for (const [b, i, k] of WORN) if (mask & b && mask & (1 << i)) {
       const m = this.meshes.get(k)!, n = m.count; if (n >= m.instanceMatrix.count) continue; m.count = n + 1;
@@ -211,6 +217,7 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
+  /** Carrying the medicine crate, and where that is drawn. */ laden = false; load = new THREE.Vector3(); loadYaw = 0;
   /** Set while they sit in a car: where the seat is drawn, which one, and how the car stands. */ ride: { x: number; z: number; yaw: number; steer: number; seat: number } | null = null;
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
     const car = p.alive ? this.ride : null, wheel = car?.seat === 0, gx = car ? car.x : p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = car ? car.z : p.pz + (p.z - p.pz) * alpha + off.z, yaw = wheel ? car!.yaw : p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
@@ -251,7 +258,7 @@ export class PlayerView {
     }
     // Leaning tips the upper body so the head moves out by p.lean; a stumble pitches it forward.
     const leanA = Math.asin(clamp(p.lean / 0.62, -0.9, 0.9)) * (1 - pr), st = clamp(p.stumble / 0.35, 0, 1), fall = p.fallen > 0 ? 1 : 0;
-    const lame = this.lurch, sore2 = upright ? Math.max(this.limp[0], this.limp[1]) : 0, hang = mate && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
+    const lame = this.lurch, sore2 = upright ? Math.max(this.limp[0], this.limp[1]) : 0, hang = mate && !this.laden && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
     setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25 + sore2 * 0.08 + Math.abs(lame) * 0.1) * (1 - sit) - (car ? 0.12 : 0.6) * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + lame * 0.16 + hang * 0.5);
     const swing = p.melee && SWINGS[p.melee.id] && p.shoveT > 0 && !idle && !p.climb ? SWINGS[p.melee.id] : null, hit = this.hit; if (swing) strike(swing, 1 - Math.max(0, p.shoveT - TICK * alpha) / 0.65, yaw, hit); else hit.out = hit.twist = hit.bend = 0;
     this.stoop += ((p.gunPitch < -0.25 && !run ? clamp(-p.gunPitch - 0.25, 0, 0.9) * 0.45 : 0) * (1 - pr) * (idle ? 0 : 1) - this.stoop) * Math.min(1, dt * 10); // bending to look down
@@ -275,7 +282,7 @@ export class PlayerView {
 
     // Gun placement
     const gun = gunOf(p), gm = this.guns[gun.def.id]; dressGun(gm, gun);
-    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !wheel;
+    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !wheel && !this.laden;
     const gy = gunY(p), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0;
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9);
     const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9);
@@ -314,11 +321,20 @@ export class PlayerView {
     if (!idle) {
       reach(pose, P.uarmR, P.farmR, local(V.set(0, -0.06, -0.01)), PL.set(-cY * 0.8 - sY * 0.2, -0.75, sY * 0.8 - cY * 0.2).clone());
       reach(pose, P.uarmL, P.farmL, HL.clone(), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
-      if (mate && !towed) { // an arm over their shoulders, round their waist, or a fist in their collar; the other hand keeps the gun
+      if (mate && !towed && !this.laden) { // an arm over their shoulders, round their waist, or a fist in their collar; the other hand keeps the gun
         const dx = mx - x, dz = mz - z, d = Math.hypot(dx, dz) || 1, left = dx * cY - dz * sY > 0, my = p.carry < 0 ? 1.36 - mate.crouch * 0.4 : tows ? 0.62 : 1.02 - mate.crouch * 0.35, past = p.carry < 0 ? 0.06 : tows ? -0.3 : 0.02;
         T.set(mx + dx / d * past, my, mz + dz / d * past); if (!tows) { T.x -= sY * 0.1; T.z -= cY * 0.1; } const at = T.clone(), k = left ? 1 : -1;
         if (!left) reach(pose, P.uarmL, P.farmL, grip.copy(gm.root.position).add(V.set(0, -0.06, 0)), PL.set(cY * 0.6, -0.9, -sY * 0.6).clone());
         reach(pose, left ? P.uarmL : P.uarmR, left ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * k, tows ? -0.3 : 0.2, -sY * 0.7 * k).clone());
+      }
+      if (this.laden) { // both arms round the crate
+        const h = hipY + 0.02 + Math.sin(p.phase * 2) * 0.012, f = 0.58;
+        if (mate) { // one at each end, whichever way they look: facing away, the hands are behind
+          const dx = mx - x, dz = mz - z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, e = Math.max(0.2, d / 2 - 0.4), k = ux * sY + uz * cY < 0 ? -1 : 1;
+          this.load.set(x + dx / 2, h - 0.1 + this.group.position.y, z + dz / 2); this.loadYaw = Math.atan2(ux, uz) + Math.PI / 2;
+          for (const s of [1, -1]) { T.set(x + ux * e + uz * 0.2 * s * k, h + 0.2, z + uz * e - ux * 0.2 * s * k); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.8 * s, -0.5, -sY * 0.8 * s).clone()); }
+        } else { this.load.set(x + sY * f, h - 0.1 + this.group.position.y, z + cY * f); this.loadYaw = yaw;
+        for (const s of [1, -1]) { T.set(x + cY * 0.4 * s + sY * (f - 0.04), h + 0.2, z - sY * 0.4 * s + cY * (f - 0.04)); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.8 * s, -0.5, -sY * 0.8 * s).clone()); } }
       }
       if (wheel) for (const s of [1, -1]) { // hands on the steering wheel, turning with it
         const t = car!.steer * 2.2, u = Math.cos(t) * 0.16 * s, h = 0.95 + Math.sin(t) * 0.14 * s, f = 0.43 + (h - 0.95) * 0.5; T.set(x0 + cY * u + sY * f, h, z0 - sY * u + cY * f); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * s, -0.8, -sY * 0.7 * s).clone());

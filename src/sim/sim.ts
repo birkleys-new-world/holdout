@@ -14,6 +14,7 @@ import { generate, type WorldMap } from './worldgen.ts';
 import { Stream, type StoredProp } from './stream.ts';
 import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
+import { Missions, MISSION } from './missions.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
@@ -158,6 +159,8 @@ export class Sim {
   radios: Radio[] = []; call: Call | null = null;
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
+  /** What the radio sends you out to do. */
+  missions = new Missions(this);
   /** Markers, Xs and hints on the squad's map. */
   atlas = new Atlas(this);
   /** Containers whose contents changed since the server last told its clients. */
@@ -537,10 +540,10 @@ export class Sim {
   banner(big: string, small: string) { this.emit({ t: 'banner', big, small }); }
 
   startNight() {
-    const n = this.day, r = this.rng;
+    const n = this.day, r = this.rng, owed = this.missions.nightfall(); if (owed.debt === 'siege') this.special = 'siege';
     this.phase = 'night'; this.phaseT = CYCLE.night(n);
     const kind = this.special, siege = kind === 'siege'; this.told = true; this.boltT = 5;
-    const count = Math.round(CYCLE.horde(n) * (siege ? SIEGE.horde : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
+    const count = Math.round(CYCLE.horde(n) * (siege ? SIEGE.horde : 1) * (owed.debt === 'more' ? MISSION.more : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
     this.toSpawn = Array.from({ length: count }, (): ZType => { const k = r.next(); return k < run ? 'runner' : k < run + CYCLE.crawlers(n) ? 'crawler' : 'walker'; });
     for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
     if (siege) for (let i = 0, b = SIEGE.brutes(n); i < b; i++) this.toSpawn.splice(Math.round((i + 0.5) / b * this.toSpawn.length), 0, 'brute'); // some in every wave, the first included
@@ -548,12 +551,13 @@ export class Sim {
     for (const [k, c] of [['screamer', CYCLE.screamers(n)], ['armored', CYCLE.armored(n)]] as [ZType, number][]) for (let i = 0; i < c; i++) {
       const l = this.toSpawn, j = Math.floor((i + (k === 'armored' ? 0.3 : 0.6)) / c * l.length); for (let q = 0; q < l.length; q++) if (l[(j + q) % l.length] === 'walker') { l[(j + q) % l.length] = k; break; }
     }
+    if (owed.debt === 'butcher') this.toSpawn.splice(Math.floor(this.toSpawn.length * 0.75), 0, 'butcher'); // early on, while you are still fresh
     this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
     this.waveDir = r.range(0, 6.283);
     for (const p of this.players.values()) p.light = true;
     this.emit({ t: 'phase', phase: 'night', day: n });
-    if (kind) { this.banner(`Night ${n}: ${NIGHT_INFO[kind].name.toLowerCase()}`, NIGHT_INFO[kind].start); if (kind === 'blackout' || siege) this.emit({ t: 'sound', id: kind, x: 0, z: 0, p: 0 }); }
-    else this.banner(`Night ${n}`, `${count} of them have your scent. Hold your walls`);
+    if (kind) { this.banner(`Night ${n}: ${NIGHT_INFO[kind].name.toLowerCase()}`, owed.text || NIGHT_INFO[kind].start); if (kind === 'blackout' || siege) this.emit({ t: 'sound', id: kind, x: 0, z: 0, p: 0 }); }
+    else this.banner(`Night ${n}`, owed.text || `${count} of them have your scent. Hold your walls`);
   }
   startDay() {
     const r = this.rng;
@@ -625,16 +629,25 @@ export class Sim {
     this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw });
     this.banner('Supply drop', 'Marked on your map. They heard it come down too');
   }
+  /** What a mission's plane carries, instead of the usual. */
+  private gift: Item[] | null = null;
+  /** A plane with something for you, to land close by. False when there is one in the air already: then it lies on the ground here. */
+  sendDrop(x: number, z: number, items: Item[]) {
+    let s: { x: number; z: number } | null = null;
+    for (let i = 0; i < 60 && !s; i++) { const q = this.findSpot(x, z, 5 + i * 0.1, 14 + i * 0.4); if (q && [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].every(([a, b]) => this.nav.isOpen(q.x + a, q.z + b))) s = q; }
+    if (this.drop || !s) { const o = this.openNear(x + 1.5, z + 1.5), c = this.addContainer('duffel', o.x, o.z, 0, items); this.emit({ t: 'container', c }); return false; }
+    this.gift = items; this.drop = { ...s, y: 70, t: 0, yaw: this.rng.range(0, 6.28) }; this.dropMark = s; this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw }); return true;
+  }
   /** Lower the crate. Returns true on landing. */
   sinkDrop(dt: number) { const d = this.drop!; d.t += dt; if (d.t > 4) d.y -= dt * 4.2; return d.y <= 0; }
   private updateDrop(dt: number) {
     const d = this.drop!;
     if (!this.sinkDrop(dt)) return;
-    this.drop = null;
-    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, rareFinds((this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0, 'airdrop', rollLoot(this.rng, 'airdrop')));
+    this.drop = null; const { gift } = this; this.gift = null;
+    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, gift ?? rareFinds((this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0, 'airdrop', rollLoot(this.rng, 'airdrop')));
     this.emit({ t: 'container', c });
     this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
-    this.noise(d.x, d.z, 60);
+    this.noise(d.x, d.z, gift ? 25 : 60); if (gift) return;
     for (let i = 0; i < 5 + this.day * 2; i++) this.stream.addPop(d.x + this.rng.range(-16, 16), d.z + this.rng.range(-16, 16), this.rng.next() < CYCLE.runners(this.day + 1) ? 'runner' : 'walker');
   }
 
@@ -698,7 +711,7 @@ export class Sim {
     }
     for (const g of this.ground) if (g.auto > 0) g.auto = Math.max(0, g.auto - dt);
     if (this.drop) this.updateDrop(dt);
-    if (this.call) updateCall(this, dt);
+    if (this.call) updateCall(this, dt); this.missions.update(dt);
     this.director(dt);
     this.world.step();
     this.floors.update(dt); updateCorpses(this);

@@ -22,7 +22,9 @@
   #hud { position: fixed; inset: 0; text-shadow: 0 1px 3px #000c; opacity: 0; transition: opacity .3s; }
   .playing #hud { opacity: 1; } #hud { zoom: var(--hud, 1); }
   #hud kbd, .keys kbd { font: inherit; font-size: .86em; color: #15170f; background: var(--ink); border-radius: 3px; padding: 0 .4em; margin-right: .45em; text-shadow: none; }
-  #wave { position: absolute; top: 22px; left: 26px; } #wave b { display: block; font-size: 25px; font-weight: 600; line-height: 1.1; } #wave span { color: var(--dim); } #wave i { font-style: normal; color: var(--amber); margin-left: .5em; } #wave s { text-decoration: none; color: var(--dim); font-weight: 400; font-size: 18px; margin-left: .6em; font-variant-numeric: tabular-nums; } #wave em { display: block; font-style: normal; color: var(--amber); } #wave .warn { color: var(--red); font-weight: 600; }
+  #left { position: absolute; top: 22px; left: 26px; width: 260px; display: grid; gap: 13px; } #job:empty, #team:empty { display: none; }
+  #job { border-left: 3px solid #a3291d; padding: 1px 0 1px 10px; font-size: 14.5px; line-height: 1.35; } #job b { display: block; font-size: 16.5px; font-weight: 600; } #job span { display: block; } #job small { display: block; font-size: 13.5px; color: var(--dim); } #job small.warn { color: var(--red); font-weight: 600; } #job i { display: block; height: 3px; margin: 5px 0 4px; background: #000a; width: 170px; } #job u { display: block; height: 100%; background: var(--amber); }
+  #wave { white-space: nowrap; } #wave b { display: block; font-size: 25px; font-weight: 600; line-height: 1.1; } #wave span { color: var(--dim); } #wave i { font-style: normal; color: var(--amber); margin-left: .5em; } #wave s { text-decoration: none; color: var(--dim); font-weight: 400; font-size: 18px; margin-left: .6em; font-variant-numeric: tabular-nums; } #wave em { display: block; font-style: normal; color: var(--amber); } #wave .warn { color: var(--red); font-weight: 600; }
   #body { position: absolute; left: 26px; bottom: 24px; width: 250px; } #cond { height: 22px; color: var(--dim); } #cond em { color: var(--red); font-style: normal; font-weight: 600; }
   #man { position: absolute; left: calc(100% + 16px); bottom: 32px; width: 40px; transition: opacity .4s; opacity: 0; } #man * { fill: #a9b59a55; stroke: #0009; stroke-width: 1; transition: fill .3s; }
   .bar { height: 8px; background: #000a; margin-top: 4px; } .bar i { display: block; height: 100%; } .bar.s { height: 3px; } #st { background: #d8d4c4; } #vest { background: #6f93a8; }
@@ -86,7 +88,7 @@
   h1 { font-size: clamp(52px, 8vw, 92px); line-height: .95; margin: 0 0 14px; font-weight: 700; letter-spacing: -.01em; } p { margin: 0 0 24px; max-width: 56ch; color: #c9c5b5; }
   button { font: inherit; font-size: 20px; font-weight: 600; padding: 12px 34px; background: var(--amber); color: #17130a; border: 0; border-radius: 3px; cursor: pointer; } button:hover { background: #ffc877; } button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; } button:disabled { opacity: .5; }
   .keys { margin-top: 34px; display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 7px 26px; color: #c9c5b5; font-size: 14.5px; }
-  #team { position: absolute; left: 26px; top: 92px; display: grid; gap: 7px; width: 170px; } #team div { font-size: 14.5px; } #team b { font-weight: 600; } #team span { float: right; color: var(--dim); } #team span.bad { color: var(--red); font-weight: 600; } #team i { display: block; height: 3px; background: #000a; margin-top: 3px; } #team u { display: block; height: 100%; background: currentColor; }
+  #team { display: grid; gap: 7px; width: 170px; } #team div { font-size: 14.5px; } #team b { font-weight: 600; } #team span { float: right; color: var(--dim); } #team span.bad { color: var(--red); font-weight: 600; } #team i { display: block; height: 3px; background: #000a; margin-top: 3px; } #team u { display: block; height: 100%; background: currentColor; }
   .c1 { color: #f0b35a; } .c2 { color: #7fbde0; } .c3 { color: #9ccf74; } .c4 { color: #e29ac9; }
   #watching { position: absolute; left: 0; right: 0; bottom: 26%; text-align: center; font-size: 18px; } #watching small { display: block; font-size: 14.5px; color: var(--dim); margin-top: 4px; }
   .coop .solo { display: none !important; } #coop { display: none; } .coop #coop { display: block; } body:not(.joined) .in, body:not(.host) .hosting, .ingame .pre { display: none !important; } .coop:not(.ingame) #start { display: none; }
@@ -133,9 +135,8 @@
 <div id="hud">
   <canvas id="compass" width="460" height="50"></canvas>
   <div id="wheel"></div>
-  <div id="wave"></div>
+  <div id="left"><div id="wave"></div><div id="job"></div><div id="team"></div></div>
   <div id="banner"></div>
-  <div id="team"></div>
   <div id="watching"></div>
   <div id="body"><svg id="man" viewBox="0 0 40 84"><ellipse id="mHead" cx="20" cy="9" rx="6.5" ry="7.5"/><path id="mBody" d="M11 19h18l-2 26H13z"/><path id="mArmL" d="M9 19l-3 2-4 25h5l4-19z"/><path id="mArmR" d="M31 19l3 2 4 25h-5l-4-19z"/><path id="mLegL" d="M13 47h6.4l-1 34h-5z"/><path id="mLegR" d="M20.6 47H27l-.4 34h-5z"/></svg><div id="cond"></div><div class="bar"><i id="hp"></i></div><div class="bar s"><i id="vest"></i></div><div class="bar s"><i id="st"></i></div><div id="kit"></div></div>
   <div id="act"><div id="prompt"></div><div class="act-bar"><i id="prog"></i></div></div>
