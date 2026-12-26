@@ -8,6 +8,7 @@ import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
 import type { Sim } from './sim.ts';
+import { HIDE } from './plants.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 
@@ -19,6 +20,8 @@ export interface Zombie {
   aware: boolean; sees: boolean; alert: number; lost: number;
   /** sus: how sure an unaware zombie is that it saw someone, 0..1. hx, hz, ht: where it heard or smelled something, and how long it keeps looking. */
   sus: number; hx: number; hz: number; ht: number;
+  /** hunt: spots it still means to search after losing you among plants. sx, sz: where it last saw you. veiled: seconds plants have hidden you. */
+  hunt: number; sx: number; sz: number; veiled: number;
   /** What is left of its riot gear, seconds of frenzy after a scream, and seconds until it can scream again. */
   helmet: number; vest: number; rage: number; cryT: number;
   /** Seconds it stays alight, and who lit it. */
@@ -58,7 +61,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
     id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
-    aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
+    aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
@@ -247,14 +250,14 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 
   // Perception, spread across ticks: sight, hearing (see sim.noise) and the smell of blood.
   if ((sim.tick + z.id) % 12 === 0) {
-    z.sees = false;
+    z.sees = false; let veiled = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
       const bright = p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
-      let look = false;
-      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); look = sim.canSee(z.x, z.type === 'crawler' ? 0.6 : 1.55, z.z, h.x, h.y, h.z); } // lean out and they can see your head
-      if (look && z.aware) z.sees = true;
+      let look = false, veil = false;
+      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p), ey = z.type === 'crawler' ? 0.6 : 1.55; look = sim.canSee(z.x, ey, z.z, h.x, h.y, h.z); if (look && p.car < 0 && d >= feel) { veil = sim.plants.veil(z.x, ey, z.z, h.x, h.y * HIDE.aim, h.z) >= 1; look = !veil; } } // lean out and they can see your head
+      veiled = veil; if (look && z.aware) z.sees = true;
       else if (look) {
         // An unaware zombie needs a moment to make you out: less when you are close, standing, lit or moving fast.
         const near = 1 - d / range, move = 0.35 + clamp(p.speed / 3, 0, 1.2);
@@ -269,6 +272,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         if (d < scent * 0.35) z.sees = z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z) || d < 1.5;
       }
     }
+    if (z.sees && p) { z.sx = p.x; z.sz = p.z; z.hunt = 0; z.veiled = 0; }
     if (z.sees) {
       if (!z.aware) {
         z.aware = true; z.sus = 0; z.ht = 0; sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'alert' }); z.groanT = r.range(3, 7);
@@ -280,7 +284,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       }
       z.lost = 0;
     } else if (z.aware && !z.horde) {
-      z.lost += 0.2;
+      z.lost += 0.2; z.veiled = veiled ? z.veiled + 0.2 : 0;
+      if (z.veiled >= HIDE.lose) { z.aware = false; z.veiled = z.lost = 0; z.hx = z.sx; z.hz = z.sz; z.hunt = HIDE.hunt; z.alert = z.ht = HIDE.search; } // you slipped into the corn: it searches where it saw you last
       if (z.lost > 9) { z.aware = false; z.alert = 6; }
     }
   }
@@ -361,7 +366,10 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   }
   if (go) { /* off to break it */ }
   else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = tx - z.x; gz = p.z - z.z; go = true; }
-  else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2) { z.ht = 0; z.wanderT = r.range(1, 3); } // got there: nothing, look around
+  else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2) { // got there: nothing, look around
+    z.ht = 0; z.wanderT = r.range(1, 3); z.wanderYaw = 99;
+    if (z.hunt > 0) { z.hunt--; z.hx = z.sx + r.range(-1, 1) * HIDE.around; z.hz = z.sz + r.range(-1, 1) * HIDE.around; z.ht = HIDE.search; z.alert = Math.max(z.alert, HIDE.search); }
+  }
   else if (!z.aware && z.ht > 0 && sim.nav.clearLine(z.x, z.z, z.hx, z.hz)) { gx = z.hx - z.x; gz = z.hz - z.z; go = true; speed *= 0.75; } // go and see what that was
   else if (field?.valid && c >= 0) {
     const n = sim.nav.next(field, c);

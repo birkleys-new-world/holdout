@@ -12,6 +12,8 @@ export const FIRE = {
   most: 240,                       // cells alight at once; nothing new catches beyond that
   pool: [8, 12] as [number, number], splash: 1.7, // burning fuel, and how far a molotov throws it
   grass: { secs: 5, chance: 0.7 }, creep: 8,      // creep: how many cells dry grass carries a fire before it dies out
+  fields: 420,                     // the same, when it is a field burning
+  field: 3, // how many times faster a field burns than a meadow
   floor: { secs: 14, chance: 0.12 }, wood: { secs: 22, chance: 0.22 }, siding: { secs: 30, chance: 0.1 }, furniture: { secs: 14, chance: 0.35 },
   // Damage a second. Doors and planks take about this many seconds to burn through, however many are nailed up.
   wall: 4, planks: 24, door: 20, metal: 60,
@@ -40,7 +42,7 @@ export class Fire {
   constructor(sim: Sim) { this.sim = sim; }
 
   /** What there is to burn in a cell, from walls down to the ground. */
-  private fuel(c: number): { kind: BurnKind; secs: number; chance: number } | null {
+  private fuel(c: number): { kind: BurnKind; secs: number; chance: number; /** a crop: fire runs through all of it, however far */ crop?: boolean } | null {
     const { st, builds } = this.sim, u = builds.at.get(c);
     if (builds.bag(c)) return null;
     if (u?.kind === 'spikes') return { kind: BURN.wood, ...FIRE.wood };
@@ -52,6 +54,7 @@ export class Fire {
     if (st.solid.has(c)) return null;
     const p = this.things.get(c); if (p) return { kind: BURN.wood, ...FIRE.furniture };
     if (this.burnt.has(c)) return null;
+    const v = this.sim.plants.fuel(c); if (v) return { kind: BURN.grass, ...v, crop: true }; if (v === null) return null; // stubble makes a firebreak
     const g = this.sim.groundAt(c);
     if (g === GROUND.wood) return { kind: BURN.floor, ...FIRE.floor };
     return dry(g, c) ? { kind: BURN.grass, ...FIRE.grass } : null;
@@ -61,9 +64,9 @@ export class Fire {
   }
   /** Set light to whatever is in a cell. False if nothing there burns. */
   catch(c: number, owner = 0, left = FIRE.creep) {
-    if (this.flames.has(c) || this.flames.size >= FIRE.most || (this.wet.get(c) ?? 0) > this.sim.time) return false;
-    const f = this.fuel(c); if (!f || (f.kind === BURN.grass && left <= 0)) return false;
-    this.light(c, f.kind, f.secs * this.r.range(0.8, 1.25), owner, left); return true;
+    if (this.flames.has(c) || this.flames.size >= FIRE.fields || (this.wet.get(c) ?? 0) > this.sim.time) return false;
+    const f = this.fuel(c); if (!f || (!f.crop && this.flames.size >= FIRE.most) || (f.kind === BURN.grass && !f.crop && left <= 0)) return false;
+    this.light(c, f.kind, f.secs * this.r.range(0.8, 1.25), owner, f.crop ? FIRE.creep : left); return true;
   }
   /** Keep a car or a wreck burning: a flame on it for a while, unless someone just beat it out. */
   kindle(c: number, secs: number, owner = 0) { if (!this.flames.has(c) && this.flames.size < FIRE.most * 1.25 && (this.wet.get(c) ?? 0) <= this.sim.time) this.light(c, BURN.pool, secs, owner, FIRE.creep); }
@@ -84,7 +87,7 @@ export class Fire {
     this.flames.delete(f.c); this.moved.set(f.c, wet ? -1 : 0);
     if (wet) this.wet.set(f.c, this.sim.time + FIRE.damp); else this.char(f.c);
   }
-  private char(c: number) { if (this.burnt.has(c)) return; this.burnt.add(c); this.ash.push(c); }
+  private char(c: number) { if (this.burnt.has(c)) return; this.burnt.add(c); this.ash.push(c); if (this.sim.auth) this.sim.plants.burn(c); }
   /** Beat at the flames around a spot. Grass and floorboards go out at once, fuel and timber take a few swings. Returns how many went out. */
   beat(x: number, z: number) {
     let n = 0;
@@ -132,8 +135,11 @@ export class Fire {
         if (!rain && f.kind === BURN.wood && this.fuel(f.c)?.kind === BURN.wood) f.secs = 2; else { this.out(f, rain && f.kind === BURN.wood); continue; }
       }
       if (f.age < 0.5) continue;
-      const c = f.c + SIDES[this.r.int(4)]; if (this.flames.has(c)) continue;
-      const k = this.fuel(c); if (k && this.r.next() < k.chance * (rain ? 0.15 : 1)) this.catch(c, f.owner, k.kind === BURN.grass && f.kind === BURN.grass ? f.left - 1 : FIRE.creep);
+      const dryly = !rain && !!sim.plants.at(f.c); // standing crops go up fast, and sparks jump a gap now and then
+      for (let i = dryly ? FIRE.field : 1; i > 0; i--) {
+        const o = SIDES[this.r.int(4)], c = f.c + (dryly && this.r.next() < 0.12 ? o * 2 : o); if (this.flames.has(c)) continue;
+        const k = this.fuel(c); if (k && this.r.next() < k.chance * (rain ? 0.15 : 1)) this.catch(c, f.owner, k.kind === BURN.grass && f.kind === BURN.grass ? f.left - 1 : FIRE.creep);
+      }
     }
     if (eat) this.eat(s * 10);
     if (this.flames.size >= 12 && sim.tick % 120 === 0) { // steady, so it never drowns out a gunshot somewhere else

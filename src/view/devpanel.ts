@@ -51,7 +51,14 @@ const SECTIONS: Section[] = [
   { name: 'Vehicles', words: 'car cars drive driving engine battery tire fuel', note: 'Tap E at a car that runs to get in, hold E for its trunk and repairs. "Player speed" makes cars faster too.', groups: [
     ['Bring a car to me', [T('Working car', 'car', 'good'), T('Broken car', 'car', 'broken'), T('Dead car', 'car', 'dead'), T('Parts for repairs', 'car', 'parts')]],
     ['Nearest car', [T('Get in', 'car', 'in'), T('Fix everything', 'car', 'fix'), T('Pop a tire', 'car', 'pop'), T('Fill the tank', 'car', 'fill'), T('Empty the tank', 'car', 'empty'), T('Break the glass', 'car', 'glass'), T('Damage it', 'car', 'hurt'), T('4 plates', 'car', 'plates')]],
-    ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
+    ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('6 walkers on my side', 'car', 'flank'), T('Pistol for the driver', 'gun', 'pistol'), T('Carbine for a passenger', 'gun', 'carbine'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
+  { name: 'Fields and plants', words: 'corn wheat reeds grass hide hiding stealth farm flowers scarecrow', note: 'Zombies must be allowed to notice you, so turn off "Zombies ignore you" to try hiding. "Hidden" shows under your health while plants cover you.', groups: [
+    ['Go to', [T('Corn', 'plants', 'corn'), T('Wheat', 'plants', 'wheat'), T('Reeds', 'plants', 'reeds'), T('Long grass', 'plants', 'grass')]],
+    ['Grow around me', [T('Corn', 'plants', 'grow', 1), T('Wheat', 'plants', 'grow', 2), T('Reeds', 'plants', 'grow', 3), T('Long grass', 'plants', 'grow', 4)]],
+    ['Hiding', [T('4 zombies hide near me', 'plants', 'lurk', 4), T('3 walkers chase me', 'plants', 'chase', 3), T('3 walkers that haven\'t noticed me', 'calm', 'walker', 3)]],
+    ['Do to it', [T('Set light ahead of me', 'plants', 'burn'), T('Flatten around me', 'plants', 'press'), T('Machete', 'melee', 'machete'), T('Axe', 'melee', 'axe'), T('Working car', 'car', 'good')]],
+    ['Find', [T('Scarecrow', 'plants', 'scarecrow'), T('Crashed tractor', 'plants', 'tractor'), T('Body with loot', 'plants', 'body')]],
+    ['Grass and flowers', [here('Few', 'plantfew'), here('Some', 'plantsome'), here('All', 'plantall')]]] },
   { name: 'Missions', words: 'quest job radio strongbox medicine relay nest siren butcher', note: 'Normally: tap E at a radio to hear one, and again to take it. "Take on" skips that, whatever the day.', groups: [
     ['Take on', KINDS.map(k => T(MISSIONS[k].name, 'mission', k))],
     ['The one you have', [T('Go close to it', 'mission', 'near'), T('Go right to it', 'mission', 'go'), T('Go where it ends', 'mission', 'end'), T('Almost done', 'mission', 'almost'), T('Win it', 'mission', 'win'), T('Fail it', 'mission', 'fail'), T('Deadline in 6 seconds', 'mission', 'last'), T('Forget it', 'mission', 'none')]],

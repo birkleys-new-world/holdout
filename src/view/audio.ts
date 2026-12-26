@@ -125,6 +125,12 @@ export class Audio {
     if (Math.random() < 0.45) this.nz(to, rnd(0.05, 0.13), 'bandpass', rnd(1400, 3600), rnd(900, 1800), rnd(0.06, 0.16), 0.8, gap * rnd(0.4, 1), 0.02); // a scuff now and then
     if (Math.random() < 0.3 && !wood) this.play(to, 'step_dirt', rnd(0.1, 0.25), rnd(1.1, 1.4), gap * 0.6); // loose grit
   }
+  /** Stalks brushing past something: dry leaves, hardly there when it creeps. */
+  rustle(x: number, z: number, speed: number) {
+    this.group = 'steps'; const o = this.at(x, z, Math.min(0.2, 0.022 + speed * 0.034) * rnd(0.75, 1.15), 0.05); this.group = 'world'; if (!o) return; const soft = Math.min(1, speed / 4);
+    this.nz(o, rnd(0.16, 0.3), 'bandpass', rnd(2600, 4200) + soft * 900, rnd(1700, 2600), 0.5, 0.6, 0, 0.05); this.nz(o, rnd(0.08, 0.16), 'highpass', rnd(4200, 6000), 3600, 0.16, 0.5, rnd(0.03, 0.12), 0.03);
+    if (Math.random() < 0.3 * soft) this.nz(o, 0.03, 'bandpass', rnd(1500, 2400), 1100, 0.6, 2, rnd(0.02, 0.15)); // a stalk snaps
+  }
   private foot = false;
   /** Dusk: a hand-cranked air-raid siren winds up once across town and dies away, over a deep drone, with the dead answering it. */
   private siren(o: Out | null) {
@@ -289,6 +295,7 @@ export class Audio {
           case 'jam': this.click(o, 1250, 1.3); this.click(o, 2300, 0.8, 0.05); this.nz(o, 0.07, 'bandpass', 900, 500, 0.4, 2, 0.02); break;
           case 'round': this.click(o, 1900, 0.4); this.nz(o, 0.05, 'bandpass', 1500, 900, 0.18, 2); break;
           case 'click': this.click(o, 2900, 0.45); break;
+          case 'cut': this.nz(o, 0.16, 'bandpass', 3400, 1500, 0.4, 0.7, 0, 0.02); this.nz(o, 0.05, 'bandpass', 1900, 1200, 0.5, 2, 0.05); break;
           case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
           case 'light': this.click(o, 3200, 0.5); this.nz(o, 0.35, 'bandpass', 900, 1700, 0.3, 0.9, 0.06, 0.05); break;
           case 'ignite': this.nz(o, 0.7, 'lowpass', 300, 1500, 1.1, 0.8, 0, 0.12); this.nz(o, 0.9, 'lowpass', 1200, 180, 0.7, 0.7, 0.3, 0.1); break;

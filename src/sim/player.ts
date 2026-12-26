@@ -316,13 +316,14 @@ export const stock = (g: Gun) => g.def.barrel + handling(g).long - 0.15;
 /** From a seat: metres to just outside the car, that way. */
 function window(sim: Sim, p: Player, yaw: number) {
   const c = sim.cars[p.car]; if (!c) return 0; const m = c.m ?? c, a = yaw - m.yaw, dx = p.x - m.x, dz = p.z - m.z, s = Math.sin(m.yaw), k = Math.cos(m.yaw), u = dx * k - dz * s, v = dx * s + dz * k, su = Math.sin(a), cu = Math.cos(a);
-  return Math.min(su ? ((su > 0 ? CAR.half[0] : -CAR.half[0]) - u) / su : 99, cu ? ((cu > 0 ? CAR.half[1] : -CAR.half[1]) - v) / cu : 99) + 0.06;
+  if (Math.abs(u) > CAR.half[0] && su * u > 0.04) return 0.06; // leaning out already
+  return Math.min(su && !(su * u > 0 && Math.abs(u) > CAR.half[0]) ? ((su > 0 ? CAR.half[0] : -CAR.half[0]) - u) / su : 99, cu ? ((cu > 0 ? CAR.half[1] : -CAR.half[1]) - v) / cu : 99) + 0.06;
 }
 function shoot(sim: Sim, p: Player) {
   // Randomness follows from the input number, so a client's prediction and the server agree on every shot.
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
   const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
-  if (p.car >= 0) { const l = window(sim, p, p.gunYaw); from.set(p.x + Math.sin(p.gunYaw) * l, m.y + 0.25, p.z + Math.cos(p.gunYaw) * l); } // out of the car window
+  if (p.car >= 0) { const l = window(sim, p, p.gunYaw); from.set(p.x + Math.sin(p.gunYaw) * l, m.y, p.z + Math.cos(p.gunYaw) * l); } // out of the car window
   if (p.gunPitch < -0.1) { // down out of an upstairs window: over the sill, on the same line
     const o = sim.floors.out(p.x, m.y, p.z, Math.sin(p.gunYaw), Math.cos(p.gunYaw)), gs = Math.sin(p.gunYaw), gc = Math.cos(p.gunYaw), l = o ? (o.x - from.x) * gs + (o.z - from.z) * gc : 0;
     if (o && Math.hypot(o.x - p.x, o.z - p.z) > Math.hypot(m.x - p.x, m.z - p.z)) { from.set(from.x + gs * l, m.y + l * Math.tan(p.gunPitch), from.z + gc * l); while (from.y < 0 && level(from.x) && !sim.floors.floorAt(from.x, from.z)) { from.x -= OFF; from.y += STOREY; } from.y = Math.max(0.05, from.y); if (sim.auth && o.w?.glass) sim.st.breakGlass(o.w, Math.sin(p.yaw), Math.cos(p.yaw)); }
@@ -666,7 +667,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.stepDist > (sprinting ? 1.5 : p.prone > 0.5 ? 0.7 : 0.95)) {
       p.stepDist = 0;
       const loud = (sprinting ? 11 : p.prone > 0.5 ? 0.6 : inp.slow ? 0.9 : p.crouch > 0.5 ? 1.2 : p.speed < 2 ? 2.5 : 6) * (1 + heavy * 0.4);
-      sim.noise(p.x, p.z, loud);
+      sim.noise(p.x, p.z, sim.plants.step(p.x, p.z, loud));
       sim.emit({ t: 'step', x: p.x, z: p.z, loud, p: p.id });
     }
   }
@@ -676,7 +677,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   else if (hit('vault') && !p.climb && upright && !busy) tryVault(sim, p, moving ? inp.mx : Math.sin(p.yaw), moving ? inp.mz : Math.cos(p.yaw));
 
   // Gun geometry: where the barrel really points, including lag, sway and recoil.
-  const gy = gunY(p);
+  const gy = gunY(p) + (p.car >= 0 ? 0.25 : 0); // over the car door
   const sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   const ox = p.x - cs * (0.1 + p.lean), oz = p.z + sn * (0.1 + p.lean); // the gun rides on the right side, and leans out with you
   p.muzzle.set(ox + sn * brl, gy, oz + cs * brl);
@@ -757,6 +758,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     p.shoveT = 0.65; p.stamina -= mel.cost; p.reload = null; p.action = null; p.grabbed = 0;
     snd(sim, p, 'shove');
     decide(sim, () => {
+      if (mel.dmg >= 55 && sim.plants.cut(p.x, p.z, p.yaw, mel.reach)) { sim.emit({ t: 'sound', id: 'cut', x: p.x, z: p.z }); sim.noise(p.x, p.z, 5); } // a machete or an axe clears a way
       const td = takedownTarget(sim, p, mel), z = td ?? strikeTarget(sim, p, mel.reach);
       if (!z) { smash(sim, p, mel.reach, mel.dmg); return; }
       const zx = onto(z.x, p.x), d = Math.hypot(zx - p.x, z.z - p.z) + 0.01, dir = new Vector3((zx - p.x) / d, 0, (z.z - p.z) / d);

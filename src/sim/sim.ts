@@ -15,6 +15,7 @@ import { Stream, type StoredProp } from './stream.ts';
 import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
 import { Missions, MISSION } from './missions.ts';
+import { Plants } from './plants.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
@@ -160,7 +161,7 @@ export class Sim {
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
-  missions = new Missions(this);
+  missions = new Missions(this); plants = new Plants(this);
   /** Markers, Xs and hints on the squad's map. */
   atlas = new Atlas(this);
   /** Containers whose contents changed since the server last told its clients. */
@@ -186,7 +187,7 @@ export class Sim {
     const g = this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 0.5, 300).setTranslation(0, -0.5, 0).setCollisionGroups(GROUPS.world).setFriction(0.9));
     this.tag(g, { kind: 'static', mat: 'fabric' });
     this.map = build(this, seed);
-    this.pages.set(0, 0, this.map.ground); this.tiles.push({ i: 0, j: 0, c: 0, c1: this.containers.length }); this.endless = build === generate;
+    this.pages.set(0, 0, this.map.ground); if (this.map.plants) this.plants.addTile(0, 0, this.map.plants); this.tiles.push({ i: 0, j: 0, c: 0, c1: this.containers.length }); this.endless = build === generate;
     this.nav.rebuild();
     this.stream.index();
     placeRadios(this);
@@ -203,7 +204,7 @@ export class Sim {
     t.c1 = this.containers.length;
     // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
     this.tag(this.world.createCollider(RAPIER.ColliderDesc.cuboid(TILE / 2 + 0.5, 0.5, TILE / 2 + 0.5).setTranslation(i * TILE, -0.5, j * TILE).setCollisionGroups(GROUPS.world).setFriction(0.9)), { kind: 'static', mat: 'fabric' });
-    this.pages.set(i, j, m.ground);
+    this.pages.set(i, j, m.ground); if (m.plants) this.plants.addTile(i, j, m.plants);
     const tilePois = m.pois.slice();
     for (const p of m.pois) { p.id = W.pois.length; W.pois.push(p); }
     for (const k of ['roads', 'lamps', 'buildings', 'trees', 'rocks', 'tents'] as const) for (const o of m[k]) (W[k] as unknown[]).push(o);
@@ -360,7 +361,7 @@ export class Sim {
   addContainer(kind: ContainerKind, x: number, z: number, yaw: number, items: Item[], at = this.containers.length) {
     const h = CONTAINERS[kind].h, c: Container = { id: Math.min(at, this.containers.length), kind, x, z, yaw, items, searched: false };
     this.containers[c.id] = c; this.touched.add(c.id);
-    if (kind !== 'bag' && kind !== 'trunk') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
+    if (kind !== 'bag' && kind !== 'trunk') this.stream.addSolid({ x, z, yaw, mat: ['fridge', 'locker', 'toolbox', 'gunlocker', 'airdrop'].includes(kind) ? 'metal' : kind === 'duffel' || kind === 'body' ? 'fabric' : 'wood', kind: 'container', ref: c.id, boxes: [[h[0], h[1], h[2], h[1]]] });
     return c;
   }
   /** Break an empty container up: it is gone for good. */
@@ -422,7 +423,7 @@ export class Sim {
   explode(x: number, y: number, z: number, r: number, dmg: number, owner = 0, fuel = false) {
     this.shooter = owner;
     this.emit({ t: 'explosion', x, y, z, r, fuel: fuel || undefined });
-    this.noise(x, z, 60);
+    this.noise(x, z, 60); if (y < 2 && !levelOf(cellAt(x, z))) this.plants.press(x, z, r * 0.6);
     for (const b of this.st.blocksNear(x, z, r * 0.6 + 0.5)) {
       if (!b.alive) continue;
       const dx = b.x - x, dy = b.y - y, dz = b.z - z, d = Math.hypot(dx, dy, dz);
@@ -688,7 +689,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); this.fire.update(dt); updateZombies(this, dt);
+    this.wrecks.update(dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];

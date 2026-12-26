@@ -5,7 +5,9 @@ import { CONTAINERS, makeItem, rareFinds, rollLoot, type ContainerKind } from '.
 import { clamp, Rng, steadyMath as Math } from './rng.ts';
 import type { PropKind, Sim } from './sim.ts';
 import { PROPS } from './sim.ts';
-import { idx, type Roof, type WallSpec } from './structures.ts';
+import { cellAt, idx, type Roof, type WallSpec } from './structures.ts';
+import { chooseFields, inside, sow } from './fields.ts';
+import type { Sown } from './plants.ts';
 import { hash01, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
 
 /** Ground types stored per half-metre cell. 4 to 6 are indoors. */
@@ -20,6 +22,7 @@ export interface WorldMap {
   seed: number; ground: Uint8Array; roads: Road[]; pois: Poi[]; lamps: Lamp[]; buildings: Building[];
   trees: { x: number; z: number; s: number; r: number }[]; rocks: { x: number; z: number; s: number; r: number }[];
   tents: { x: number; z: number; yaw: number; big: boolean }[]; start: { x: number; z: number };
+  /** Corn, wheat, reeds and long grass (plants.ts). */ plants?: Sown;
 }
 export type BKind = 'house' | 'cabin' | 'store' | 'police' | 'clinic' | 'warehouse' | 'garage' | 'barn' | 'gas' | 'barracks';
 type Side = 'n' | 's' | 'e' | 'w';
@@ -117,10 +120,11 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     return false;
   };
   const claim = (x: number, z: number, hx: number, hz: number) => rects.push({ x, z, hx, hz });
+  let grown = false; // buildings and places are done, and nature has begun
   const wet = (x: number, z: number, hx: number, hz: number) => { for (let a = -hx; a <= hx; a += 2) for (let b = -hz; b <= hz; b += 2) if (g(x + a, z + b) === GROUND.water) return true; return false; };
   /** Something solid with its own model (see worldview). */
   const thing = (look: string, x: number, z: number, yaw: number, boxes: number[][], mat: Mat = 'metal') => sim.stream.addSolid({ x, z, yaw, mat, kind: 'static', boxes: boxes as any, look });
-  const rock = (x: number, z: number, s: number) => { W.rocks.push({ x, z, s, r: r.range(0, 6) }); sim.stream.addSolid({ x, z, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); };
+  const rock = (x: number, z: number, s: number) => { const turn = r.range(0, 6); if (grown && inField(x, z)) return; W.rocks.push({ x, z, s, r: turn }); sim.stream.addSolid({ x, z, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); };
   const pop = (x: number, z: number, n: number, spread: number, opt: { runner?: number; brute?: number; armored?: number; crawler?: number } = {}) => {
     for (let i = 0; i < n; i++) {
       const k = r.next(), b = opt.brute ?? 0, q = b + (opt.runner ?? 0.06), a = q + (opt.armored ?? 0), type: ZType = k < b ? 'brute' : k < q ? 'runner' : k < a ? 'armored' : k < a + (opt.crawler ?? 0) ? 'crawler' : 'walker';
@@ -547,8 +551,12 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   }
   for (const p of highway) if (r.next() < 0.1 && Math.max(Math.abs(p.x - tx), Math.abs(p.z - tz)) > 82 && Math.abs(p.x - OX) < 240 && Math.abs(p.z - OZ) < 240) car(p.x + r.range(-2, 2), p.z + r.range(-2, 2), r.range(0, 3));
 
+  // Fields are chosen first, so that no tree grows in one. What grows in them comes last, at the end of nature.
+  const fields = chooseFields(rs, OX, OZ, places.filter(p => p.kind === 'farm' || p.kind === 'hamlet').map(p => ({ ...p, farm: p.kind === 'farm' })), [...places, ...rects, ...(town ? [{ x: tx, z: tz, hx: 76, hz: 68 }] : [])], (x, z) => g(x, z) === GROUND.grass);
+  const inField = (x: number, z: number) => fields.some(f => inside(f, x, z) > -1);
+
   // --- nature ----------------------------------------------------------------------------------------------
-  const perm = Array.from({ length: 4096 }, () => r.next());
+  grown = true; const perm = Array.from({ length: 4096 }, () => r.next());
   const vn = (x: number, z: number) => { const a = Math.floor(x), b = Math.floor(z), u = x - a, v = z - b, h = (i: number, j: number) => perm[((i * 73 + j * 179) % 4096 + 4096) % 4096], s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (h(a, b) * (1 - s) + h(a + 1, b) * s) * (1 - t) + (h(a, b + 1) * (1 - s) + h(a + 1, b + 1) * s) * t; };
   const woods = (x: number, z: number) => (RG?.woods ?? 0) + vn(x / 46 + 9, z / 46 + 4) * 0.7 + vn(x / 15, z / 15) * 0.3 + clamp((Math.max(Math.abs(x - OX), Math.abs(z - OZ)) - 232) / 14, 0, 0.6) - clamp((104 - Math.max(Math.abs(x - tx), Math.abs(z - tz))) / 30, 0, 0.5);
   const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
@@ -558,9 +566,9 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * (RG?.dense ?? 1)) continue;
     if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.hx - px, c.hz - pz) < 3)) continue;
     if (RG && r.next() < RG.rock) rock(px, pz, region === 'hills' ? r.range(0.6, 1.9) : r.range(0.4, 1));
-    else if (RG) { W.trees.push({ x: px, z: pz, s: r.range(RG.tree[0], RG.tree[1]), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
-    else if (r.next() < 0.06) { const s = r.range(0.5, 1.1); W.rocks.push({ x: px, z: pz, s, r: r.range(0, 6) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
-    else { W.trees.push({ x: px, z: pz, s: r.range(0.8, 1.35), r: r.range(0, 6.28) }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+    else if (RG) { const s = r.range(RG.tree[0], RG.tree[1]), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+    else if (r.next() < 0.06) { const s = r.range(0.5, 1.1), turn = r.range(0, 6); if (inField(px, pz)) continue; W.rocks.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'concrete', kind: 'static', boxes: [[s * 0.75, s * 0.7, s * 0.75, s * 0.5]] }); }
+    else { const s = r.range(0.8, 1.35), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
   }
   if (RG) { // open ground takes on the region's look: moss and lichen tundra, bog, scree
     const n2 = (x: number, z: number) => vn(x / 21 + 40, z / 21 + 17) * 0.65 + vn(x / 7 + 3, z / 7 + 8) * 0.35;
@@ -578,6 +586,14 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     }
   }
   for (let i = 0; i < 95; i++) { const x = OX + r.range(-235, 235), z = OZ + r.range(-235, 235); pop(x, z, r.next() < 0.2 ? 3 : 1, 3, { crawler: 0.12 }); }
+
+  W.plants = sow(rs, OX, OZ, fields, {
+    ground, grass: GROUND.grass, forest: GROUND.forest, bog: GROUND.bog, gravel: GROUND.gravel, tundra: GROUND.tundra, water: GROUND.water, field: GROUND.field,
+    solid: (x, z) => sim.st.solid.has(cellAt(x, z)) || sim.st.cells.has(cellAt(x, z)),
+    thing: (look, x, z, yaw) => look === 'tractor' ? thing(look, x, z, yaw, [[0.85, 0.8, 1.5, 0.8]]) : thing(look, x, z, yaw, [[0.14, 0.9, 0.14, 0.9]], 'wood'),
+    body: (x, z, yaw, q) => { sim.addContainer('body', x, z, yaw, rareFinds((rs ^ Math.imul(Math.round(x * 8), 73856093)) >>> 0, 'body', rollLoot(q, 'body'))); },
+    pop: (x, z, crawler) => sim.stream.addPop(x, z, crawler ? 'crawler' : 'walker'),
+  });
 
   // --- start: a quiet house or cabin away from the worst of it (tile 0 only) ---
   if (!home0) return W;

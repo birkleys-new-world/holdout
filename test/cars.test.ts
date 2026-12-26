@@ -88,10 +88,24 @@ test('where you leave it is where it is: in the way, with its trunk, and new lan
   const a = new Sim(6), q = new Sim(6); for (const k of a.cars) a.garage.bring(k, k.x + 300, k.z, 0); a.addTile(1, 0); q.addTile(1, 0); assert.equal(a.cars.length, q.cars.length); assert.equal(a.map.trees.length, q.map.trees.length);
 });
 
-test('a passenger can shoot out, the driver cannot, and nobody can walk through it', () => {
-  const { sim, p, c, G, run, log } = lot(), q = sim.addPlayer(2, 3.5, 2000); G.enter(p, c); G.enter(q, c); assert.equal(q.seat, 1); q.guns = [makeGun('carbine'), null, null]; q.cur = 0; p.guns = [makeGun('carbine'), null, null]; p.cur = 0; sim.dev.ghost = true;
-  const z = spawnZombie(sim, 'walker', c.x - 8, c.z, false), hp = z.hp; for (let i = 0; i < 90; i++) { const aim = { ax: z.x, ay: 1.2, az: z.z, ads: true, fire: i > 60 && i % 12 === 0 }; sim.step(new Map([[1, { ...emptyInput(), ...aim }], [2, { ...emptyInput(), ...aim }]])); log.push(...sim.events.splice(0)); }
-  assert.ok(log.some(e => e.t === 'shot' && e.p === 2)); assert.ok(!log.some(e => e.t === 'shot' && e.p === 1)); assert.ok(z.hp < hp || !z.alive, 'hits what they aim at'); assert.ok(c.hull === 100, 'not their own car'); run(0.1);
+test('to shoot from a car you lean out of your own window first, at the wheel or beside it', () => {
+  const { sim, p, c, G, log } = lot(), q = sim.addPlayer(2, 3.5, 2000); G.enter(p, c); G.enter(q, c); assert.equal(q.seat, 1); p.guns = [makeGun('carbine'), null, makeGun('pistol')]; p.cur = 2; q.guns = [makeGun('carbine'), null, null]; q.cur = 0; sim.dev.ghost = true;
+  const both = (secs: number, a: Partial<PlayerInput>, b: Partial<PlayerInput>) => { log.length = 0; for (let i = 0; i < secs * 60; i++) { sim.step(new Map([[1, { ...emptyInput(), ...a, fire: !!a.fire && i % 12 < 6 }], [2, { ...emptyInput(), ...b, fire: !!b.fire && i % 12 < 6 }]])); log.push(...sim.events.splice(0)); } }, shots = (n: number) => log.filter(e => e.t === 'shot' && e.p === n).length;
+  const left = { ax: c.x + 8, ay: 1.2, az: c.z }, right = { ax: c.x - 8, ay: 1.2, az: c.z };
+  both(1, { ...left, fire: true }, { ...right, fire: true }); assert.equal(shots(1) + shots(2), 0, 'not from inside'); assert.ok(log.some(e => e.t === 'msg' && /lean out/.test(e.text)));
+  const z = spawnZombie(sim, 'walker', c.x + 8, c.z, false), y = spawnZombie(sim, 'walker', c.x - 8, c.z, false), was = [z.hp, y.hp];
+  both(1.5, { ...left, ads: true, fire: true }, { ...right, ads: true, fire: true }); assert.ok(shots(1) && shots(2)); assert.ok(z.hp < was[0] || !z.alive, 'the driver hits what they aim at'); assert.ok(y.hp < was[1] || !y.alive, 'and so does the passenger'); assert.ok(p.x - c.x > CAR.half[0] && c.x - q.x > CAR.half[0], 'out of the window');
+  both(1, { ...right, ads: true }, { ...left, ads: true }); both(1, { ...right, ads: true, fire: true }, { ...left, ads: true, fire: true }); assert.equal(shots(1) + shots(2), 0, 'not across the car'); assert.ok(log.some(e => e.t === 'msg' && /in the way/.test(e.text)));
+  both(1.5, { ax: c.x + 1, ay: 1, az: c.z + 12, ads: true, fire: true }, { ax: c.x - 1, ay: 1, az: c.z - 12, ads: true, fire: true }); assert.ok(shots(1) && shots(2), 'ahead and behind'); assert.equal(c.hull, 100, 'never their own car');
+  both(1, {}, {}); assert.ok(Math.abs(p.x - c.x) < 0.4 && p.ads === 0 && Math.abs(p.yaw - c.yaw) < 0.01, 'back at the wheel');
+  both(1.5, { mz: -1, mx: -1, ...left, az: c.z + 4, ads: true }, {}); const m = c.m!; assert.ok(G.speed(c) > 3 && p.ads > 0.9); assert.ok(Math.abs(m.yaw) < 0.02, `no steering while out there: ${m.yaw}`);
+  both(1, { mz: -1, mx: -1 }, {}); assert.ok(Math.abs(m.yaw) > 0.2, 'hands back on the wheel');
+  both(0.8, { slot: 0 }, {}); both(1, { ...left, ads: true, fire: true }, {}); assert.ok(p.cur === 0 && p.ads === 0 && !shots(1), 'no rifle from the wheel'); assert.ok(log.some(e => e.t === 'msg' && /Only a pistol/.test(e.text)));
+});
+
+test('hanging out of the window, a zombie gets at you past the glass and the plates', () => {
+  const { sim, p, c, G, run } = lot(); G.enter(p, c); c.plates = 4; c.glass = 100; const z = spawnZombie(sim, 'walker', c.x + 1.6, c.z, false);
+  const hp = p.hp; G.claw(p, z, 10); assert.equal(p.hp, hp); assert.ok(c.glass < 100); sim.dev.ghost = true; run(0.6, { ads: true, ax: c.x + 6, az: c.z }); z.x = p.x + 0.6; z.z = p.z; const g = c.glass; G.claw(p, z, 10); assert.ok(p.hp < hp); assert.equal(c.glass, g);
 });
 
 // --- together ---
@@ -120,6 +134,7 @@ test('driving together: smooth for the driver, side by side for the passenger, a
   a.input = { mz: -1 }; let worst = 0, jump = 0, apart = 0, back = 0; const e0 = a.rep.corrections; let px = me.x, pz = me.z, qx = b.rep.me.x, qz = b.rep.me.z;
   run(4, () => { worst = Math.max(worst, Math.hypot(a.rep.err.x, a.rep.err.z)); const d = (me.x - px) * s + (me.z - pz) * k; jump = Math.max(jump, d); back = Math.min(back, d); px = me.x; pz = me.z; const m = same(b.rep.sim).m!; const o = b.rep.me; apart = Math.max(apart, Math.abs(Math.hypot(o.x - m.x, o.z - m.z) - 0.383)); back = Math.min(back, (o.x - qx) * s + (o.z - qz) * k); qx = o.x; qz = o.z; });
   const m = same(a.rep.sim).m!; console.log(`   ${G.speed(c).toFixed(1)} m/s, worst correction ${worst.toFixed(3)} m, longest step ${jump.toFixed(3)} m, ${a.rep.corrections - e0} corrections`); assert.ok(G.speed(c) > 11); assert.ok(worst < 0.12, `${worst}`); assert.ok(jump < 0.36 && back > -0.02, `${jump} ${back}`); assert.ok(apart < 0.02, `passenger sits still in it: ${apart}`); assert.ok(Math.abs(m.x - c.m!.x) + Math.abs(m.z - c.m!.z) < 6);
+  worst = 0; a.input = { vault: true, mx: 1, ads: true, ax: me.x + k * 40, az: me.z - s * 40, slot: 2 }; run(1.5, () => { worst = Math.max(worst, Math.hypot(a.rep.err.x, a.rep.err.z)); }); assert.ok(real(a).ads > 0.9 && me.ads > 0.9 && b.rep.sim.players.get(a.id)!.ads > 0.9, 'everyone sees the driver lean out'); assert.ok(worst < 0.12, `leaning out does not make it jump: ${worst}`);
   a.input = { vault: true }; run(3); for (const q of [a, b]) { q.input = { use: true }; run(0.1); q.input = {}; run(0.4); } run(2); assert.ok(!c.m); for (const q of bots) { const o = same(q.rep.sim); assert.ok(!o.m); assert.ok(Math.hypot(o.x - c.x, o.z - c.z) < 0.01); assert.equal(q.rep.me.car, -1); }
   assert.ok(a.rep.me.col.isEnabled() && b.rep.me.col.isEnabled()); sim.teleport(real(a), c.x + k * 1.5, c.z - s * 1.5); run(0.5); a.input = { use: true, ax: c.x, az: c.z }; run(1.8); a.input = {}; run(0.4); assert.ok(a.rep.me.open >= 0 && a.rep.sim.containers[a.rep.me.open].kind === 'trunk', 'the trunk opens over there too');
   const late = join('Late'); run(1.5); const o = same(late.rep.sim); assert.ok(Math.hypot(o.x - c.x, o.z - c.z) < 0.01, 'and for whoever joins later'); assert.equal(o.engine, Math.round(c.engine)); assert.equal(late.rep.sim.tanks[c.tank].left, sim.tanks[c.tank].left);

@@ -1,5 +1,5 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
-import { CAR } from './cars.ts';
+import { CAR, SEATS, spot } from './cars.ts';
 import { tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, type AttId, type GunId, type ZType } from './config.ts';
@@ -13,13 +13,15 @@ import { unhurt, WOUNDS } from './injuries.ts';
 import { canJam, JAM } from './upkeep.ts';
 import { SPECIALS, specialOf } from './nights.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
+import { PLANT, type PlantName } from './plants.ts';
 import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
-import { cellX, cellZ } from './structures.ts';
+import { cellAt, cellX, cellZ } from './structures.ts';
+import { STRIDE } from './config.ts';
 
-export type DevOp = 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
@@ -169,6 +171,19 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'reveal': sim.revealAll(); sim.emit({ t: 'reveal' }); break;
     case 'tp': sim.teleport(p, n, b ?? 0); break;
+    case 'plants': { // go to the nearest of a kind or a find in one, or do something to the nearest field
+      const P = sim.plants, near = <T extends { x: number; z: number }>(l: T[]) => l.slice().sort((x, y) => Math.hypot(x.x - flat(p.x), x.z - p.z) - Math.hypot(y.x - flat(p.x), y.z - p.z)), say = (text: string) => sim.emit({ t: 'msg', p: p.id, text });
+      const land = () => say('None here. Add land all round, under Map, and try again');
+      if (a === 'scarecrow' || a === 'tractor' || a === 'body') { const f = near(P.finds.filter(q => q.kind === a && Math.hypot(q.x - flat(p.x), q.z - p.z) > 6))[0]; if (f) sim.teleport(p, f.x + 1.6, f.z + 1.6); else land(); break; }
+      if (typeof a === 'string' && a in PLANT) { const f = near(P.fields.filter(q => q.kind === a as PlantName && Math.hypot(q.x - flat(p.x), q.z - p.z) > q.hx + 2))[0]; if (f) sim.teleport(p, f.x, f.z); else land(); break; }
+      if (a === 'grow') { const c = cellAt(p.x, p.z), k = b ?? PLANT.corn; if (level(p.x)) break; for (let v = -24; v <= 24; v++) for (let u = -30; u <= 30; u++) { const q = c + u + v * STRIDE; if (!sim.indoors(cellX(q), cellZ(q)) && ![1, 3].includes(sim.groundAt(q)) && !sim.st.solid.has(q) && !sim.st.cells.has(q)) { P.put(q, k); sim.fire.burnt.delete(q); } } break; }
+      const f = near(P.fields.filter(q => q.kind === 'corn' || q.kind === 'wheat'))[0]; if (!f) { land(); break; }
+      if (a === 'lurk') for (let i = 0, n = 0; i < 200 && n < (b ?? 4); i++) { const x = flat(p.x) + sim.rng.range(-14, 14), z = p.z + sim.rng.range(-14, 14); if (P.standing(cellAt(x, z)) && Math.hypot(x - flat(p.x), z - p.z) > 6 && sim.nav.isOpen(x, z)) { spawnZombie(sim, n % 4 === 3 ? 'crawler' : 'walker', x, z, false); n++; } }
+      if (a === 'chase') for (let i = 0; i < (b ?? 3); i++) { const s = sim.findSpot(p.x, p.z, 7, 12); if (s) spawnZombie(sim, 'walker', s.x, s.z, false).aware = true; }
+      if (a === 'burn') for (let i = 3; i < 9; i++) { const c = cellAt(p.x + Math.sin(p.yaw) * i, p.z + Math.cos(p.yaw) * i); if (sim.fire.catch(c, p.id)) break; }
+      if (a === 'press') P.press(p.x, p.z, 5);
+      break;
+    }
     case 'mission': { // take one on at once, or see to the one you have
       const M = sim.missions, say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), m = M.cur;
       if (isMission(a)) { if (!M.force(a)) say('No place for it here. Add land all round, under Map, and try again'); break; }
@@ -194,6 +209,7 @@ function garage(sim: Sim, p: Player, a: string) {
     if (most < 220 || sim.indoors(best.x, best.z)) { say('No room for a car here. Go out to the street'); return true; } G.bring(c, best.x, best.z, best.yaw); G.mend(c, a); return true;
   }
   if (a === 'parts') { for (const [id, n] of [['battery', 1], ['tire', 1], ['tire', 1], ['fuel', 2], ['scrap', 12], ['plate', 4]] as const) stash(p.inv, makeItem(id, n)); return true; }
+  if (a === 'flank') { const c = sim.cars[p.car], m = c?.m ?? c, yaw = m?.yaw ?? p.yaw, s = c ? Math.sign(SEATS[p.seat][0]) : 1; for (let i = 0; i < 6; i++) { const q = spot({ x: p.x, z: p.z, yaw }, s * (9 + i % 2 * 2), (i - 2.5) * 2); spawnZombie(sim, 'walker', q.x, q.z, false); } return true; }
   if (a === 'crowd') { const m = sim.cars[p.car]?.m, yaw = m?.yaw ?? p.yaw; for (let i = 0; i < 15; i++) spawnZombie(sim, 'walker', p.x + Math.sin(yaw) * (22 + i * 1.6) + Math.cos(yaw) * (i % 4 - 1.5), p.z + Math.cos(yaw) * (22 + i * 1.6) - Math.sin(yaw) * (i % 4 - 1.5), false); return true; }
   if (!['in', 'fix', 'pop', 'fill', 'empty', 'glass', 'hurt', 'plates', 'friend'].includes(a)) return false;
   const c = sim.cars[p.car] ?? G.near(p.x, p.z, 40, q => a !== 'in' || !q.dead); if (!c) { say('No car near here'); return true; } const tank = G.tank(c);

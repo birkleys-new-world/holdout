@@ -35,6 +35,11 @@ export const CAR = {
   noise: [15, 42], horn: 75,
 };
 /** Seat positions in the car's own frame: + is its left side and its nose. The driver first. */
+/** Shooting from a seat: aim to climb half out of your window (Player.ads), then fire.
+ *  far: metres from the seat to out there. over: how far across the car you can still aim, in radians. ready: how far out before you can fire. shaky: how much the speed spoils your aim, at the wheel and beside it. */
+export const LEAN = { far: 0.58, over: 0.45, ready: 0.8, shaky: [0.3, 0.2] };
+/** Where they sit, or hang out of the window, seen from the car. */
+export const seatOf = (p: Player): [number, number] => { const [u, v] = SEATS[p.seat] ?? SEATS[0]; return [u + Math.sign(u) * LEAN.far * p.ads, v]; };
 export const SEATS: [number, number][] = [[0.38, 0.05], [-0.38, 0.05], [0.38, -0.85], [-0.38, -0.85]];
 /** Wheels, in the same frame: front left, front right, rear left, rear right. */
 export const WHEELS: [number, number][] = [[0.82, 1.35], [-0.82, 1.35], [0.82, -1.35], [-0.82, -1.35]];
@@ -189,7 +194,7 @@ export class Cars {
   enter(p: Player, c: Car): string | null {
     const no = this.riders(c).length ? null : this.fault(c); if (no) return no; const taken = new Set(this.riders(c).map(q => q.seat)); let s = 0; while (taken.has(s)) s++;
     if (s >= CAR.seats) return 'No room'; if (this.speed(c) > 3) return 'It is going too fast'; if (s === 0 && this.fault(c)) return this.fault(c);
-    letGo(this.sim, p); if (c.alarm > 0) c.alarm = -1; this.wake(c); p.car = c.id; p.seat = s; p.reload = null; p.action = null; p.open = -1; p.climb = null; p.fallen = p.stumble = p.grabbed = 0; p.useT = -1; this.seat(p);
+    letGo(this.sim, p); if (c.alarm > 0) c.alarm = -1; this.wake(c); p.car = c.id; p.seat = s; p.ads = 0; p.reload = null; p.action = null; p.open = -1; p.climb = null; p.fallen = p.stumble = p.grabbed = 0; p.useT = -1; this.seat(p);
     if (!s) this.sim.emit({ t: 'sound', id: 'ignition', x: c.x, z: c.z }); this.sim.emit({ t: 'sound', id: 'cardoor', x: c.x, z: c.z }); return null;
   }
   /** Out of it. thrown: not by choice. */
@@ -202,8 +207,8 @@ export class Cars {
   }
   /** Put somebody where their seat is. */
   seat(p: Player) {
-    const c = this.sim.cars[p.car]; if (!c) return; const m = c.m ?? c, [u, v] = SEATS[p.seat] ?? SEATS[0], q = spot(m, u, v); p.x = q.x; p.z = q.z; if (p.col.isEnabled()) p.col.setEnabled(false); p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });
-    if (p.seat === 0) { p.yaw = p.gunYaw = p.aimYaw = m.yaw; p.yawVel = 0; }
+    const c = this.sim.cars[p.car]; if (!c) return; const m = c.m ?? c, [u, v] = seatOf(p), q = spot(m, u, v); p.x = q.x; p.z = q.z; if (p.col.isEnabled()) p.col.setEnabled(false); p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });
+    if (p.seat === 0 && !p.ads) { p.yaw = p.gunYaw = p.aimYaw = m.yaw; p.yawVel = 0; }
   }
 
   // --- driving ---
@@ -314,11 +319,16 @@ export class Cars {
   /** A tick in a seat. act: the ordinary player code, for whoever has their hands free. */
   ride(p: Player, inp: PlayerInput, dt: number, act: (i: PlayerInput) => void) {
     const { sim } = this, c = sim.cars[p.car], L = p.last, hit = (k: 'use' | 'light') => inp[k] && !L[k]; if (!c) { p.car = -1; return; }
-    const wheel = p.seat === 0; if (wheel) this.drive(c, p, inp, dt);
-    const i: PlayerInput = { ...inp, mx: 0, mz: 0, sprint: false, crouch: true, prone: false, slow: false, vault: false, use: false, lean: 0, light: wheel ? L.light : inp.light };
-    if (wheel) Object.assign(i, { fire: false, ads: false, shove: L.shove, nade: L.nade, lure: L.lure, reload: false, check: L.check, mode: L.mode, slot: -1, cmds: undefined });
+    const wheel = p.seat === 0, g = p.guns[p.cur], ads = inp.ads && (!wheel || !!g?.def.side); if (wheel) this.drive(c, p, p.ads > 0.05 ? { ...inp, mx: 0 } : inp, dt); // at the wheel you lean out with a pistol only, and cannot steer meanwhile
+    const i: PlayerInput = { ...inp, ads, mx: 0, mz: 0, sprint: false, crouch: true, prone: false, slow: false, vault: false, use: false, lean: 0, light: wheel ? L.light : inp.light };
+    if (wheel) Object.assign(i, { shove: L.shove, nade: L.nade, lure: L.lure, cmds: undefined });
+    // Out of your own window: ahead, behind and your side, but not across the car.
+    const m = c.m ?? c, side = Math.sign(seatOf(p)[0]), across = (yaw: number, by: number) => { const a = wrap(yaw - m.yaw) * side; return a < -by && a > by - Math.PI ? a : 0; }, aim = (yaw: number, d: number) => { i.ax = p.x + Math.sin(yaw) * d; i.az = p.z + Math.cos(yaw) * d; };
+    const over = across(Math.atan2(inp.ax - p.x, inp.az - p.z), LEAN.over), armed = !!g, no = wheel && g && !g.def.side ? `Only a pistol works from the driver's seat${p.guns[2] ? ': press 3' : ''}` : !ads ? 'Aim to lean out of the window, then shoot' : over || across(p.gunYaw, LEAN.over + 0.12) ? 'The car is in the way' : '';
+    if (wheel && !ads) aim(m.yaw, 8); else if (ads && over) aim(m.yaw + (over > -Math.PI / 2 ? -LEAN.over : LEAN.over - Math.PI) * side, Math.hypot(inp.ax - p.x, inp.az - p.z));
+    if (armed ? no || p.ads < LEAN.ready : wheel) i.fire = false; if (armed && no && (inp.fire && !L.fire || inp.ads && !L.ads && !ads) && sim.auth) this.out(() => sim.emit({ t: 'msg', p: p.id, text: no }));
     this.seat(p); p.vx = p.vz = 0; act(i); if (!p.alive || p.car < 0) return;
-    this.seat(p); p.speed = this.speed(c) * 0.2; p.last = { ...inp }; p.useT = 0; p.high = 0; if (wheel) { p.ads = 0; p.reload = null; }
+    this.seat(p); p.speed = this.speed(c) * LEAN.shaky[wheel ? 0 : 1]; p.last = { ...inp, fire: no ? inp.fire : i.fire }; p.useT = 0; p.high = 0; // a click while still climbing out counts once you are there
     if (!sim.auth) return;
     this.out(() => { if (wheel && hit('light') && c.battery) { c.lights = !c.lights; this.mark(c); sim.emit({ t: 'sound', id: 'click', x: p.x, z: p.z }); } if (c.m && wheel) { if (inp.shove && !c.m.horn) sim.emit({ t: 'sound', id: 'horn', x: c.x, z: c.z }); c.m.horn = inp.shove; } if (hit('use')) this.leave(p); });
   }
@@ -357,8 +367,9 @@ export class Cars {
   /** A blow at somebody inside: the glass first, then they can get at you. Plates over the doors keep some of it out. */
   claw(p: Player, z: Zombie, dmg: number) {
     const { sim } = this, c = sim.cars[p.car]; if (!c) return; sim.emit({ t: 'bash', x: z.x, z: z.z, mat: 'metal' }); this.hurt(c, dmg * 0.16 * (isBig(z.type) ? 2.2 : 1));
-    if (c.glass > 0) { c.glass = Math.max(0, c.glass - dmg * 0.5 * (1 - CAR.plate * c.plates)); this.mark(c); if (c.glass <= 0) sim.emit({ t: 'glass', x: p.x, y: 1.1, z: p.z, axis: 'x', len: 1.4, dx: 0, dz: 0 }); return; }
-    if (this.r.next() > c.plates * 0.17) sim.hurtPlayer(p, dmg * 0.5, 0.12, 0, 0, 'bite');
+    const out = p.ads > 0.5 && Math.hypot(z.x - p.x, z.z - p.z) < 1.5; // hanging out of the window, neither glass nor plates are in the way
+    if (!out && c.glass > 0) { c.glass = Math.max(0, c.glass - dmg * 0.5 * (1 - CAR.plate * c.plates)); this.mark(c); if (c.glass <= 0) sim.emit({ t: 'glass', x: p.x, y: 1.1, z: p.z, axis: 'x', len: 1.4, dx: 0, dz: 0 }); return; }
+    if (out || this.r.next() > c.plates * 0.17) sim.hurtPlayer(p, dmg * 0.5, 0.12, 0, 0, 'bite');
   }
 
   // --- co-op ---

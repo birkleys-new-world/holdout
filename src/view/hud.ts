@@ -9,7 +9,7 @@ import { CARE, careFor, complaint, INJURY, PART, WOUNDS, worstBreak, type Care }
 import { CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName, type ItemId } from '../sim/items.ts';
 import { CAR } from '../sim/cars.ts';
 import { ZOMBIES } from '../sim/config.ts';
-import { gunOf, stock, type Player } from '../sim/player.ts';
+import { eyeY, gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import { MISSION, MISSIONS } from '../sim/missions.ts';
 import type { Sim, SimEvent } from '../sim/sim.ts';
@@ -49,7 +49,7 @@ export class Hud {
     const c = sim.cars[p.car], on = !!c && p.alive && playing; this.style('dash', 'display', on ? 'block' : 'none'); if (!on) return; const G = sim.garage, fuel = G.fuel(c), why = G.fault(c), flats = c.tires.filter(t => t !== 2).length;
     const bar = (name: string, v: number, low: number) => `<div><span>${name}</span><i><u style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%${v < low ? ';background:var(--red)' : ''}"></u></i></div>`;
     const note = [why ?? '', c.hull < CAR.smokes ? 'Badly damaged' : '', flats ? `${flats} bad ${flats > 1 ? 'wheels' : 'wheel'}` : '', c.glass <= 0 ? 'No glass' : ''].filter(Boolean).slice(0, 2).join(' · ');
-    this.set('dash', `<strong>${Math.round(G.speed(c) * 3.6)}<small>km/h</small></strong>${bar('Fuel', fuel / CAR.tank, 0.18)}${bar('Engine', c.engine / 100, 0.3)}${bar('Body', c.hull / 100, 0.3)}<p class="${why ? 'bad' : ''}">${note || (c.lights ? 'Lights on' : '&nbsp;')}</p>`); this.style('dash', 'bottom', p.seat ? '150px' : '24px');
+    this.set('dash', `<strong>${Math.round(G.speed(c) * 3.6)}<small>km/h</small></strong>${bar('Fuel', fuel / CAR.tank, 0.18)}${bar('Engine', c.engine / 100, 0.3)}${bar('Body', c.hull / 100, 0.3)}<p class="${why ? 'bad' : ''}">${note || (c.lights ? 'Lights on' : '&nbsp;')}</p>`); this.style('dash', 'bottom', '150px');
   }
   /** The mission: what to do, how far off, how it is going and how long there is. */
   private job(sim: Sim, eye: Player) {
@@ -64,6 +64,9 @@ export class Hud {
   deaf = 1;
   banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = Math.max(4, b.length * 0.08); }
 
+  /** Do plants cover you? Asked a few times a second. */
+  private cover(sim: Sim, p: Player) { const n = Math.floor(sim.time * 5); if (n !== this.asked) { this.asked = n; this.covered = p.alive && sim.plants.hidden(p, eyeY(p)); } return this.covered; }
+  private asked = -1; private covered = false;
   onEvent(e: SimEvent, p: Player, visible: (x: number, z: number) => boolean) {
     if (e.t === 'msg' && e.p === p.id) this.message(e.text);
     else if (e.t === 'banner') this.banner(e.big, e.small);
@@ -89,7 +92,7 @@ export class Hud {
     if ((this.bannerT -= dt) < 0) this.style('banner', 'opacity', '0');
     this.style('hp', 'width', `${Math.max(0, p.hp).toFixed(0)}%`); this.style('hp', 'background', p.hp < 35 ? '#c8402f' : p.hp < 65 ? '#c99a3c' : '#a9b59a');
     this.style('st', 'width', `${p.stamina.toFixed(0)}%`); this.style('st', 'opacity', p.winded ? '.35' : '.8');
-    const mine = p.alive ? '' : 'hidden'; this.style('body', 'visibility', mine); this.style('weapon', 'visibility', p.car >= 0 && p.seat === 0 ? 'hidden' : mine); this.dash(sim, p, playing);
+    const mine = p.alive ? '' : 'hidden'; this.style('body', 'visibility', mine); this.style('weapon', 'visibility', mine); this.dash(sim, p, playing);
     if (p.down > 0) { this.style('hp', 'width', `${Math.min(100, p.down / 45 * 100).toFixed(0)}%`); this.style('hp', 'background', '#d4513d'); }
     this.set('team', [...sim.players.values()].filter(q => q !== p).map(q => {
       const note = q.away ? ['away'] : !q.alive ? ['out', 1] : q.down > 0 ? [q.helped ? 'being helped' : `down ${Math.ceil(q.down)}`, 1] : q.air > 0 ? ['dropping in'] : q.fire > 0 ? ['on fire', 1] : [`${q.bleed ? 'bleeding · ' : worstBreak(q) ? `broken ${PART[worstBreak(q)!].short} · ` : ''}${Math.round(apart(q.x, q.z, eye.x, eye.z))} m`];
@@ -99,7 +102,7 @@ export class Hud {
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
     this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold still, they’ve got you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
-    const pal = partner(sim, p), state = [pal ? sim.missions.hauling(p) ? `Carrying it with ${esc(pal.name)}` : p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.car >= 0 ? p.seat ? 'Passenger' : 'Driving' : p.crouch > 0.5 ? 'Crouched' : '', this.low && p.alive ? 'Aiming down' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
+    const pal = partner(sim, p), state = [pal ? sim.missions.hauling(p) ? `Carrying it with ${esc(pal.name)}` : p.carry > 0 ? `${legsBroken(pal) > 1 ? 'Dragging' : 'Helping'} ${esc(pal.name)}` : `${esc(pal.name)} has you` : '', p.fallen > 0 ? 'Knocked down' : p.stumble > 0 ? 'Stumbling' : p.prone > 0.5 ? 'Prone' : p.car >= 0 ? p.seat ? 'Passenger' : 'Driving' : p.crouch > 0.5 ? 'Crouched' : '', this.cover(sim, p) ? 'Hidden' : '', this.low && p.alive ? 'Aiming down' : '', p.last.slow && p.prone < 0.5 ? 'Slow walk' : '', Math.abs(p.lean) > 0.05 ? 'Leaning' : '', p.winded ? 'Winded' : '', p.numb > 0 ? `Painkillers ${clock(p.numb)}` : '', p.kg > 22 ? `Heavy load, ${Math.round(p.kg)} kg` : ''].filter(Boolean).join(' · ');
     const wrong = complaint(p);
     this.set('cond', settings.words(!p.alive || p.down ? '' : p.fire > 0 ? '<em>On fire: get clear and lie down (Z)</em>' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state));
     this.style('man', 'opacity', p.alive && !p.down && (wrong || p.numb > 0) ? '1' : '0');
@@ -121,7 +124,7 @@ export class Hud {
     const med = countOf(p.inv, 'bandage'), kit = countOf(p.inv, 'medkit');
     const gen = [...sim.builds.list.values()].find(b => b.on && Math.hypot(b.x - p.x, b.z - p.z) < POWER.apart);
     const mw = p.melee?.id;
-    this.set('kit', p.car >= 0 && p.seat === 0 ? `<span><kbd>Space</kbd>Handbrake</span><span><kbd>F</kbd>Headlights</span><span><kbd>V</kbd>Horn</span><span><kbd>E</kbd>Get out</span>` : `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>${ITEMS[this.throws].name.replace(' grenade', '').replace('Empty b', 'B')} ${countOf(p.inv, this.throws)}</span><span><kbd>Q</kbd>Items</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
+    this.set('kit', p.car >= 0 && p.seat === 0 ? `<span${gun.def.side ? '' : ' style="opacity:.45"'}><kbd>RMB</kbd>Lean out${gun.def.side ? '' : ' (pistol only)'}</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>F</kbd>Headlights</span><span><kbd>V</kbd>Horn</span><span><kbd>E</kbd>Get out</span>` : `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>${ITEMS[this.throws].name.replace(' grenade', '').replace('Empty b', 'B')} ${countOf(p.inv, this.throws)}</span><span><kbd>Q</kbd>Items</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
@@ -149,7 +152,7 @@ export class Hud {
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : this.onAir(sim);
     else if (it?.kind === 'task') { const m = sim.missions.cur; tip = it.k.act === 'share' ? `${E}Take the other end: faster with two` : it.k.act === 'put' ? `${E}Put the crate down` : it.k.act === 'load' ? `${E}Hold to put the crate in the car, <kbd>Space</kbd>to put it down` : it.k.act === 'unload' ? `${E}Hold to take the crate out of the car` : it.k.act === 'lift' ? `${E}Hold to pick up the medicine crate` : m?.kind === 'strongbox' ? `${E}Hold to break it open${m.on ? '' : ' (it has an alarm)'}` : m?.kind === 'relay' ? `${E}Hold to start the relay (they will hear it)` : `${E}Hold to shut off the siren`; }
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
-    if (p.car >= 0) tip = p.seat ? `${E}Get out` : '';
+    if (p.car >= 0) tip = p.seat && !p.ads ? `<kbd>RMB</kbd>Lean out to shoot &nbsp; ${E}Get out` : '';
     if (p.rope) tip = '<kbd>Space</kbd>Let go';
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${sim.missions.helping(p) ? 'the crate' : esc(partner(sim, p)?.name ?? '')}`;
     if (gun.jam > 0) tip = '<kbd>R</kbd>Clear the jam';
@@ -195,7 +198,7 @@ export class Hud {
     this.hits = this.hits.filter(k => k.t > 0);
 
     if (sim.dropMark && !sim.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === sim.dropMark!.x)) point(sim.dropMark, '#ff8a5a');
-    if (document.body.classList.contains('mouse') || (p.car >= 0 && p.seat === 0)) return;
+    if (document.body.classList.contains('mouse') || (p.car >= 0 && p.seat === 0 && p.ads < 0.05)) return;
 
     // Crosshair: the ring is the real shot cone at that range; the dot is where the barrel points now.
     const back = stock(gunOf(p)), fx = p.muzzle.x - Math.sin(p.yaw) * back, fz = p.muzzle.z - Math.cos(p.yaw) * back, dist = Math.max(0.3, Math.hypot(p.last.ax - fx, p.last.az - fz)), sp = d.pellets > 1 ? d.spread + p.spread * 0.4 : p.spread;

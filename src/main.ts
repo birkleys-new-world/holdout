@@ -142,7 +142,7 @@ class Game {
   override: ((i: PlayerInput) => void) | null = null;
   /** The rifle scope (Y): where it looks, magnification step, range under the crosshair, and the drift the gun adds (sway, recoil). */
   scoped = false; look = { yaw: 0, pitch: 0 }; power = 1; range = -1; drift = { yaw: 0, pitch: 0 }; private dir = new THREE.Vector3();
-  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && SCOPED.has(gunOf(p).def.id) && !this.panels.busy && !this.panels.placing; }
+  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && SCOPED.has(gunOf(p).def.id) && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
   setScope(on: boolean) {
     if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
     if (on === this.scoped) return;
@@ -192,7 +192,9 @@ class Game {
     ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
   }
   /** Take up the graphics settings. */
+  private lush = opt('plants');
   graphics() {
+    if (this.lush !== opt('plants')) { this.lush = opt('plants'); this.world.redraw(); }
     this.pipe.quality(); const [sun, torch] = { low: [1024, 512], medium: [1536, 768], high: [2048, 1024], ultra: [4096, 2048] }[opt('shadows')]!;
     for (const [l, n] of [[this.sun, sun], [this.me.light, torch]] as const) if (l.shadow.mapSize.x !== n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; }
     this.resize();
@@ -206,11 +208,11 @@ class Game {
   /** Where the rope being placed would be tied. */
   private tie: { x: number; z: number; turn: number } | null = null;
   /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
-  private inFlood(x: number, z: number) {
+  private inFlood(x: number, z: number, low = false) {
     const range = this.weather.fog > 0.5 ? FOG.far : FLOOD.range * 0.8;
     for (const { from: f, dir, off = 0 } of this.world.builds.beams) if (dir.w > 0) {
       const dx = flat(x) - f.x, dy = 1 + up(x, z) - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
-      if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x + off, FLOOD.sight, f.z, x, FLOOD.sight, z)) return true;
+      if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x + off, FLOOD.sight, f.z, x, FLOOD.sight, z) && this.sim.plants.veil(f.x + off, 2.4, f.z, x, low ? 0.35 : 1.55, z) < 1) return true;
     }
     return false;
   }
@@ -223,12 +225,12 @@ class Game {
     return false;
   }
   /** Line of sight plus field of view, or lit by a floodlight: matches the darkness drawn on screen. */
-  visible = (x: number, z: number) => {
-    const p = this.eye; if (!p.alive || this.inFlood(x, z)) return true;
+  visible = (x: number, z: number, low = false) => {
+    const p = this.eye; if (!p.alive || this.inFlood(x, z, low)) return true;
     const h = headOf(p), d = apart(x, z, h.x, h.z);
     if (this.weather.fog > 0.5 && d > FOG.far) return false;
     if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(flat(x) - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
-    return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z);
+    return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z) && (d < 1.4 || this.sim.plants.veil(h.x, h.y, h.z, x, low ? 0.35 : 1.55, z) < 1); // corn hides them as it hides you
   };
 
   /** Quarter turn of whatever is being placed, where it would go, and what stops it. */
@@ -315,6 +317,7 @@ class Game {
     this.cars.update(a, run ? dt : 0, this.focus.x, this.focus.z, own && p.seat === 0 ? p.car : -1, off, this.fx);
     audio.car(run ? [...sim.garage.live].map(c => ({ x: c.x, z: c.z, v: sim.garage.speed(c), gas: Math.abs(c.m!.gas), skid: c.m!.skid, on: !!sim.garage.driver(c) && !sim.garage.fault(c), rough: ![1, 3, 6].includes(sim.groundAt(cellAt(c.x, c.z))), sick: c.engine < 35 || sim.garage.fuel(c) < 0.15, inside: eye.car === c.id })) : []);
     this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
+    this.world.plants.update(run ? dt : 0, sim.time, { x: ex, z }, this.weather.storm, (a, b, v) => audio.rustle(a, b, v));
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
     this.me.laden = sim.missions.hauling(p); this.me.ride = this.cars.seat(p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
@@ -329,7 +332,7 @@ class Game {
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
     // In a car it looks ahead, further the faster you go, and pulls back.
     const ride = sim.cars[eye.car]?.m, wheel = !!ride && eye.seat === 0, pace = ride ? Math.hypot(ride.vx, ride.vz) : 0; this.pull += ((ride ? 3 + pace * 0.42 : 0) - this.pull) * (1 - Math.exp(-dt * 1.4)); this.ahead.x += ((ride ? ride.vx * 0.5 : 0) - this.ahead.x) * (1 - Math.exp(-dt * 2.2)); this.ahead.z += ((ride ? ride.vz * (ride.vz > 0 ? 0.62 : 0.45) : 0) - this.ahead.z) * (1 - Math.exp(-dt * 2.2));
-    const lead = wheel ? 0 : own && p.alive && !p.down ? 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
+    const lead = own && p.alive && !p.down ? wheel ? p.ads * 0.3 : 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
     if (ride) { const f = 1 - Math.exp(-dt * 18); this.focus.x += (x + lx * 0.6 + this.ahead.x - this.focus.x) * f; this.focus.z += (z + lz * 0.6 + this.ahead.z - this.focus.z) * f; } else { this.focus.x += (x + lx + this.ahead.x - this.focus.x) * k; this.focus.z += (z + lz + this.ahead.z - this.focus.z) * k; } this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
     const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest()) + this.pull;
@@ -400,7 +403,7 @@ $('devpanel').addEventListener('click', e => {
   const a = (e.target as HTMLElement).closest<HTMLElement>('[data-local]')?.dataset.local, g = game; if (!a || !g) return;
   if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
   else if (a === 'sounds') (['guns', 'zombies', 'steps', 'world', 'alerts'] as const).forEach((k, i) => setTimeout(() => { g.hud.message(SETTINGS[k].name); audio.sample(k); }, i * 1400));
-  else if (a in LEVELS) settings.set('quality', a); else if (a === 'mapat' || a === 'mapsee') { if (a === 'mapat') settings.set('mapat', opt('mapat') === 'side' ? 'middle' : 'side'); else settings.set('mapsee', !opt('mapsee')); g.panels.map = true; } else if (a === 'fps') settings.set('fps', !opt('fps'));
+  else if (a.startsWith('plant')) settings.set('plants', a.slice(5) as 'few'); else if (a in LEVELS) settings.set('quality', a); else if (a === 'mapat' || a === 'mapsee') { if (a === 'mapat') settings.set('mapat', opt('mapat') === 'side' ? 'middle' : 'side'); else settings.set('mapsee', !opt('mapsee')); g.panels.map = true; } else if (a === 'fps') settings.set('fps', !opt('fps'));
   else if (a === 'reset') { for (const [t] of TABS) settings.reset(t); g.hud.message('Every setting and key is back to how it started'); }
 });
 

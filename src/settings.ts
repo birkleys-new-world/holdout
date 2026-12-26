@@ -25,6 +25,7 @@ export const SETTINGS = {
   quality: pick('graphics', 'Quality', 'Sets everything below in one go.', 'preset performance lag fps slow', 'high', { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }),
   sharp: slide('graphics', 'Resolution', 'Lower runs faster and looks softer. The biggest help if the game lags.', 'performance lag fps scale pixels sharpness render', 100, 50, 130),
   shadows: pick('graphics', 'Shadows', 'How crisp shadows are.', 'performance lag fps', 'high', { low: 'Soft', medium: 'Medium', high: 'Crisp', ultra: 'Finest' }),
+  plants: pick('graphics', 'Grass and flowers', 'How many plants that are only for looks. Anything you can hide in is always there.', 'performance lag fps foliage density weeds fields', 'all', { few: 'Few', some: 'Some', all: 'All' }),
   smooth: on('graphics', 'Smooth edges', 'Takes the jagged steps off edges.', 'antialiasing aa msaa performance lag fps jaggies'),
   glow: on('graphics', 'Glow', 'Light spills around fires, lamps and muzzle flashes.', 'bloom performance lag fps'),
   bright: slide('graphics', 'Brightness', 'Turn it up if nights are too dark on your screen.', 'gamma exposure dark night light', 100, 60, 160),
@@ -56,10 +57,10 @@ export const IDS = Object.keys(SETTINGS) as Id[];
 
 /** What each quality level sets. High is how the game has always looked. */
 export const LEVELS: Record<string, Partial<Vals>> = {
-  low: { sharp: 65, shadows: 'low', smooth: false, glow: false },
-  medium: { sharp: 85, shadows: 'medium', smooth: true, glow: true },
-  high: { sharp: 100, shadows: 'high', smooth: true, glow: true },
-  ultra: { sharp: 130, shadows: 'ultra', smooth: true, glow: true },
+  low: { sharp: 65, shadows: 'low', plants: 'few', smooth: false, glow: false },
+  medium: { sharp: 85, shadows: 'medium', plants: 'some', smooth: true, glow: true },
+  high: { sharp: 100, shadows: 'high', plants: 'all', smooth: true, glow: true },
+  ultra: { sharp: 130, shadows: 'ultra', plants: 'all', smooth: true, glow: true },
 };
 
 /** Everything a key can do. `key` is both the key it starts on and the name the rest of the code knows it by, so game code never sees a changed key. */

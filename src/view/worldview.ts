@@ -9,6 +9,8 @@ import type { Glow } from './fire.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
+import { DENSITY, PlantView } from './plants.ts';
+import { opt } from '../settings.ts';
 import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
 import type { Tall } from '../sim/floors.ts';
 import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh, flightMesh, flooring, landingMesh, scrapeMesh } from './storeys.ts';
@@ -30,6 +32,10 @@ const LOOKS: Record<string, () => THREE.BufferGeometry> = {
   mast: () => new Kit().cyl(0.05, 0.08, 12, 0, 6, 0, 0x9a9c98).box(0.9, 0.04, 0.04, 0, 11.2, 0, 0x9a9c98).cyl(0.12, 0.12, 0.2, 0.45, 11.35, 0, 0xd8d8d0).cyl(0.12, 0.12, 0.2, -0.45, 11.35, 0, 0xd8d8d0).build(),
   screen: () => new Kit().box(0.7, 0.6, 0.6, 0, 1.3, 0, 0xe8e6dc).box(0.05, 1, 0.05, 0.3, 0.5, 0.25, 0xd0cec4).box(0.05, 1, 0.05, -0.3, 0.5, 0.25, 0xd0cec4).box(0.05, 1, 0.05, 0.3, 0.5, -0.25, 0xd0cec4).box(0.05, 1, 0.05, -0.3, 0.5, -0.25, 0xd0cec4).build(),
   chum: () => new Kit().cyl(0.05, 2, 3.6, 0, 1.8, 0, 0x6e5f4c, 0, 0, 0, 14).cyl(0.02, 0.35, 0.9, 0, 3.9, 0, 0x8a7a5e, 0, 0, 0, 8).build(),
+  scarecrow: () => new Kit().box(0.07, 1.9, 0.07, 0, 0.95, 0, 0x6b5238).box(1.5, 0.06, 0.06, 0, 1.42, 0, 0x6b5238).box(0.46, 0.62, 0.24, 0, 1.2, 0, 0x4a5560).box(0.44, 0.17, 0.17, 0.44, 1.42, 0, 0x4a5560).box(0.44, 0.17, 0.17, -0.44, 1.42, 0, 0x4a5560).box(0.36, 0.3, 0.2, 0, 0.78, 0, 0x4d4434)
+    .round(0.27, 0.3, 0.27, 0.1, 0, 1.68, 0, 0xb59a68).cyl(0.31, 0.33, 0.03, 0, 1.79, 0, 0x6e5a34).cyl(0.13, 0.17, 0.17, 0, 1.88, 0, 0x7a6439).box(0.16, 0.05, 0.12, 0.72, 1.42, 0, 0xc2a765).box(0.16, 0.05, 0.12, -0.72, 1.42, 0, 0xc2a765).box(0.24, 0.05, 0.2, 0, 0.62, 0, 0xc2a765).build(),
+  tractor: () => { const k = new Kit().box(0.62, 0.55, 1.5, 0, 0.95, 0.75, 0x8f3a24).box(0.66, 0.06, 1.52, 0, 1.25, 0.75, 0xa0452b).box(0.5, 0.42, 0.04, 0, 0.92, 1.52, 0x2b2c2a).box(1.1, 0.5, 1, 0, 0.85, -0.55, 0x7d3220).box(1.16, 0.06, 1.2, 0, 2.05, -0.5, 0x8f3a24).cyl(0.045, 0.045, 0.7, 0.2, 1.6, 0.95, 0x3a3835).box(0.44, 0.08, 0.4, 0, 1.2, -0.65, 0x2c2a27).box(0.44, 0.4, 0.07, 0, 1.4, -0.86, 0x2c2a27);
+    for (const a of [-1, 1]) { for (const b of [0, -1]) k.box(0.05, 0.95, 0.05, a * 0.52, 1.57, b, 0x6b2b1b); k.cyl(0.68, 0.68, 0.32, a * 0.78, 0.66, -0.6, 0x23221f, 0, 0, Math.PI / 2, 16).cyl(0.34, 0.34, 0.34, a * 0.78, 0.66, -0.6, 0xb09540, 0, 0, Math.PI / 2, 12).cyl(0.36, 0.36, 0.2, a * 0.5, 0.36, 1.15, 0x23221f, 0, 0, Math.PI / 2, 14).cyl(0.17, 0.17, 0.22, a * 0.5, 0.36, 1.15, 0xb09540, 0, 0, Math.PI / 2, 10); } return k.build(); },
   sled: () => new Kit().box(0.06, 0.08, 2.6, 0.4, 0.06, 0, 0x6b5238).box(0.06, 0.08, 2.6, -0.4, 0.06, 0, 0x6b5238).box(0.9, 0.05, 2, 0, 0.45, 0, 0x8a6d48).box(0.05, 0.4, 0.05, 0.4, 0.25, 0.8, 0x6b5238).box(0.05, 0.4, 0.05, -0.4, 0.25, -0.8, 0x6b5238).build(),
   pipe: () => new Kit().cyl(0.36, 0.36, 12, 0, 2.4, 0, 0x8f9089, Math.PI / 2, 0, 0, 14).box(0.12, 2.1, 0.12, 0, 1.05, -5.8, 0x5d5f5a).box(0.12, 2.1, 0.12, 0, 1.05, 5.8, 0x5d5f5a).box(0.9, 0.12, 0.3, 0, 2.05, -5.8, 0x5d5f5a).box(0.9, 0.12, 0.3, 0, 2.05, 5.8, 0x5d5f5a).build(),
   boat: () => new Kit().box(1.9, 0.7, 6.4, 0, 0.35, 0, 0x4a5a5e).box(1.6, 0.1, 5.8, 0, 0.72, 0, 0x2f3a3c).box(1.3, 1, 1.6, 0, 1.2, -1.2, 0xc9c5b8).build(),
@@ -64,9 +70,9 @@ export class WorldView {
   /** Pools of lamplight after dark (x, z, radius). You can see into these without facing them. */
   lit: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3());
 
-  builds: BuildView;
+  builds: BuildView; plants: PlantView;
   constructor(sim: Sim, scene: THREE.Scene) {
-    this.sim = sim; this.scene = scene; this.builds = new BuildView(scene);
+    this.sim = sim; this.scene = scene; this.builds = new BuildView(scene); this.plants = new PlantView(sim);
     this.tiles();
     const outer = this.outer = mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: 0x14170f, roughness: 1 }), false); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.04; this.scene.add(outer);
     for (const mat of MATS) {
@@ -124,7 +130,7 @@ export class WorldView {
           gcol = s > 0. ? gcol / s : lay(0., vW);
           gcol *= .72 + .36 * gn(vW * .11) + .22 * gn(vW * .5);
         }
-        diffuseColor.rgb *= gcol;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .12, wetW);');
+        diffuseColor.rgb *= gcol;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .2, wetW);').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalDiffuse + min(totalSpecular * .2, vec3(.17, .2, .21)), wetW);\n#include <opaque_fragment>'); // sun on water glints, but never blinds
     };
     const g = mesh(new THREE.PlaneGeometry(TILE, TILE), mat, false); g.rotation.x = -Math.PI / 2; g.position.set(at.x, 0, at.y); this.scene.add(g);
   }
@@ -200,7 +206,7 @@ export class WorldView {
       m.position.set(l.x, l.kind === 'lantern' ? l.y : 0, l.z); m.rotation.y = l.yaw; at(l.x, l.z).add(m); if (lv) v.lamps.push({ l, m });
       const b = new THREE.Mesh(l.kind === 'street' ? this.geo('bulb', () => { const g = new THREE.BoxGeometry(0.2, 0.03, 0.42); g.translate(0, 5.93, 1.5); return g; }) : l.kind === 'fire' ? this.geo('embers', () => { const g = new THREE.CylinderGeometry(0.25, 0.3, 0.06, 9); g.translate(0, 0.05, 0); return g; }) : this.geo('flame', () => new THREE.CylinderGeometry(0.05, 0.05, 0.15, 9)), l.kind === 'fire' ? this.ember : this.bulb); m.add(b);
     }
-    if (!lv) v.grass = this.grass(c, r, group); if (sim.fire.burnt.size) this.singe(v);
+    if (!lv) { v.grass = this.grass(c, r, group); this.plants.build(c, group, DENSITY[opt('plants')] ?? 1); } if (sim.fire.burnt.size) this.singe(v);
     this.scene.add(group); this.views.set(c.i, v);
   }
   /** Draw a building's floor and stairs on one storey as they are now. */
@@ -210,7 +216,7 @@ export class WorldView {
     for (const e of b.escape) { if (e.k === k && !e.gone) g.add(flightMesh(e)); else if (e.k === k && !k) g.add(scrapeMesh(e, this.sim.floors)); if (e.k === k && !e.shed) g.add(landingMesh(e)); }
   }
   private drop(i: number, v: ChunkView) {
-    this.scene.remove(v.group); this.views.delete(i);
+    this.scene.remove(v.group); this.views.delete(i); this.plants.drop(i);
     for (const b of v.blocks) this.blockRef.delete(b); for (const w of v.windows) this.windows.delete(w); for (const d of v.doors) this.doors.delete(d); for (const b of v.boxes) this.boxes.delete(b);
     for (const r of v.roofs) r.mat.dispose(); for (const g of v.own) g.dispose(); for (const o of v.plans) o.g.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
     v.group.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose(); });
@@ -218,6 +224,8 @@ export class WorldView {
   private addBox(c: Container, g: THREE.Object3D) {
     const m = mesh(this.geo('box:' + c.kind, boxGeo[c.kind]), this.plain); m.position.set(c.x, 0, c.z); m.rotation.y = c.yaw; this.boxes.set(c.id, m); g.add(m);
   }
+  /** Draw everything afresh, after a change in the settings. */
+  redraw() { for (const [i, v] of [...this.views]) { this.drop(i, v); this.build(this.sim.stream.get(i)); } }
   /** Take away the grass where the ground has burnt. */
   burnGrass() { for (const v of this.views.values()) this.singe(v); }
   private singe(v: ChunkView) {
@@ -228,13 +236,15 @@ export class WorldView {
   private grass(c: Chunk, r: Rng, group: THREE.Group) {
     const list: [number, number, number, number, number, number, number][] = [];
     const type = (x: number, z: number) => this.sim.groundAt(cellAt(x, z));
-    for (let i = 0; i < 620; i++) {
+    const some = Math.round(620 * (0.4 + 0.6 * (DENSITY[opt('plants')] ?? 1))), planted = (x: number, z: number) => this.sim.plants.at(cellAt(x, z)) > 0;
+    for (let i = 0; i < some; i++) {
       const x = c.x + r.range(-16, 16), z = c.z + r.range(-16, 16), t = type(x, z);
       if (t !== GROUND.grass && t !== GROUND.forest && t !== GROUND.tundra && t !== GROUND.bog) continue;
+      if (planted(x, z)) continue;
       if (Math.sin(x * 0.7) + Math.cos(z * 0.9 + x * 0.3) + r.range(-1, 1) < (t === GROUND.forest ? 0.5 : -0.1)) continue;
       list.push([x, z, r.range(0.6, 1.8), 1, r.range(0.14, 0.23), r.range(0.28, 0.45), r.range(0.07, 0.15)]);
     }
-    for (let z = Math.ceil((c.z - 16) / 0.95) * 0.95; z < c.z + 16; z += 0.95) for (let x = c.x - 16; x < c.x + 16; x += 0.55) if (type(x, z) === GROUND.field && r.next() < 0.75) list.push([x + r.range(-0.12, 0.12), z + r.range(-0.08, 0.08), r.range(3, 5.2), 0.8, r.range(0.09, 0.13), r.range(0.35, 0.5), r.range(0.13, 0.22)]);
+    for (let z = Math.ceil((c.z - 16) / 0.95) * 0.95; z < c.z + 16; z += 0.95) for (let x = c.x - 16; x < c.x + 16; x += 0.55) if (type(x, z) === GROUND.field && r.next() < 0.75 && !planted(x, z)) list.push([x + r.range(-0.12, 0.12), z + r.range(-0.08, 0.08), r.range(3, 5.2), 0.8, r.range(0.09, 0.13), r.range(0.35, 0.5), r.range(0.13, 0.22)]);
     if (!list.length) return;
     const im = new THREE.InstancedMesh(this.grassGeo, this.grassMat, list.length); im.receiveShadow = true;
     list.forEach(([x, z, h, w, hu, sa, li], i) => { im.setMatrixAt(i, m4.compose(p3.set(x, 0, z), q.setFromAxisAngle(UP, r.range(0, 6)), s3.set(w, h, w))); im.setColorAt(i, col.setHSL(hu, sa, li)); });
@@ -295,6 +305,7 @@ export class WorldView {
       const i = chunkAt(fx + a * 32 + k * OFF, fz + b * 32), c = k ? sim.stream.chunks.get(i) : sim.stream.get(i); if (!c || this.views.has(c.i)) continue;
       const d = edge(c); if (all && d < IN) this.build(c); else if (d < best) { best = d; next = c; }
     }
+    for (const i of this.plants.stale) { const v = this.views.get(i); if (v) { this.drop(i, v); this.build(sim.stream.get(i)); } } this.plants.stale.clear();
     if (next && !all) this.build(next);
     for (const [i, v] of this.views) if (edge(sim.stream.get(i)) > OUT) this.drop(i, v);
     this.builds.update(sim, time, fx, fz, dark);

@@ -94,7 +94,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; this.atlas = sim.atlas.ver; this.mission = sim.missions.ver; sim.touched.clear(); sim.builds.moved.clear(); sim.garage.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; this.atlas = sim.atlas.ver; this.mission = sim.missions.ver; this.grown = sim.plants.log.length; sim.touched.clear(); sim.builds.moved.clear(); sim.garage.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -174,10 +174,10 @@ export class Room {
   }
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
-    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'c' | 'g' | 'gx' | 'u' | 't' | 'f' | 'l' | 'st', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
+    const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'c' | 'g' | 'gx' | 'u' | 't' | 'f' | 'l' | 'st' | 'pl', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
     put('t', this.fresh.splice(0)); put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
     put('c', [...sim!.garage.moved].map(sim!.garage.wire)); sim!.garage.moved.clear();
-    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire()); put('l', sim!.floors.moved.splice(0)); put('st', sim!.floors.turned.splice(0));
+    put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire()); put('l', sim!.floors.moved.splice(0)); put('st', sim!.floors.turned.splice(0)); put('pl', sim!.plants.log.slice(this.grown)); this.grown = sim!.plants.log.length;
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
@@ -185,14 +185,14 @@ export class Room {
     if (sim!.missions.ver !== this.mission) { this.mission = sim!.missions.ver; const m = sim!.missions.wire(); for (const s of seats) s.out.mi = m; }
     for (const p of sim!.players.values()) { const o = packPublic(p), k = brief(o); if (this.pub.get(p.id) !== k) { this.pub.set(p.id, k); for (const s of seats) (s.out.pub ??= {})[p.id] = o; } }
   }
-  private fresh: [number, number, number][] = []; private atlas = 0; private mission = 0;
+  private fresh: [number, number, number][] = []; private atlas = 0; private mission = 0; private grown = 0;
   private full(): Full {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
       tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive && !(sim.floors.bars.has(b.cell) && st.plan.get(b.cell)!.every(q => !q.alive))).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), c: [...sim.garage.known].map(sim.garage.wire), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
-      u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
+      u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), pl: sim.plants.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
       fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), m: sim.atlas.wire(), mi: sim.missions.wire(), h: this.head(), pub,
       tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
