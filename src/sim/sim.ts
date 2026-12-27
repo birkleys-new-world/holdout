@@ -34,7 +34,8 @@ import { updateCorpses, type Corpse } from './ragdoll.ts';
 
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
   | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay'
-  | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent' | 'pram' | 'bike' | 'piano' | 'cot' | 'mattress';
+  | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent' | 'pram' | 'bike' | 'piano' | 'cot' | 'mattress'
+  | 'schooldesk' | 'blackboard' | 'lockers' | 'lunchtable' | 'campcot' | 'bleacher' | 'hoop';
 export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow'; /** on wheels: how little it grips the floor */ roll?: number }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
@@ -61,6 +62,13 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   counter: { h: [1, 0.52, 0.33], mass: 90, hp: 160, mat: 'wood', hold: 'fixed' },
   seats: { h: [0.85, 0.4, 0.3], mass: 40, hp: 90, mat: 'metal', hold: 'fixed' },
   labbench: { h: [0.9, 0.5, 0.36], mass: 95, hp: 150, mat: 'wood', hold: 'fixed' },
+  schooldesk: { h: [0.32, 0.4, 0.45], mass: 13, hp: 45, mat: 'wood' },
+  blackboard: { h: [1.3, 0.95, 0.12], mass: 60, hp: 110, mat: 'wood', hold: 'fixed' },
+  lockers: { h: [0.75, 0.95, 0.23], mass: 110, hp: 240, mat: 'metal', hold: 'fixed' },
+  lunchtable: { h: [0.95, 0.39, 0.72], mass: 60, hp: 130, mat: 'wood', hold: 'slow' },
+  campcot: { h: [0.36, 0.23, 0.96], mass: 8, hp: 40, mat: 'fabric' },
+  bleacher: { h: [1.45, 0.62, 0.6], mass: 160, hp: 240, mat: 'wood', hold: 'fixed' },
+  hoop: { h: [0.42, 1.24, 0.5], mass: 140, hp: 220, mat: 'metal', hold: 'fixed' },
   pram: { h: [0.26, 0.48, 0.42], mass: 11, hp: 35, mat: 'fabric', roll: 0.08 },
   bike: { h: [0.2, 0.5, 0.82], mass: 13, hp: 60, mat: 'metal' },
   piano: { h: [0.74, 0.6, 0.31], mass: 210, hp: 220, mat: 'wood', hold: 'fixed' },

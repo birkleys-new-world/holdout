@@ -51,6 +51,7 @@ const STYLE: Record<Exclude<BKind, BigKind>, { w: [number, number]; d: [number, 
 const BIGS: Record<BigKind, { half: [number, number]; back: number; near: number; odds: number; ext: Mat; tints: number[]; roof: number; name: string }> = {
   hospital: { half: [25, 23], back: 8.5, near: 60, odds: 0.35, ext: 'concrete', tints: [0xd9ddd6, 0xcfd6d8, 0xdcd3c2], roof: 0x565a59, name: 'Городская больница [City hospital]' },
   apartments: { half: [23, 20], back: 9.5, near: 70, odds: 0.45, ext: 'concrete', tints: [0xcfc7b4, 0xbfc4bd, 0xc9bba6, 0xb9bfc6], roof: 0x55524c, name: 'Жилой дом [Apartment block]' },
+  school: { half: [29, 25], back: -1, near: 80, odds: 0.35, ext: 'brick', tints: [0xd8c9b4, 0xc9a48c, 0xcfc3a8], roof: 0x5a564f, name: 'Школа [School]' },
 };
 const ROOFS = { gable: [0x4a3b34, 0x3e4347, 0x5a3a30, 0x45483c], flat: [0x4d4f4e, 0x5a5751, 0x3f4448] };
 const CARS = [0x7d2f2a, 0x4a5a63, 0x8a8468, 0x35523f, 0x55606e, 0x9a9a94, 0x2d2f33];
@@ -273,10 +274,11 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   /** The ground floor of a big building. floors.ts puts the rest on top. */
   function big(kind: BigKind, x: number, z: number, face: Side): Built {
     const B = BIGS[kind], plan = drawBig(kind, x, z, face, r), s = frame(plan.sheets[0], 0), roof: Roof = { x0: plan.x0 / 2, z0: plan.z0 / 2, x1: plan.x1 / 2 + 0.5, z1: plan.z1 / 2 + 0.5, kind: 'flat', color: B.roof, total: 0, gone: false };
-    sim.st.build(s.spec, r.pick(B.tints), roof); for (const w of s.wins) sim.st.boarded(sim.st.addWindow(w.cells, w.axis), w.nails); for (const d of s.doors) sim.st.addDoor(d.cells, d.axis, d.mat, d.lock, d.nails); fill(roof.x0, roof.z0, roof.x1, roof.z1, kind === 'apartments' ? GROUND.wood : GROUND.tile);
+    sim.st.build(s.spec, r.pick(B.tints), roof); for (const w of s.wins) sim.st.boarded(sim.st.addWindow(w.cells, w.axis), w.nails); for (const d of s.doors) sim.st.addDoor(d.cells, d.axis, d.mat, d.lock, d.nails); fill(roof.x0, roof.z0, roof.x1, roof.z1, kind === 'hospital' ? GROUND.tile : GROUND.wood);
     const b: Building = { kind, x0: roof.x0, z0: roof.z0, x1: roof.x1, z1: roof.z1, plan }; W.buildings.push(b); claim((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2 + 1, (b.z1 - b.z0) / 2 + 1);
     let rich = false; const F = new Furnisher({ r, tile: q => fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile), keep: s.keep, ways: s.ways, prop, box: (c, x, z, yaw) => { const o = box(c, x, z, yaw); if (plan.taken && r.next() < plan.taken && !rich) o.items.length = 0; } }); for (const q of s.rooms) { rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14) W.lamps.push({ x: (q.x0 + q.x1 + 1) / 4, y: 1.9, z: (q.z0 + q.z1 + 1) / 4, kind: 'lantern', yaw: 0 }); }
     const care = s.rooms.find(q => q.role === 'caretaker'); if (care) { const l = sim.containers.filter(c => c.x * 2 > care.x0 && c.x * 2 < care.x1 + 1 && c.z * 2 > care.z0 && c.z * 2 < care.z1 + 1); (l.find(c => c.kind === 'desk') ?? l[0])?.items.push(makeItem('keys')); } // for every locked flat
+    for (const q of s.rooms) for (let i = q.pack ?? 0, t = 0; i > 0 && t < 90; t++) { const c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; if (i === q.pack) sim.stream.addPop(cellX(c), cellZ(c), 'brute'); else pop(cellX(c), cellZ(c), 1, 0, { runner: 0.12, armored: 0.05, crawler: 0.2 }); i--; }
     const [lo, hi] = plan.sheets[0].zeds, open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = lo + r.int(hi - lo + 1), t = 0; i > 0 && t < 200; t++) { const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; pop(cellX(c), cellZ(c), 1, 0, { runner: 0.08, armored: 0.03, crawler: 0.16 }); i--; }
     return { rooms: s.rooms, b, door: plan.door };
   }
@@ -519,11 +521,12 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       }
     }
   }
+  const lawns: { x0: number; z0: number; x1: number; z1: number }[] = []; // mown once: no trees
   for (const p of big1) { // a paved drive up to the front, the car park, and what was going on there at the end
     const { x, z, face } = p, was = r, B = BIGS[p.kind]; r = p.r; const f = face === 's' ? [0, 1] : face === 'n' ? [0, -1] : face === 'e' ? [1, 0] : [-1, 0], at = (u: number, v: number) => ({ x: x + f[1] * u + f[0] * v, z: z - f[0] * u + f[1] * v }), yaw = Math.atan2(f[0], f[1]); // u: along the front, v: out from it
     const lot = (u0: number, v0: number, u1: number, v1: number, t: number, over = true) => { const a = at(u0, v0), b = at(u1, v1); fill(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), t, over); }, [HU, HV] = B.half, top = at(0, HV - 1), t = highway.reduce((a, b) => Math.hypot(a.x - top.x, a.z - top.z) < Math.hypot(b.x - top.x, b.z - top.z) ? a : b), L = Math.hypot(t.x - top.x, t.z - top.z), n = Math.ceil(L / 1.5);
     for (let i = 0; i <= n; i++) disc(top.x + (t.x - top.x) * i / Math.max(1, n), top.z + (t.z - top.z) * i / Math.max(1, n), 3, GROUND.lot, false); W.roads.push({ pts: [top, { x: t.x, z: t.z }], width: 6, paved: false });
-    const c = at(0, -B.back), h = big(p.kind, c.x, c.z, face), wall = Math.abs((h.b.plan!.door.x - x) * f[0] + (h.b.plan!.door.z - z) * f[1]); lot(-HU + 0.5, -HV + 0.5, HU - 0.5, wall, GROUND.dirt, false); if (p.kind === 'hospital') lot(-HU + 1, wall, HU - 1, HV - 1, GROUND.lot); else { lot(-HU + 1, wall, HU - 1, wall + 7, GROUND.lot); lot(-3, wall, 3, HV - 1, GROUND.lot); }
+    const c = at(0, -B.back), h = big(p.kind, c.x, c.z, face), wall = Math.abs((h.b.plan!.door.x - x) * f[0] + (h.b.plan!.door.z - z) * f[1]); lot(-HU + 0.5, p.kind === 'school' ? wall - 21 : -HV + 0.5, HU - 0.5, wall, GROUND.dirt, false); if (p.kind !== 'apartments') lot(-HU + 1, wall, HU - 1, HV - 1, GROUND.lot); else { lot(-HU + 1, wall, HU - 1, wall + 7, GROUND.lot); lot(-3, wall, 3, HV - 1, GROUND.lot); }
     poi(p.kind, B.name, c.x, c.z, 34, true); for (const u of p.kind === 'hospital' ? [-16, 0, 16] : [-15, 15]) { const l = at(u, HV - 1.5); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw: yaw + Math.PI }); }
     if (p.kind === 'hospital') {
       // Which end the ambulances use depends on which way round the plan came out: beside the pair of doors furthest from the middle.
@@ -532,6 +535,13 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       for (const [k, u] of [[0, -e * 8], [1, -e * 14]]) { const a = at(u, wall + 9.5); if (k === 0 || r.next() < 0.6) tent(a.x, a.z, yaw + Math.PI / 2, true); } // where they sorted the sick once the wards were full
       for (let i = -7; i <= 7; i++) if (Math.abs(i) > 1 && r.next() < 0.5) { const a = at(i * 2.95, HV - 4); car(a.x, a.z, yaw + r.range(-0.1, 0.1) + (r.next() < 0.5 ? Math.PI : 0), undefined, 2.7); } // the drive comes in between them
       for (let i = 0; i < 3; i++) { const a = at(r.range(-HU + 4, HU - 4), wall + r.range(2, 4)); if (r.next() < 0.7) prop(r.pick(['gurney', 'wheelchair', 'crate'] as PropKind[]), a.x, a.z, r.range(0, 3)); } const m = at(0, HV - 8); pop(m.x, m.z, 8, 13, { crawler: 0.15 });
+    } else if (p.kind === 'school') { // the bus never left. Behind the building, the sports field
+      const e = r.sign(), put = (look: string, u: number, v: number, t: number, boxes: number[][], mat: Mat = 'metal') => { const a = at(u, v); thing(look, a.x, a.z, yaw + t, boxes, mat); }, rail = (u0: number, v0: number, u1: number, v1: number, gap?: number) => { const a = at(u0, v0), b = at(u1, v1), x = Math.abs(a.x - b.x) > Math.abs(a.z - b.z), o = gap === undefined ? null : at(gap, v0), c = o && (x ? o.x : o.z); fence(x ? 'x' : 'z', Math.min(x ? a.x : a.z, x ? b.x : b.z), Math.max(x ? a.x : a.z, x ? b.x : b.z), x ? a.z : a.x, 'concrete', c === null ? [] : [[c - 3.4, c + 3.4]], 0xb9c4b4); };
+      put('bus', e * 13, wall + 5, Math.PI / 2 + 0.07, [[1.22, 1.4, 4.1, 1.4]]); put('flagpole', -e * 6, wall + 4, 0, [[0.1, 3, 0.1, 3]]); for (const u of [e * 6, -e * 9.5, -e * 14]) put('parkbench', u, wall + 1, 0, [[0.9, 0.42, 0.28, 0.42]], 'wood');
+      for (let i = 2; i <= 8; i++) if (r.next() < 0.35) { const a = at(-e * i * 2.95, HV - 4.5); car(a.x, a.z, yaw + r.range(-0.08, 0.08) + (r.next() < 0.5 ? Math.PI : 0), undefined, 2.7); } for (let i = 0; i < 3; i++) { const a = at(e * r.range(5, 20), wall + r.range(7.5, 10)); box('backpack', a.x, a.z, r.range(0, 6)); }
+      const f0 = -HV + 1.5, f1 = wall - 22, q0 = at(-HU + 1, f0), q1 = at(HU - 1, f1), c = (f0 + f1) / 2; lawns.push({ x0: Math.min(q0.x, q1.x), z0: Math.min(q0.z, q1.z), x1: Math.max(q0.x, q1.x), z1: Math.max(q0.z, q1.z) }); for (let u = -22; u <= 22; u += 0.5) for (const v of [f0 + 1, f1 - 1]) { const a = at(u, v); disc(a.x, a.z, 1, GROUND.dirt, true); } for (let v = f0 + 1; v <= f1 - 1; v += 0.5) for (const u of [-23, 23]) { const a = at(u, v); disc(a.x, a.z, 1, GROUND.dirt, true); } // the running track
+      for (const s of [-1, 1]) put('goal', s * 19.5, c, -s * Math.PI / 2, [[1.8, 0.95, 0.4, 0.95]]); { const m = at(0, c); pop(m.x, m.z, 5, 6, { crawler: 0.2 }); const y = at(0, HV - 7); pop(y.x, y.z, 6, 10, { crawler: 0.15 }); }
+      rail(-HU + 0.5, HV - 0.5, HU - 0.5, HV - 0.5, 0); rail(-HU + 0.5, -HV + 0.5, HU - 0.5, -HV + 0.5, e * 12); for (const s of [-1, 1]) rail(s * (HU - 0.5), -HV + 1, s * (HU - 0.5), HV - 1);
     } else if (p.kind === 'apartments') { // cars under the windows, a playground on one side of the drive, and washing lines and benches on the other
       const e = r.sign(), put = (look: string, u: number, v: number, t: number, boxes: number[][], mat: Mat = 'metal') => { const a = at(e * u, v); thing(look, a.x, a.z, yaw + t, boxes, mat); }, y0 = wall + 8, yard = HV - 1.5 - y0; // no trees grow on sand or trodden earth
       lot(e * 3, wall + 7, e * 20.5, HV - 0.5, GROUND.gravel); lot(-e * 3, wall + 7, -e * 21.5, HV - 0.5, GROUND.dirt);
@@ -567,13 +577,13 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   }
   const woods = (x: number, z: number) => treed[nth(x, z)], regionAt = (x: number, z: number) => lies[nth(x, z)];
   const clear = (x: number, z: number, m: number) => { for (let a = -m; a <= m; a += 0.75) for (let b = -m; b <= m; b += 0.75) { const t = g(x + a, z + b); if (t !== 0 && t !== GROUND.forest) return false; } return !hits(x, z, m, m); };
-  for (let z = OZ - 256; z < OZ + 256; z += 2) for (let x = OX - 256; x < OX + 256; x += 2) if (woods(x, z) > 0.53) fill(x, z, x + 2, z + 2, GROUND.forest, false);
+  for (let z = OZ - 256; z < OZ + 256; z += 2) for (let x = OX - 256; x < OX + 256; x += 2) if (woods(x, z) > 0.53 && !lawns.some(q => x + 2 > q.x0 && x < q.x1 && z + 2 > q.z0 && z < q.z1)) fill(x, z, x + 2, z + 2, GROUND.forest, false);
   for (let z = OZ - 256; z < OZ + 256; z += 3.6) for (let x = OX - 256; x < OX + 256; x += 3.6) {
     const px = x + r.range(0, 3.2), pz = z + r.range(0, 3.2); const rim = 256 - Math.max(Math.abs(px - OX), Math.abs(pz - OZ)); if (rim < 1) continue; /* nothing may reach over the edge: the next tile may not be there yet */ const w = woods(px, pz), L = wild(regionAt(px, pz));
     if (r.next() > (w > 0.55 ? 0.5 : w > 0.45 ? 0.1 : 0.016) * L.dense) continue;
     if (!clear(px, pz, 1.5) || W.tents.some(t => Math.hypot(t.x - px, t.z - pz) < 3.4) || sim.cars.some(c => Math.hypot(c.hx - px, c.hz - pz) < 3)) continue;
     if (r.next() < L.rock) { if (rim > 3) rock(px, pz, L.rock > 0.3 ? r.range(0.6, 1.9) : r.range(0.4, 1.05)); }
-    else { const s = r.range(L.tree[0], L.tree[1]), turn = r.range(0, 6.28); if (inField(px, pz)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
+    else { const s = r.range(L.tree[0], L.tree[1]), turn = r.range(0, 6.28); if (inField(px, pz) || lawns.some(q => px > q.x0 && px < q.x1 && pz > q.z0 && pz < q.z1)) continue; W.trees.push({ x: px, z: pz, s, r: turn }); sim.stream.addSolid({ x: px, z: pz, yaw: 0, mat: 'wood', kind: 'static', boxes: [[0.2, 2, 0.2, 2]], round: true }); }
   }
   { // open ground takes on the region's look: moss and lichen tundra, bog, scree
     const n2 = (x: number, z: number) => vn(x / 21 + 40, z / 21 + 17) * 0.65 + vn(x / 7 + 3, z / 7 + 8) * 0.35;

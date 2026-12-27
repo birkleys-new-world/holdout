@@ -178,6 +178,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
         const [kind, part] = String(a).split(':');
         const say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), mid = (q: Building) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z), q = sim.map.buildings.filter(q => q.plan && q.kind === kind).sort((x, y) => mid(x) - mid(y))[0]; if (!q) { say('None of those yet: walk further out'); break; }
         if (part === 'front') { const { door } = q.plan!, x = (q.x0 + q.x1) / 2, z = (q.z0 + q.z1) / 2, l = Math.hypot(door.x - x, door.z - z); sim.teleport(p, door.x + (door.x - x) / l * 9, door.z + (door.z - z) / l * 9); break; }
+        if (part === 'field') { const { door } = q.plan!, x = (q.x0 + q.x1) / 2, z = (q.z0 + q.z1) / 2, l = Math.hypot(door.x - x, door.z - z); sim.teleport(p, x - (door.x - x) / l * 17.5, z - (door.z - z) / l * 17.5); break; }
         if (part === 'roof') { const k = q.plan!.sheets.length; sim.teleport(p, (q.x0 + q.x1) / 2 + k * OFF, (q.z0 + q.z1) / 2); break; }
         const l = q.plan!.sheets.flatMap((s, k) => [...s.rooms.filter(r => r.role === part), ...s.marks.filter(m => m.tag === part)].map(r => ({ r, k }))); if (!l.length) { say('Nothing like that in this building'); break; } const o = l.find(o => !seen.has(o.r)) ?? (l.forEach(o => seen.delete(o.r)), l[0]); seen.add(o.r); sim.teleport(p, (o.r.x0 + o.r.x1 + 1) / 4 + o.k * OFF, (o.r.z0 + o.r.z1 + 1) / 4); break;
       }

@@ -46,11 +46,11 @@ test('big buildings: every room and everything to search can be reached on every
 
 test('a big building is worth the trip but no gold mine', () => { for (const kind of KINDS) {
   let finds = 0, boxes = 0, full = 0; for (let seed = 1; seed <= 6; seed++) { const sim = new Sim(seed), [b] = find(sim, kind); for (const c of sim.containers) if (flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) { boxes++; finds += c.items.length; if (c.items.length) full++; } }
-  assert.ok(finds / 6 > 80 && finds / 6 < 170, `${finds / 6} finds`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
+  assert.ok(finds / 6 > (kind === 'school' ? 60 : 80) && finds / 6 < 170, `${finds / 6} finds in the ${kind}`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
 } });
 
 for (const kind of KINDS) test(`both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
-  const top = { hospital: 3, apartments: 4 }[kind];
+  const top = { hospital: 3, apartments: 4, school: 2 }[kind];
   for (const seed of [4, 6]) {
     const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === kind)!; assert.equal(b.floors, top); assert.equal(b.top, top); assert.equal(b.stairs.length, top * 2 - 1);
     const walk = (s: Stairs) => ({ mx: s.axis === 'x' ? -s.dir : 0, mz: s.axis === 'z' ? s.dir : 0 });
@@ -105,4 +105,19 @@ test('dev buttons: every part of the apartments', () => {
   const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'apartments'); dev('place', 'apartments'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1);
   for (const a of ['lobby', 'corridor', 'locked', 'nailed', 'holdout', 'bare', 'caretaker', 'bikes', 'stairs']) { sim.teleport(p, 0, 0); dev('place', `apartments:${a}`, 1); assert.ok(flat(p.x) > b.x0 && flat(p.x) < b.x1 && p.z > b.z0 && p.z < b.z1, a); }
   dev('place', 'apartments:roof', 1); assert.equal(level(p.x), 4); dev('item', 'keys', 1); assert.ok(p.inv.some(i => i.id === 'keys'));
+});
+
+test('the school gym: nailed shut from the hallway, packed, guarded by a brute, and worth it', () => {
+  for (const seed of [1, 4, 7]) {
+    const sim = new Sim(seed), [b] = find(sim, 'school'), s = b.plan!.sheets[0], gym = s.rooms.find(q => q.role === 'shelter')!, within = (o: { x: number; z: number }, m = 0) => o.x * 2 > gym.x0 - m && o.x * 2 < gym.x1 + 1 + m && o.z * 2 > gym.z0 - m && o.z * 2 < gym.z1 + 1 + m;
+    const pop = [...sim.stream.chunks.values()].flatMap(c => c.pop).filter(z => within(z)); assert.ok(pop.length >= 12, `${pop.length} in the gym, world ${seed}`); assert.equal(pop.filter(z => z.type === 'brute').length, 1);
+    const doors = sim.st.doors.filter(d => within({ x: d.hx, z: d.hz }, 4)); assert.equal(doors.filter(d => d.braces).length, 2, 'nailed'); assert.equal(doors.filter(d => d.lock === 1).length, 1, 'locked'); assert.ok(doors.some(d => !d.braces && !d.lock), 'a way in through the changing room');
+    const boxes = sim.containers.filter(c => within(c)); assert.ok(boxes.some(c => c.kind === 'gunlocker') && boxes.filter(c => c.kind === 'reliefbox').length >= 3, 'supplies'); const cots = [...sim.stream.chunks.values()].flatMap(c => c.props).filter(o => o.kind === 'campcot' && within(o)); assert.ok(cots.length >= 14, `${cots.length} camp beds`);
+  }
+});
+
+test('dev buttons: every part of the school', () => {
+  const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'school'); dev('place', 'school'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1);
+  for (const a of ['schoollobby', 'schoolhall', 'classroom', 'science', 'lunchroom', 'bigkitchen', 'nurse', 'principal', 'library', 'assembly', 'gym', 'shelter', 'stairs']) { sim.teleport(p, 0, 0); dev('place', `school:${a}`, 1); assert.ok(flat(p.x) > b.x0 && flat(p.x) < b.x1 && p.z > b.z0 && p.z < b.z1, a); }
+  dev('place', 'school:roof', 1); assert.equal(level(p.x), 2); dev('place', 'school:field', 1); assert.equal(level(p.x), 0); assert.ok(!sim.indoors(p.x, p.z)); assert.ok(Math.hypot(p.x - b.plan!.door.x, p.z - b.plan!.door.z) > 20, 'behind the building');
 });

@@ -155,7 +155,7 @@ export function consume(inv: Item[], id: ItemId, n = 1): boolean {
 
 // --- loot ---
 export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench' | 'trunk' | 'body'
-  | 'nightstand' | 'desk' | 'bookcase' | 'tvstand' | 'filing' | 'stove' | 'sink' | 'washer' | 'bin' | 'register' | 'cooler' | 'vending' | 'mailbox' | 'medcart' | 'medshelf' | 'postboxes';
+  | 'nightstand' | 'desk' | 'bookcase' | 'tvstand' | 'filing' | 'stove' | 'sink' | 'washer' | 'bin' | 'register' | 'cooler' | 'vending' | 'mailbox' | 'medcart' | 'medshelf' | 'postboxes' | 'backpack' | 'reliefbox';
 /** h: half extents. time: seconds to search. */
 export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, number, number]; time: number }> = {
   cabinet: { name: 'Cabinet', h: [0.5, 0.42, 0.24], time: 0.9 }, cupboard: { name: 'Kitchen unit', h: [0.6, 0.45, 0.27], time: 0.9 },
@@ -172,6 +172,7 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   sink: { name: 'Kitchen sink', h: [0.45, 0.44, 0.28], time: 0.7 }, washer: { name: 'Washing machine', h: [0.3, 0.43, 0.29], time: 0.7 }, bin: { name: 'Trash can', h: [0.18, 0.3, 0.18], time: 0.7 },
   register: { name: 'Checkout counter', h: [0.75, 0.48, 0.3], time: 0.9 }, cooler: { name: 'Drinks cooler', h: [0.38, 0.95, 0.32], time: 0.8 }, vending: { name: 'Vending machine', h: [0.45, 0.93, 0.36], time: 1.6 },
   mailbox: { name: 'Mailbox', h: [0.14, 0.55, 0.2], time: 0.5 },
+  backpack: { name: 'School bag', h: [0.17, 0.2, 0.13], time: 0.6 }, reliefbox: { name: 'Relief crate', h: [0.45, 0.34, 0.3], time: 1.2 },
   postboxes: { name: 'Mailboxes', h: [0.7, 0.8, 0.14], time: 0.9 },
   medcart: { name: 'Medical cart', h: [0.32, 0.48, 0.23], time: 0.8 }, medshelf: { name: 'Medicine shelf', h: [0.6, 0.85, 0.2], time: 1.1 },
 };
@@ -205,6 +206,8 @@ const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empt
   register: { empty: 0.45, rolls: [1, 1], t: [['pistolMag', 4], ['shells', 4, 2, 6], ['bandage', 5], ['bat', 2.5], ['gun:pistol', 0.8], ['gun:shotgun', 0.5]] },
   cooler: { empty: 0.7, rolls: [1, 1], t: [['bottle', 10, 1, 3], ['bandage', 1]] },
   vending: { empty: 0.45, rolls: [1, 1], t: [['bottle', 8, 1, 3], ['scrap', 5, 2, 4], ['bandage', 2]] },
+  backpack: { empty: 0.62, rolls: [1, 1], t: [['cloth', 5, 1, 2], ['bottle', 6], ['bandage', 4], ['pills', 2], ['knife', 0.8], ['pack1', 0.5]] },
+  reliefbox: { empty: 0.3, rolls: [1, 2], t: [['bandage', 9, 1, 3], ['cloth', 6, 2, 4], ['pills', 5, 1, 2], ['splint', 4], ['medkit', 1.5], ['battery', 0.7], ['bottle', 3, 1, 2]] },
   postboxes: { empty: 0.6, rolls: [1, 1], t: [['pills', 4], ['battery', 0.4], ['cloth', 3], ['nails', 3, 4, 10], ['bandage', 3]] },
   medcart: { empty: 0.6, rolls: [1, 1], t: [['bandage', 12, 1, 2], ['splint', 4], ['pills', 4], ['cloth', 5, 1, 2], ['bottle', 3], ['medkit', 0.6]] },
   medshelf: { empty: 0.5, rolls: [1, 2], t: [['bandage', 10, 1, 2], ['pills', 6, 1, 2], ['splint', 4], ['bottle', 5, 1, 2], ['cloth', 4, 1, 2], ['medkit', 1.5]] },

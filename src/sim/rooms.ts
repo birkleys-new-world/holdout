@@ -13,7 +13,8 @@ type Side = 'n' | 's' | 'e' | 'w';
 type Bit = ContainerKind | PropKind | '*crate';
 export type Role = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'study' | 'cabin' | 'shop' | 'stock' | 'office' | 'armory' | 'lockers' | 'cells' | 'waiting' | 'ward' | 'pharmacy' | 'warehouse' | 'garage' | 'barn' | 'barracks' | 'stash'
   | 'hall' | 'stairs' | 'changing' | 'reception' | 'er' | 'exam' | 'scan' | 'surgery' | 'icu' | 'beds' | 'station' | 'lab' | 'dispensary' | 'morgue' | 'wc' | 'laundry' | 'canteen'
-  | 'corridor' | 'lobby' | 'caretaker' | 'bikes' | 'entry' | 'bedsit' | 'bare' | 'hoard' | 'greenery' | 'drinkers' | 'music' | 'workshop' | 'nursery' | 'holdout';
+  | 'corridor' | 'lobby' | 'caretaker' | 'bikes' | 'entry' | 'bedsit' | 'bare' | 'hoard' | 'greenery' | 'drinkers' | 'music' | 'workshop' | 'nursery' | 'holdout'
+  | 'schoolhall' | 'schoollobby' | 'classroom' | 'science' | 'library' | 'assembly' | 'lunchroom' | 'bigkitchen' | 'nurse' | 'principal' | 'shelter';
 
 export interface House {
   r: Rng; /** Cells nothing may stand on: in front of doors, windows and stairs. */ keep: Set<number>;
@@ -113,6 +114,19 @@ export class Furnisher {
   by(q: Space, k: Bit, s: Spot, u: number, v: number, turn: number, wobble = 0) { const sn = Math.sin(s.yaw), cs = Math.cos(s.yaw); return this.at(q, k, s.x + cs * u + sn * v, s.z - sn * u + cs * v, s.yaw + turn, wobble ? this.h.r.range(-wobble, wobble) : 0); }
   /** A table with chairs pulled up to it. */
   table(q: Space, chairs = 2) { const s = this.free(q, 'table'); if (!s) return; const { r } = this.h; for (const [u, v, t] of r.shuffle([[-0.05, 0.68, Math.PI], [0.05, -0.68, 0], [0.95, 0, -Math.PI / 2], [-0.95, 0, Math.PI / 2]]).slice(0, chairs)) this.by(q, 'chair', s, u, v, t, 0.35); }
+  /** Desks in rows, all facing the board. */
+  pupils(q: Space, b: Spot) {
+    const { r } = this.h, fx = Math.round(Math.sin(b.yaw)), fz = Math.round(Math.cos(b.yaw)), x0 = q.x0 / 2, x1 = q.x1 / 2 + 0.5, z0 = q.z0 / 2, z1 = q.z1 / 2 + 0.5, deep = fx ? x1 - x0 : z1 - z0, wide = fx ? z1 - z0 : x1 - x0, n = Math.max(1, Math.floor((wide - 1.6) / 1.45) + 1);
+    for (let v = 3; v < deep - 1.1; v += 1.55) for (let i = 0; i < n; i++) { if (r.next() < 0.16) continue; const u = wide / 2 + (i - (n - 1) / 2) * 1.45; this.at(q, 'schooldesk', fx ? (fx > 0 ? x0 + v : x1 - v) : x0 + u, fz ? (fz > 0 ? z0 + v : z1 - v) : z0 + u, b.yaw + Math.PI, r.next() < 0.2 ? r.range(-0.7, 0.7) : r.range(-0.08, 0.08)); }
+  }
+  /** Beds for as many as would fit, and what they had brought with them. */
+  camp(q: Space) {
+    const { r } = this.h, w = (q.x1 - q.x0 + 1) / 2, d = (q.z1 - q.z0 + 1) / 2, long = w >= d, L = long ? w : d, D = long ? d : w, n = Math.floor((L - 4.5) / 1.65), m = Math.max(1, Math.floor((D - 5) / 2.9));
+    for (let j = 0; j < m; j++) for (let i = 0; i <= n; i++) {
+      if (r.next() < 0.2) continue; const u = 2.25 + i * 1.65, v = D / 2 + (j - (m - 1) / 2) * 2.9, x = q.x0 / 2 + (long ? u : v), z = q.z0 / 2 + (long ? v : u), yaw = long ? 0 : Math.PI / 2; if (!this.at(q, 'campcot', x, z, yaw, r.next() < 0.25 ? r.range(-0.6, 0.6) : r.range(-0.07, 0.07))) continue;
+      const k = r.next(); if (k < 0.16) this.by(q, 'backpack', { x, z, yaw }, 0.72, -0.4, 0); else if (k < 0.2) this.by(q, 'pram', { x, z, yaw }, 0.75, 0.2, 0, 0.3);
+    }
+  }
   /** Rows of the same thing, back to back or not, with aisles you can walk down. */
   aisles(q: Space, ks: Bit[], most: number, gap = 1.5) {
     const { r } = this.h, w = (q.x1 - q.x0 + 1) / 2, d = (q.z1 - q.z0 + 1) / 2, long = w >= d, h = sizeOf(ks[0]), L = long ? w : d, D = long ? d : w; let n = 0;
@@ -201,6 +215,19 @@ export class Furnisher {
       case 'workshop': this.row(q, ['toolbox', 'shelf'], 1); { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.4); } if (maybe(0.5)) this.each(q, 'bike'); this.loose(q, '*crate', 2); if (maybe(0.5)) this.each(q, 'crate'); break;
       case 'nursery': this.each(q, 'cot', 'dresser'); if (maybe(0.5)) this.first(q, ['bed']); if (maybe(0.5)) this.free(q, 'pram', 1); if (maybe(0.5)) this.each(q, 'bookcase'); break;
       case 'holdout': this.each(q, 'gunlocker', 'ammobox', 'duffel', 'medcab'); this.free(q, 'mattress', 0.3); this.each(q, 'crate'); this.loose(q, '*crate', 2); if (maybe(0.5)) this.table(q, 1); break;
+      // --- school
+      case 'schoolhall': this.h.tile?.(q); for (let i = Math.floor(area / 11); i > 0; i--) { const k = r.next(); if (k < 0.72) this.row(q, ['lockers', 'lockers', 'lockers'], 1); else if (k < 0.84) this.row(q, ['locker'], 1); else if (k < 0.92) this.each(q, 'bin'); else this.each(q, 'seats'); } for (let i = 1 + r.int(3); i > 0; i--) this.free(q, 'backpack', 1); if (maybe(0.5)) this.free(q, 'schooldesk', 1.5); break;
+      case 'schoollobby': this.h.tile?.(q); this.row(q, ['counter']); this.row(q, ['seats', 'seats'], 1); this.each(q, 'plant', 'plant', 'vending', 'bin', 'seats'); this.free(q, 'backpack', 1); break;
+      case 'classroom': { const b = this.row(q, ['blackboard'])?.[0]; if (b) { const e = r.sign(); if (this.by(q, 'desk', b, e * 1.1, 1.75, 0)) this.by(q, 'chair', b, e * 1.1, 1.05, 0, 0.4); this.pupils(q, b); } if (maybe(0.7)) this.each(q, 'bookcase'); if (maybe(0.5)) this.each(q, 'plant'); if (maybe(0.4)) this.each(q, 'piano'); for (let i = 1 + r.int(2); i > 0; i--) this.free(q, 'backpack', 1); if (maybe(0.4)) this.each(q, 'bin'); break; }
+      case 'science': this.h.tile?.(q); this.row(q, ['blackboard']); this.aisles(q, ['labbench'], 6, 1.6); this.each(q, 'medshelf', 'basin', 'fridge'); this.loose(q, 'chair', 4); this.each(q, 'desk'); if (maybe(0.6)) this.free(q, 'backpack', 1); break;
+      case 'library': this.aisles(q, ['shelf', 'shelf', 'shelf', 'bookcase'], 14, 1.5); this.row(q, ['counter']); this.table(q, 3); this.table(q, 2); this.each(q, 'desk', 'plant', 'armchair', 'plant'); this.free(q, 'backpack', 1); break;
+      case 'assembly': this.row(q, ['piano']); this.aisles(q, ['seats'], 26, 1.15); this.each(q, 'counter', 'cabinet', '*crate', 'plant'); this.free(q, 'backpack', 1); break;
+      case 'lunchroom': this.h.tile?.(q); this.aisles(q, ['lunchtable'], 9, 1.4); this.row(q, ['vending', 'cooler'], 1); this.each(q, 'bin', 'bin'); this.free(q, 'backpack', 1); if (maybe(0.5)) this.free(q, 'backpack', 1); break;
+      case 'bigkitchen': this.h.tile?.(q); this.row(q, ['stove', 'stove', 'sink'], 1); this.row(q, ['fridge', 'fridge', 'cupboard'], 1); this.row(q, ['cupboard', 'shelf'], 1); this.free(q, 'counter'); this.each(q, 'crate', 'bin'); break;
+      case 'nurse': { this.h.tile?.(q); this.first(q, ['hbed']); this.each(q, 'medcab', 'medshelf'); const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.5); this.free(q, 'divider', 0.3); this.each(q, 'seats', 'basin', 'bin'); break; }
+      case 'principal': { const d = this.free(q, 'desk'); if (d) this.by(q, 'chair', d, 0, -0.62, 0, 0.4); this.row(q, ['bookcase', 'filing'], 1); this.each(q, 'cabinet', 'sofa', 'plant', 'duffel'); if (maybe(0.35)) this.each(q, 'gunlocker'); break; }
+      case 'shelter': // the soldiers who guarded it had a corner of their own
+        this.row(q, ['gunlocker', 'ammobox'], 1); this.row(q, ['reliefbox', 'reliefbox', 'reliefbox'], 1); this.row(q, ['reliefbox', 'reliefbox'], 1); this.row(q, ['bleacher', 'bleacher', 'bleacher'], 1); this.row(q, ['hoop']); this.row(q, ['hoop']); this.row(q, ['hbed', 'medcart'], 1); this.camp(q); this.each(q, 'divider', 'duffel'); this.free(q, 'divider', 0.5); break;
       case 'stash': this.each(q, 'gunlocker', 'ammobox', 'medcab', 'gunlocker', 'duffel', 'bed'); if (maybe(0.6)) this.table(q, 1); break; // somebody held out up here
     }
   }

@@ -63,7 +63,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
     aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
-    wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
+    wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: type === 'crawler' ? r.range(18, 40) : r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
   if (type === 'crawler') goLow(zb);
   sim.zombies.push(zb);

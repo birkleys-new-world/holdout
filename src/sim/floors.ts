@@ -42,7 +42,7 @@ const BURNT = 44;
 /** Ground types of a flat roof and of iron grating: both outdoors. */
 export const ROOFING = 12, GRATE = 3;
 /** Wooden boards underfoot, except where a room is tiled; under them it can still be concrete. */
-export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments';
+export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments' || b.kind === 'school';
 export const timber = (b: Tall) => b.kind === 'house' || b.kind === 'store';
 /** Ways a rope can hang, as steps from cell to cell. */
 const HANG = [1, -1, STRIDE, -STRIDE];

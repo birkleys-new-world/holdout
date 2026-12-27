@@ -20,7 +20,7 @@ export const FIRE = {
   /** People: damage a second, how long clothes stay alight, and how much faster lying down puts them out. */
   player: 9, clothes: 3.5, roll: 5,
   /** Zombies: damage a second, seconds alight, how often one sets its spot or a neighbour alight (per half second). */
-  zombie: 20, body: 6, drop: 0.2, touch: 0.25,
+  zombie: 20, body: 6.6 /* enough to finish a walker */, drop: 0.2, touch: 0.25,
   rain: 6, damp: 10,               // how much faster rain puts out open fires; seconds a beaten-out spot won't catch again
   beat: 1.25, seen: 6,             // metres one swing reaches; metres around a fire where zombies see you as if lit
   noise: 22,                       // a big fire draws the ones who have nobody to chase
@@ -200,7 +200,7 @@ export class Fire {
 }
 
 /** Half the width and depth of furniture, a little inside its edge. */
-const SIZE: Record<Prop['kind'], [number, number]> = { crate: [0.25, 0.25], barrel: [0.2, 0.2], table: [0.5, 0.3], chair: [0.1, 0.1], sofa: [0.75, 0.3], shelf: [0.6, 0.1], bed: [0.55, 0.3], wreck: [0, 0], dbed: [0.6, 0.8], toilet: [0.1, 0.1], basin: [0.1, 0.1], bath: [0.5, 0.2], coffee: [0.35, 0.1], armchair: [0.25, 0.25], plant: [0.1, 0.1], hay: [0.45, 0.25], hbed: [0.35, 0.85], gurney: [0.2, 0.8], wheelchair: [0.15, 0.2], ivstand: [0, 0], divider: [0.6, 0.05], optable: [0.2, 0.8], scanner: [0, 0], counter: [0.85, 0.2], seats: [0.7, 0.15], labbench: [0.75, 0.2], coldroom: [0, 0], vent: [0, 0], pram: [0.15, 0.25], bike: [0, 0.6], piano: [0.65, 0.2], cot: [0.2, 0.45], mattress: [0.35, 0.8] };
+const SIZE: Record<Prop['kind'], [number, number]> = { crate: [0.25, 0.25], barrel: [0.2, 0.2], table: [0.5, 0.3], chair: [0.1, 0.1], sofa: [0.75, 0.3], shelf: [0.6, 0.1], bed: [0.55, 0.3], wreck: [0, 0], dbed: [0.6, 0.8], toilet: [0.1, 0.1], basin: [0.1, 0.1], bath: [0.5, 0.2], coffee: [0.35, 0.1], armchair: [0.25, 0.25], plant: [0.1, 0.1], hay: [0.45, 0.25], hbed: [0.35, 0.85], gurney: [0.2, 0.8], wheelchair: [0.15, 0.2], ivstand: [0, 0], divider: [0.6, 0.05], optable: [0.2, 0.8], scanner: [0, 0], counter: [0.85, 0.2], seats: [0.7, 0.15], labbench: [0.75, 0.2], coldroom: [0, 0], vent: [0, 0], pram: [0.15, 0.25], bike: [0, 0.6], piano: [0.65, 0.2], cot: [0.2, 0.45], mattress: [0.35, 0.8], schooldesk: [0.15, 0.3], blackboard: [1.1, 0.02], lockers: [0, 0], lunchtable: [0.8, 0.5], campcot: [0.25, 0.8], bleacher: [1.3, 0.45], hoop: [0, 0] };
 /** A wooden door burns unless every plank on it carries a plate. */
 const burns = (d: Door) => d.alive && d.mat !== 'metal' && !(d.braces > 0 && d.plates >= d.braces);
 /** Dry growth, in patches: fields and tundra always, grass and forest floor here and there. */

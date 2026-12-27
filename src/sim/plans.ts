@@ -143,7 +143,32 @@ function apartments(r: Rng): Draft[] {
     s.zeds = k ? [4, 7] : [3, 6]; return d;
   });
 }
-export const BIG = { hospital: { size: [90, 51], draw: hospital, taken: 0 }, apartments: { size: [84, 38], draw: apartments, taken: 0.42 } } as const;
+/** Two wide storeys: classrooms along one hallway, and a gym taking up the whole of one end. People were sheltered in the gym; it is nailed shut from the hallway now.
+ *  The library and the assembly hall are above it. Stairs at the far end and beside the gym, which also go on to the roof. */
+function school(r: Rng): Draft[] {
+  const W = 108, D = 40, N = 16, S = 22, G = 71, back = D - 1;
+  return [0, 1].map(k => {
+    const d = new Draft(r, W, D, 'brick', 'drywall'), { s } = d, end = k ? W - 2 : G - 1; for (const v of [N, S]) d.across(v, 1, end); d.room('schoolhall', 1, N + 1, end, S - 1);
+    d.room('stairs', 1, 1, 10, N - 1); d.room('stairs', 61, 1, G - 1, N - 1); d.down(11, 1, N - 1, 'concrete'); d.down(60, 1, N - 1, 'concrete'); for (const u of [5, 65]) { d.cut('x', N, u, 2, 'mdoor'); d.cut('x', 0, u, 3, 'window'); }
+    s.up.push(k ? { side: 'e', at: G, a0: 3, dir: 1 } : { side: 'w', at: 60, a0: 13, dir: -1 }); if (!k) s.up.push({ side: 'w', a0: 13, dir: -1 });
+    if (k) d.cut('z', 0, N + 2, 3, 'window'); else d.cut('z', 0, N + 2, 2, 'mdoor');
+    if (!k) {
+      d.down(G, 1, back - 1, 'brick'); s.rooms.push({ role: 'shelter', x0: G + 1, z0: 1, x1: W - 2, z1: back - 1, pack: 15, rich: true }); for (const v of [N + 1, S - 2]) d.cut('z', G, v, 2, 'mdoor', { nails: 3 }); d.cut('z', W - 1, N + 2, 2, 'mdoor', { lock: true }); d.windows('x', 0, G + 1, W - 2, 4, 8); d.windows('x', back, G + 1, W - 2, 4, 8);
+      s.marks.push({ tag: 'gym', x0: G - 3, x1: G - 3, z0: N + 3, z1: N + 3 });
+      const meal: [Role, number][] = [['lunchroom', 27], ['bigkitchen', 12]], wc: [Role, number][] = [['wc', 9]]; d.strip(12, 59, 1, N - 1, r.next() < 0.5 ? [...meal, ...wc] : [...wc, ...meal.reverse()], N, 0);
+      const eat = s.rooms.find(q => q.role === 'lunchroom')!, cook = s.rooms.find(q => q.role === 'bigkitchen')!; d.cut('z', eat.x0 < cook.x0 ? eat.x1 + 1 : cook.x1 + 1, 6, 3, 'gap'); // where the food was handed out
+      const hall = 27 + r.int(6), e = hall + 13; d.strip(1, hall - 2, S + 1, back - 1, r.shuffle([['classroom', 17], ['nurse', 10]] as [Role, number][]), S, back); d.strip(e + 2, 59, S + 1, back - 1, r.shuffle([['office', 9], ['principal', 9]] as [Role, number][]), S, back); d.down(hall - 1, S + 1, back - 1); d.down(e + 1, S + 1, back - 1);
+      d.room('schoollobby', hall, S + 1, e, back - 1); d.cut('x', S, hall + 2, 10, 'open'); const m = (hall + e) >> 1; d.cut('x', back, m - 2, 2, 'mdoor'); d.cut('x', back, m + 1, 2, 'mdoor'); d.cut('x', back, hall + 1, 3, 'window'); d.cut('x', back, e - 3, 3, 'window');
+      d.down(60, S + 1, back - 1); d.room('changing', 61, S + 1, G - 1, back - 1); d.cut('x', S, 64, 2, 'door'); d.cut('z', G, 29, 2, 'door'); d.windows('x', back, 61, G - 1, 2, 8);
+      const head = s.rooms.find(q => q.role === 'principal')!; for (const c of s.cuts) if (c.at === S && c.kind === 'door' && c.a >= head.x0 && c.a <= head.x1) c.shut = { lock: true };
+    } else {
+      d.strip(12, 59, 1, N - 1, r.shuffle([['classroom', 17], ['science', 18], ['wc', 10]] as [Role, number][]), N, 0); d.strip(1, G - 1, S + 1, back - 1, r.shuffle([['classroom', 17], ['classroom', 17], ['music', 14], ['workshop', 14]] as [Role, number][]), S, back);
+      d.down(G, 1, N - 1, 'brick'); d.down(G, S + 1, back - 1, 'brick'); d.strip(G + 1, W - 2, 1, N - 1, [['library', 1]], N, 0); d.strip(G + 1, W - 2, S + 1, back - 1, [['assembly', 1]], S, back); d.cut('z', W - 1, N + 2, 3, 'window');
+    }
+    s.zeds = k ? [8, 12] : [8, 12]; return d;
+  });
+}
+export const BIG = { hospital: { size: [90, 51], draw: hospital, taken: 0 }, apartments: { size: [84, 38], draw: apartments, taken: 0.42 }, school: { size: [108, 40], draw: school, taken: 0 } } as const;
 export type BigKind = keyof typeof BIG;
 export const isBig = (k: string): k is BigKind => Object.hasOwn(BIG, k);
 
