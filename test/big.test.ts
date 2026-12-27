@@ -9,6 +9,7 @@ import { makeItem } from '../src/sim/items.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
 import { BIG, type BigKind } from '../src/sim/plans.ts';
 import { PROPS, Sim } from '../src/sim/sim.ts';
+import { spawnZombie } from '../src/sim/zombies.ts';
 import { cellAt, cellX, cellZ, idx } from '../src/sim/structures.ts';
 
 await RAPIER.init();
@@ -24,7 +25,7 @@ test('every starting map has one of each big building, clear of everything else'
       const sim = new Sim(seed), l = find(sim, kind); assert.equal(l.length, 1, `${kind} in world ${seed}`); const [h] = l; assert.ok(Math.max(-h.x0, h.x1, -h.z0, h.z1) < 254, 'inside its tile'); assert.ok(sim.map.pois.some(p => p.kind === kind));
       for (const b of sim.map.buildings) assert.ok(b === h || b.x0 >= h.x1 || h.x0 >= b.x1 || b.z0 >= h.z1 || h.z0 >= b.z1, `on top of a ${b.kind}, world ${seed}`);
       for (const t of [...sim.map.trees, ...sim.map.rocks]) assert.ok(t.x < h.x0 || t.x > h.x1 || t.z < h.z0 || t.z > h.z1, `a tree or rock inside, world ${seed}`);
-      const s = sim.map.start; assert.ok(s.x < h.x0 - 20 || s.x > h.x1 + 20 || s.z < h.z0 - 20 || s.z > h.z1 + 20, `start next door, world ${seed}`); looks.add(JSON.stringify(h.plan!.sheets[0].rooms.map(q => [q.role, q.x0 - h.x0 * 2, q.z0 - h.z0 * 2])));
+      const s = sim.map.start; assert.ok(s.x < h.x0 - 20 || s.x > h.x1 + 20 || s.z < h.z0 - 20 || s.z > h.z1 + 20, `start next door, world ${seed}`); looks.add(JSON.stringify(h.plan!.sheets.map(s => s.rooms.map(q => [q.role, q.x0 - h.x0 * 2, q.z0 - h.z0 * 2]))));
     }
     assert.equal(looks.size, 12, 'no two alike');
   }
@@ -39,20 +40,20 @@ test('big buildings: every room and everything to search can be reached on every
       const well = sheet.rooms.find(r => r.role === 'stairs')!, from = idx((well.x0 + well.x1) >> 1, (well.z0 + well.z1) >> 1) + k * OFF * 2, seen = new Set([from]), q = [from]; for (const c of q) for (const d of [1, -1, STRIDE, -STRIDE]) if (!seen.has(c + d) && inside(c + d) && !wall(c + d)) { seen.add(c + d); q.push(c + d); }
       for (const r of sheet.rooms) { let n = 0, all = 0; for (let z = r.z0; z <= r.z1; z++) for (let x = r.x0; x <= r.x1; x++) { all++; if (seen.has(idx(x, z) + k * OFF * 2)) n++; } assert.ok(n > all * 0.3, `${r.role} on storey ${k}, world ${seed}: ${n} of ${all}`); }
       let boxes = 0, far = 0; for (const c of sim.containers) if (inside(cellAt(c.x, c.z))) { boxes++; let ok = false; for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (seen.has(cellAt(c.x + u / 2, c.z + v / 2))) ok = true; if (!ok) far++; }
-      assert.ok(boxes > (kind === 'hospital' ? 25 : 18), `${boxes} on storey ${k}`); assert.ok(far <= 1, `${far} of ${boxes} out of reach on storey ${k}, world ${seed}`);
+      assert.ok(sheet.deck || sheet.floor || boxes > (kind === 'hospital' ? 25 : 18), `${boxes} on storey ${k}`); assert.ok(far <= 1, `${far} of ${boxes} out of reach on storey ${k}, world ${seed}`);
     });
   }
 });
 
 test('a big building is worth the trip but no gold mine', () => { for (const kind of KINDS) {
   let finds = 0, boxes = 0, full = 0; for (let seed = 1; seed <= 6; seed++) { const sim = new Sim(seed), [b] = find(sim, kind); for (const c of sim.containers) if (flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) { boxes++; finds += c.items.length; if (c.items.length) full++; } }
-  assert.ok(finds / 6 > (kind === 'school' ? 60 : 80) && finds / 6 < 170, `${finds / 6} finds in the ${kind}`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
+  assert.ok(finds / 6 > (kind === 'school' ? 60 : kind === 'firestation' ? 45 : 80) && finds / 6 < 170, `${finds / 6} finds in the ${kind}`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
 } });
 
-for (const kind of KINDS) test(`both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
-  const top = { hospital: 3, apartments: 4, school: 2 }[kind];
+for (const kind of KINDS) test(kind === 'firestation' ? 'the tower of the fire station can be climbed from the street to the lookout' : `both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
+  const top = { hospital: 3, apartments: 4, school: 2, firestation: 4 }[kind];
   for (const seed of [4, 6]) {
-    const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === kind)!; assert.equal(b.floors, top); assert.equal(b.top, top); assert.equal(b.stairs.length, top * 2 - 1);
+    const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === kind)!; assert.equal(b.floors, top); assert.equal(b.top, top); assert.equal(b.stairs.length, kind === 'firestation' ? top : top * 2 - 1);
     const walk = (s: Stairs) => ({ mx: s.axis === 'x' ? -s.dir : 0, mz: s.axis === 'z' ? s.dir : 0 });
     for (const s of b.stairs) {
       const v = (s.lo + s.hi) / 2, a = s.at - s.dir * 0.6; sim.teleport(p, (s.axis === 'x' ? a : v) + s.k * OFF, s.axis === 'x' ? v : a); quiet(); let up = false; const m = walk(s);
@@ -120,4 +121,37 @@ test('dev buttons: every part of the school', () => {
   const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'school'); dev('place', 'school'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1);
   for (const a of ['schoollobby', 'schoolhall', 'classroom', 'science', 'lunchroom', 'bigkitchen', 'nurse', 'principal', 'library', 'assembly', 'gym', 'shelter', 'stairs']) { sim.teleport(p, 0, 0); dev('place', `school:${a}`, 1); assert.ok(flat(p.x) > b.x0 && flat(p.x) < b.x1 && p.z > b.z0 && p.z < b.z1, a); }
   dev('place', 'school:roof', 1); assert.equal(level(p.x), 2); dev('place', 'school:field', 1); assert.equal(level(p.x), 0); assert.ok(!sim.indoors(p.x, p.z)); assert.ok(Math.hypot(p.x - b.plan!.door.x, p.z - b.plan!.door.z) > 20, 'behind the building');
+});
+
+test('shutters: loud, stop you when down, let you through when up, take planks, and never close on anybody', () => {
+  const { sim, p, run, quiet } = open(), [b] = find(sim, 'firestation'), rolls = sim.st.doors.filter(d => d.roll && d.hx > b.x0 - 1 && d.hx < b.x1 + 1 && d.hz > b.z0 - 1 && d.hz < b.z1 + 1); assert.equal(rolls.length, 3); assert.ok(rolls.some(d => d.target) && rolls.some(d => !d.target));
+  const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2;
+  for (const d of rolls) {
+    const e = d.cells[d.cells.length - 1], x = (cellX(d.cells[0]) + cellX(e)) / 2, z = (cellZ(d.cells[0]) + cellZ(e)) / 2, ax = d.axis === 'x', o = ax ? Math.sign(z - mz) : Math.sign(x - mx), out = (m: number) => ax ? { x, z: z + o * m } : { x: x + o * m, z };
+    const cross = () => { const s = out(1.4); sim.teleport(p, s.x, s.z); quiet(); run(1.6, ax ? { mz: -o } : { mx: -o }); return Math.sign(ax ? p.z - z : p.x - x) !== o; };
+    const s = out(0.8); if (d.target) sim.st.toggleDoor(d, s.x, s.z); sim.teleport(p, s.x, s.z); run(1.5); assert.equal(d.open, 0); assert.ok(!cross(), 'shut'); assert.ok(sim.nav.cost.at(d.cells[3]) > 5);
+    sim.st.brace(d); sim.st.toggleDoor(d, s.x, s.z); assert.equal(d.target, 0, 'nailed'); sim.st.unbrace(d); const heard: number[] = [], noise = sim.noise; sim.noise = (x, z, r, ...a) => { heard.push(r); return noise.call(sim, x, z, r, ...a); }; sim.st.toggleDoor(d, s.x, s.z); sim.noise = noise; assert.ok(heard.some(r => r > 12), 'loud'); run(1.5); assert.equal(d.open, 1); assert.ok(cross(), 'up'); assert.equal(sim.nav.cost.at(d.cells[3]) > 5, false);
+    sim.teleport(p, x, z); run(0.1); sim.st.toggleDoor(d, x, z); assert.equal(d.target, 1, 'somebody is under it');
+  }
+});
+
+test('the fire pole: walk into the hole or press E and you are down in the garage, unhurt; the dead just fall', () => {
+  for (const how of ['walk', 'press'] as const) {
+    const { sim, p, run, quiet } = open(), [b] = find(sim, 'firestation'), q = sim.floors.poles.find(o => flat(o.x) > b.x0 && flat(o.x) < b.x1 && o.z > b.z0 && o.z < b.z1)!; assert.ok(q && level(q.x) === 1); sim.dev.god = false; assert.ok(!sim.floors.floorAt(q.x, q.z)); assert.ok(sim.floors.floorAt(q.x + 1, q.z));
+    if (how === 'walk') { sim.teleport(p, q.x + 2.4, q.z); quiet(); const z = spawnZombie(sim, 'walker', q.x, q.z, false); run(1.2); assert.equal(level(z.x), 0, 'the dead fall'); }
+    sim.teleport(p, q.x + 1.2, q.z); quiet(); p.hp = 100; run(0.2, { ax: q.x, az: q.z }); assert.equal(level(p.x), 1); if (how === 'press') { run(1 / 60, { use: true, ax: q.x, az: q.z }); run(1 / 60, { ax: q.x, az: q.z }); } else run(0.5, { mx: 1, ax: q.x, az: q.z }), level(p.x) && run(0.8, { mx: -1, ax: q.x, az: q.z });
+    run(1.5, { ax: q.x, az: q.z }); assert.equal(level(p.x), 0, how); assert.equal(p.high, 0); assert.equal(p.rope, 0); assert.equal(p.hp, 100); assert.ok(sim.indoors(p.x, p.z)); assert.ok(Math.hypot(p.x - flat(q.x), p.z - q.z) < 1); const x = p.x; run(1, { mx: 1 }); assert.ok(Math.abs(p.x - x) > 0.4, 'and walks away');
+  }
+});
+
+test('the fire station tower: only the tower has a floor up there, and the roof is out in the open', () => {
+  const { sim, p, run, quiet } = open(), [b] = find(sim, 'firestation'), T = sim.floors.list.find(q => q.kind === 'firestation')!, f = b.plan!.sheets[3].floor!, x = (f.x0 + f.x1 + 1) / 4, z = (f.z0 + f.z1 + 1) / 4, far = { x: b.x0 + b.x1 - x, z: b.z0 + b.z1 - z };
+  assert.ok(!sim.floors.floorAt(far.x + 3 * OFF, far.z) && !sim.floors.floorAt(far.x + 4 * OFF, far.z) && sim.floors.floorAt(far.x + 2 * OFF, far.z)); assert.ok(!sim.indoors(far.x + 2 * OFF, far.z)); assert.ok(sim.floors.tall(x, z) === 4 && sim.floors.tall(far.x, far.z) === 2);
+  sim.teleport(p, x + 4 * OFF, z); quiet(); run(0.5); assert.equal(level(p.x), 4); const before = T.left.slice(); run(3); assert.deepEqual(T.left, before, 'nothing comes down by itself');
+  const hatch = sim.containers.filter(c => c.kind === 'hatch' && flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1); assert.equal(hatch.length, 4); assert.ok(hatch.some(c => c.items.some(i => i.id === 'flood')), 'floodlight'); assert.ok(sim.containers.some(c => c.kind === 'bench' && flat(c.x) > b.x0 && flat(c.x) < b.x1), 'a workbench'); assert.ok(sim.containers.filter(c => c.kind === 'bench').every(c => sim.tiles.some(t => c.id >= t.c && c.id < t.c1)), 'which nobody takes for a base');
+});
+
+test('dev buttons: every part of the fire station', () => {
+  const { sim, p, run } = open(), dev = (op: string, a?: string, b?: number) => run(1 / 60, { cmds: [{ c: 'dev', op, a, b }] as never }), [b] = find(sim, 'firestation'); dev('place', 'firestation'); assert.ok(p.x > b.x0 - 1 && p.x < b.x1 + 1);
+  for (const [a, k] of [['garage', 0], ['hatch', 0], ['gear', 0], ['mechanics', 0], ['dispatch', 0], ['bunks', 1], ['lounge', 1], ['polehole', 1], ['rooftop', 2], ['stairs', 0], ['roof', 4]] as [string, number][]) { sim.teleport(p, 0, 0); dev('place', `firestation:${a}`, 1); assert.ok(flat(p.x) > b.x0 && flat(p.x) < b.x1 && p.z > b.z0 && p.z < b.z1, a); assert.equal(level(p.x), k, a); }
 });

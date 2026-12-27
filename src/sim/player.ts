@@ -49,7 +49,7 @@ export const emptyInput = (): PlayerInput => ({
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
 export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank } | { kind: 'car'; c: Car }
-  | { kind: 'rope'; u: Built; up: boolean } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
+  | { kind: 'rope'; u: Built; up: boolean } | { kind: 'pole' } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
 
 export interface Player {
   name: string; kills: number;
@@ -365,7 +365,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (const c of sim.containers) if (!c.gone) consider(c.x, c.z, () => ({ kind: 'loot', c }), c.searched && !c.items.length ? 0.6 : -0.1);
   for (const d of sim.st.doors) if (d.alive) {
     const a = d.cells[0], b = d.cells[d.cells.length - 1];
-    consider((cellX(a) + cellX(b)) / 2, (cellZ(a) + cellZ(b)) / 2, () => ({ kind: 'door', d }));
+    if (d.roll) { const x = d.axis === 'x', n = 0.6; consider(x ? clamp(p.x, cellX(a) + n, cellX(b) - n) : d.hx, x ? d.hz : clamp(p.z, cellZ(a) + n, cellZ(b) - n), () => ({ kind: 'door', d }), 0.1); } else consider((cellX(a) + cellX(b)) / 2, (cellZ(a) + cellZ(b)) / 2, () => ({ kind: 'door', d }));
   }
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
   for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && q.car < 0 && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
@@ -373,6 +373,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.1);
   for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
   if (sim.fire.flames.size) { const f = sim.fire.nearest(p.x, p.z, 1.9); if (f) consider(f.x, f.z, () => ({ kind: 'flame', f }), -0.15); }
+  if (level(p.x)) for (const q of sim.floors.poles) consider(q.x, q.z, () => ({ kind: 'pole' }), -0.3);
   for (const u of sim.builds.list.values()) if (u.kind === 'rope') {
     if (Math.abs(u.x - p.x) < 2 && Math.abs(u.z - p.z) < 2) consider(u.x, u.z, () => ({ kind: 'rope', u, up: false }), -0.5);
     else if (Math.abs(flat(u.x) - flat(p.x)) < 4 && Math.abs(u.z - p.z) < 4) { const d = sim.builds.drop(u); if (d) consider(d.x, d.z, () => ({ kind: 'rope', u, up: true }), -0.4); }
@@ -503,6 +504,7 @@ function tread(sim: Sim, p: Player) {
   if (p.climb || p.high > 0 || p.carry < 0) return;
   const x = sim.floors.step(p.x, p.z); if (x !== p.x) return shift(sim, p, x);
   if (!level(p.x) || sim.floors.ground.has(cellAt(p.x, p.z))) return;
+  if (sim.floors.poleAt.has(cellAt(p.x, p.z))) return clasp(sim, p);
   let h = 0; do { shift(sim, p, p.x - OFF); h += STOREY; } while (level(p.x) && !sim.floors.ground.has(cellAt(p.x, p.z)));
   const s = sim.nav.isOpen(p.x, p.z) ? p : sim.openNear(p.x, p.z); if (s !== p) { p.x = s.x; p.z = s.z; sim.place(p); }
   p.high = h; p.highV = 0; p.vx = p.vz = 0; p.reload = null; p.action = null; p.open = -1; if (p.carry) { if (sim.auth) decide(sim, () => letGo(sim, p)); else p.carry = 0; }
@@ -521,6 +523,21 @@ function grab(sim: Sim, p: Player, u: Built, up: boolean) {
   const c = cellAt(u.x, u.z); for (let i = 1; i < 3; i++) { const w = sim.st.windowAt.get(c + [1, -1, STRIDE, -STRIDE][u.turn] * i); if (w?.glass && sim.auth) decide(sim, () => sim.st.breakGlass(w, d.x - flat(u.x), d.z - u.z)); }
   shift(sim, p, p.x - Math.round((u.x - d.x) / OFF) * OFF); p.high = d.h;
 }
+/** Not a rope's id: they are on a pole. */
+const POLE = 1e6;
+/** Round the pole and down. */
+function clasp(sim: Sim, p: Player) {
+  if (p.carry) { if (sim.auth) decide(sim, () => letGo(sim, p)); else p.carry = 0; }
+  p.reload = null; p.action = null; p.open = -1; p.vx = p.vz = 0; p.useT = -1; p.highV = 0; p.rope = POLE; shift(sim, p, p.x - OFF); p.high = STOREY; snd(sim, p, 'vault');
+}
+/** Down a pole: quick, and no harm done. */
+function glide(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
+  const q = sim.floors.poles.reduce((a, o) => Math.hypot(flat(o.x) - flat(p.x), o.z - p.z) < Math.hypot(flat(a.x) - flat(p.x), a.z - p.z) ? o : a, sim.floors.poles[0]); if (!q || p.down > 0) { p.rope = 0; p.highV = 0; return false; }
+  const x = q.x - OFF * (level(q.x) - level(p.x)), a = p.x - x, b = p.z - q.z, l = Math.hypot(a, b), n = l > 0.05 ? 0.36 / l : 0, tx = n ? x + a * n : x, tz = n ? q.z + b * n : q.z + 0.36, d = Math.hypot(tx - p.x, tz - p.z), k = d > 4 * dt ? 4 * dt / d : 1;
+  p.x += (tx - p.x) * k; p.z += (tz - p.z) * k; p.vx = p.vz = 0; p.ads = 0; p.lean = 0; p.grabbed = 0; p.crouch = 0; p.interact = null; p.speed = 0; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(x - p.x, q.z - p.z) - p.yaw), -9 * dt, 9 * dt)); p.gunYaw = p.yaw;
+  p.highV = Math.max(-4.4, p.highV - 9 * dt); p.high += p.highV * dt; p.last = { ...inp }; p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });
+  if (p.high <= 0) { p.high = p.highV = p.rope = 0; snd(sim, p, 'vault'); sim.noise(p.x, p.z, 6); } return true;
+}
 /** Hand over hand along a rope. Space lets go. False when you are not holding on any more. */
 function slide(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const u = sim.builds.list.get(Math.abs(p.rope)), d = u && sim.builds.drop(u); if (!u || !d || p.down > 0 || (inp.vault && !p.last.vault)) { p.rope = 0; p.highV = 0; return false; }
@@ -533,7 +550,7 @@ function slide(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
 }
 /** On the way down. How hard you land depends on how far you fell. */
 function drop(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
-  if (p.rope && slide(sim, p, inp, dt)) return;
+  if (p.rope && (p.rope === POLE ? glide : slide)(sim, p, inp, dt)) return;
   p.highV -= 9.81 * dt; p.high += p.highV * dt; p.speed = p.vx = p.vz = 0; p.ads = 0; p.lean = 0; p.grabbed = 0; p.interact = null; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(onto(inp.ax, p.x) - p.x, inp.az - p.z) - p.yaw), -3 * dt, 3 * dt)); p.gunYaw = p.yaw; p.last = { ...inp };
   if (p.high > 0) return;
   const v = -p.highV, dmg = FALL.k * Math.pow(Math.max(0, v - FALL.free), 1.45); p.high = p.highV = 0; if (!p.down) p.fallen = v > FALL.hard ? 1.5 : 0.45;
@@ -870,7 +887,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     } else if (it.kind === 'wall') {
       if (held && has([p.inv], WALL_COST)) { p.action = { kind: 'mend', t: 0, dur: 1.6, cell: it.cell }; p.reload = null; }
       else if (first) say(sim, p, 'You need 2 planks and 4 nails to mend this');
-    } else if (it.kind === 'rope') {
+    } else if (it.kind === 'pole') { if (tap) clasp(sim, p); } else if (it.kind === 'rope') {
       if (it.up ? hit('use') : tap) { grab(sim, p, it.u, it.up); }
       else if (!it.up && first) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
     } else if (it.kind === 'stairs') {

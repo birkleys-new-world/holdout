@@ -75,7 +75,7 @@ class SightMask {
     if (Math.abs(x - this.at.x) > 5 || Math.abs(z - this.at.z) > 5) this.gather(x, z);
     for (const { d, i } of this.doors) {
       const yaw = this.sim.st.doorYaw(d), l = d.cells.length * 0.5, ex = d.hx + Math.cos(yaw) * l, ez = d.hz - Math.sin(yaw) * l;
-      for (let k = 0; k < 4; k++) { this.pos.setXYZ(i + k, k % 2 ? ex : d.hx, 0, k % 2 ? ez : d.hz); this.rows.setX(i + k, d.alive ? 15 : 0); }
+      for (let k = 0; k < 4; k++) { this.pos.setXYZ(i + k, k % 2 ? ex : d.hx, 0, k % 2 ? ez : d.hz); this.rows.setX(i + k, d.alive && !(d.roll && d.open > 0.5) ? 15 : 0); }
     }
     this.pos.needsUpdate = this.rows.needsUpdate = true;
     this.mat.uniforms.uP.value.set(x, z);

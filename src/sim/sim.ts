@@ -35,7 +35,7 @@ import { updateCorpses, type Corpse } from './ragdoll.ts';
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
   | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay'
   | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent' | 'pram' | 'bike' | 'piano' | 'cot' | 'mattress'
-  | 'schooldesk' | 'blackboard' | 'lockers' | 'lunchtable' | 'campcot' | 'bleacher' | 'hoop';
+  | 'schooldesk' | 'blackboard' | 'lockers' | 'lunchtable' | 'campcot' | 'bleacher' | 'hoop' | 'hoserack';
 export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow'; /** on wheels: how little it grips the floor */ roll?: number }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
@@ -69,6 +69,7 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   campcot: { h: [0.36, 0.23, 0.96], mass: 8, hp: 40, mat: 'fabric' },
   bleacher: { h: [1.45, 0.62, 0.6], mass: 160, hp: 240, mat: 'wood', hold: 'fixed' },
   hoop: { h: [0.42, 1.24, 0.5], mass: 140, hp: 220, mat: 'metal', hold: 'fixed' },
+  hoserack: { h: [0.7, 0.9, 0.25], mass: 90, hp: 150, mat: 'metal', hold: 'fixed' },
   pram: { h: [0.26, 0.48, 0.42], mass: 11, hp: 35, mat: 'fabric', roll: 0.08 },
   bike: { h: [0.2, 0.5, 0.82], mass: 13, hp: 60, mat: 'metal' },
   piano: { h: [0.74, 0.6, 0.31], mass: 210, hp: 220, mat: 'wood', hold: 'fixed' },
@@ -111,7 +112,7 @@ export type SimEvent =
   | { t: 'blockHurt'; b: Block } | { t: 'blockBreak'; b: Block; collapse: boolean; dx: number; dz: number } | { t: 'collapse'; n: number; x: number; z: number }
   | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
-  | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
+  | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean; /** a shutter */ roll?: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
   | { t: 'crash'; x: number; z: number; /** metres a second */ v: number }
   | { t: 'wrecked'; id: number } | { t: 'floor'; x: number; z: number }
   | { t: 'explosion'; x: number; y: number; z: number; r: number; /** petrol went up */ fuel?: boolean }

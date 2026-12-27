@@ -11,7 +11,7 @@ const WASH = [[176, 172, 122], [118, 101, 78], [158, 130, 88], [160, 146, 118], 
 const SOFT = [1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 1];
 export const BUILDING: Record<BKind, { name: string; fill: string }> = {
   house: { name: 'House', fill: '#a98a66' }, cabin: { name: 'Cabin', fill: '#94704a' }, store: { name: 'Store', fill: '#c2943f' }, police: { name: 'Police', fill: '#5c7d99' }, clinic: { name: 'Clinic', fill: '#b9604f' },
-  warehouse: { name: 'Warehouse', fill: '#8f8a7c' }, garage: { name: 'Garage', fill: '#7e8787' }, barn: { name: 'Barn', fill: '#a0573d' }, gas: { name: 'Gas station', fill: '#c07a3a' }, barracks: { name: 'Barracks', fill: '#76804f' }, hospital: { name: 'Hospital', fill: '#a8493c' }, apartments: { name: 'Apartments', fill: '#8f7f9b' }, school: { name: 'School', fill: '#b98a3e' },
+  warehouse: { name: 'Warehouse', fill: '#8f8a7c' }, garage: { name: 'Garage', fill: '#7e8787' }, barn: { name: 'Barn', fill: '#a0573d' }, gas: { name: 'Gas station', fill: '#c07a3a' }, barracks: { name: 'Barracks', fill: '#76804f' }, hospital: { name: 'Hospital', fill: '#a8493c' }, apartments: { name: 'Apartments', fill: '#8f7f9b' }, school: { name: 'School', fill: '#b98a3e' }, firestation: { name: 'Fire station', fill: '#b5472f' },
 };
 const canvas = (n: number) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
 /** Smooth noise. It repeats every `m + 1` squares of its grid (a power of two, 64 at most), so a wash runs on from one tile into the next. */

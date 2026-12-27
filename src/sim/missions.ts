@@ -88,7 +88,7 @@ export class Missions {
     const { sim } = this; this.count++; const g = this.rng(), pool = kind ? [kind] : g.shuffle(KINDS.filter(k => MISSIONS[k].from <= sim.day && k !== this.last));
     for (const k of pool) {
       const d = MISSIONS[k], P = sim.map.pois, off = (q: { x: number; z: number }) => Math.hypot(q.x - r.x, q.z - r.z);
-      const near = (q: { x: number; z: number }, m: number) => [...sim.players.values()].some(p => Math.hypot(flat(p.x) - q.x, p.z - q.z) < m) || [...sim.builds.list.values()].some(b => Math.hypot(flat(b.x) - q.x, b.z - q.z) < 50) || sim.containers.some(c => c.kind === 'bench' && !c.gone && Math.hypot(flat(c.x) - q.x, c.z - q.z) < 50);
+      const near = (q: { x: number; z: number }, m: number) => [...sim.players.values()].some(p => Math.hypot(flat(p.x) - q.x, p.z - q.z) < m) || [...sim.builds.list.values()].some(b => Math.hypot(flat(b.x) - q.x, b.z - q.z) < 50) || sim.containers.some(c => c.kind === 'bench' && !c.gone /* one somebody built, not the fire station's */ && !sim.tiles.some(t => c.id >= t.c && c.id < t.c1) && Math.hypot(flat(c.x) - q.x, c.z - q.z) < 50);
       const fits = P.filter(q => q.id !== r.poi && off(q) >= d.far[0] && off(q) <= d.far[1] && !near(q, 75)), best = g.shuffle(fits.filter(q => d.at.includes(q.kind))), rest = g.shuffle(fits.filter(q => !d.at.includes(q.kind) && q.kind !== 'camp'));
       for (const strict of d.indoors ? [true, false] : [true]) for (const q of [...best, ...rest]) { // a nest under a roof if there is one anywhere
         const s = this.spot(g, q, !!d.indoors); if (!s || (strict && d.indoors && !sim.indoors(s.x, s.z))) continue; const need = k === 'nest' ? Math.round(Math.min(34, d.need + sim.day * 1.5) * this.crew()) : d.need;

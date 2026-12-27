@@ -22,7 +22,7 @@ const LC = OFF / CELL, STEPS = 7, RUN = STEPS * CELL, UP = RUN - 0.45, DOWN = RU
 export const TIMBER = 700;
 const FLIGHT = STEPS + 3, IRON = 1200, BAR_HP = 420;
 export interface Stairs { b: Tall; /** the storey they start on */ k: number; axis: 'x' | 'z'; dir: 1 | -1; /** along the axis: where they start */ at: number; /** across it: the near and far side */ lo: number; hi: number; /** which side the open banister is on */ open: 'lo' | 'hi'; /** broken */ gone: boolean; cols: RAPIER.Collider[]; frame: RAPIER.Collider[]; /** cells it closes off, cells whose floor holds it up, and the ends of it */ solid: number[]; rest: number[]; ends: number[]; plan: Plan; hp: number; /** a flight of a fire escape, and the landing at its top */ metal: boolean; deck: number[]; shed: boolean; /** broken or rebuilt by somebody: for whoever joins later */ told: boolean; /** cells for a barricade, at the foot and at the top */ bars: [number[], number[]] }
-export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[] }
+export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[]; /** by storey: cells that never had a floor, beside a tower or round a pole */ bare: (Set<number> | undefined)[]; /** storeys out in the open, on the roof of what is below */ decks: Set<number> }
 type Side = Flight['side'];
 /** Half the width of the landing mark on a hospital's roof, in metres. */
 export const HELIPAD = 5.5;
@@ -42,7 +42,7 @@ const BURNT = 44;
 /** Ground types of a flat roof and of iron grating: both outdoors. */
 export const ROOFING = 12, GRATE = 3;
 /** Wooden boards underfoot, except where a room is tiled; under them it can still be concrete. */
-export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments' || b.kind === 'school';
+export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments' || b.kind === 'school' || b.kind === 'firestation';
 export const timber = (b: Tall) => b.kind === 'house' || b.kind === 'store';
 /** Ways a rope can hang, as steps from cell to cell. */
 const HANG = [1, -1, STRIDE, -STRIDE];
@@ -65,6 +65,8 @@ export class Floors {
   bars = new Map<number, { s: Stairs; top: boolean }>();
   /** Stairs broken or rebuilt that the clients haven't heard about: building, which flight, broken or not. */
   turned: number[] = [];
+  /** Openings with a pole through them: by cell, and one of each. */
+  poleAt = new Map<number, { x: number; z: number }>(); poles: { x: number; z: number }[] = [];
   private heat = new Map<number, number>();
   /** Squares of floor that have come down, by their first cell, and those the clients haven't heard about yet. */
   fallen = new Set<number>(); moved: number[] = [];
@@ -139,7 +141,7 @@ export class Floors {
         const y = (d: number) => ay + (by - ay) * d / l, mx = ax + dx / l * g.t, mz = az + dz / l * g.t;
         if (this.clear(ax, ay, az, mx, y(g.t), mz) && this.clear(mx + g.dx, y(g.t), mz, bx, by, bz)) return true;
       }
-      if (!b.left.some((n, k) => n < b.full[k])) return false; // only through a hole in the floor
+      if (!b.bare.length && !b.left.some((n, k) => n < b.full[k])) return false; // only through a hole in the floor
     }
     const o = this.out(ax, ay, az, flat(bx) - flat(ax), bz - az), q = this.out(bx, by, bz, flat(ax) - flat(bx), az - bz); if (o) { ax = o.x; az = o.z; } if (q) { bx = q.x; bz = q.z; }
     const dx = flat(bx) - flat(ax), dy = by + j * STOREY - ay - i * STOREY, dz = bz - az, l = Math.hypot(dx, dy, dz), d = { x: dx / l, y: dy / l, z: dz / l }, p = { x: ax, y: ay, z: az };
@@ -183,7 +185,8 @@ export class Floors {
   private inspect() {
     for (const w of this.weak) {
       const b = this.list[w >> 2], k = (w & 3) + 1; let first = true; if (!b.left[k]) continue;
-      if (!this.sound.has(this.panel(b, k, b.x0, b.z0))) for (const [p, h] of this.held(b, k, true)) this.sound.set(p, h);
+      const one = this.panels(b, k).next().value; if (one === undefined) continue;
+      if (!this.sound.has(one)) for (const [p, h] of this.held(b, k, true)) this.sound.set(p, h);
       for (const [p, h] of this.held(b, k, false)) if (!this.fallen.has(p) && !this.due.has(p) && h < this.sound.get(p)! * WEAK) { this.due.set(p, this.sim.rng.range(0.5, 1.1)); if (first) this.groan(p); first = false; }
     }
     for (const w of this.weak) this.adrift(this.list[w >> 2], (w & 3) + 1);
@@ -345,9 +348,11 @@ export class Floors {
   private panel(b: Tall, k: number, x: number, z: number) { const X0 = Math.round(b.x0 * 2), Z0 = Math.round(b.z0 * 2), on = (v: number, o: number) => o + Math.floor((Math.floor(v * 2) - o) / PANEL) * PANEL; return idx(on(flat(x), X0) + k * LC, on(z, Z0)); }
   /** The same for a spot in a tall building. */
   panelAt(x: number, z: number) { return this.panel(this.tallAt(x, z)!, level(x), x, z); }
-  private *panels(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z += PANEL) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x += PANEL) yield idx(x + k * LC, z); }
-  private *square(b: Tall, p: number) { for (let j = 0; j < PANEL; j++) for (let i = 0; i < PANEL; i++) { const c = p + i + j * STRIDE; if (flat(cellX(c)) < b.x1 && cellZ(c) < b.z1) yield c; } }
-  private *cells(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z++) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x++) yield idx(x + k * LC, z); }
+  private *panels(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z += PANEL) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x += PANEL) { const p = idx(x + k * LC, z); if (!b.bare[k] || !this.square(b, p).next().done) yield p; } }
+  private *square(b: Tall, p: number) { for (let j = 0; j < PANEL; j++) for (let i = 0; i < PANEL; i++) { const c = p + i + j * STRIDE; if (flat(cellX(c)) < b.x1 && cellZ(c) < b.z1 && !b.bare[levelOf(p)]?.has(c)) yield c; } }
+  private *cells(b: Tall, k: number) { for (let z = Math.round(b.z0 * 2); z < Math.round(b.z1 * 2); z++) for (let x = Math.round(b.x0 * 2); x < Math.round(b.x1 * 2); x++) { const c = idx(x + k * LC, z); if (!b.bare[k]?.has(c)) yield c; } }
+  /** How many storeys of floor and roof are over the ground here: where the rain stops. */
+  tall(x: number, z: number) { const b = this.tallAt(x, z); if (!b) return 1; if (!b.decks.size) return b.floors; let k = b.top; while (k > 1 && !this.ground.has(cellAt(flat(x) + k * OFF, z))) k--; return k; }
 
   // --- building them ---
   /** Give some of these buildings an upstairs. Runs after everything else on the tile is in place and rolls its own dice, so it moves nothing. */
@@ -366,10 +371,12 @@ export class Floors {
   }
   private build(q: Building, r: Rng, floors: number) {
     const { sim } = this, { st } = sim, low = st.structures.find(s => s.roof && !s.roof.slab && s.roof.x0 === q.x0 && s.roof.z0 === q.z0); if (!low) return;
-    const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [] };
+    const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [], bare: [], decks: new Set() };
     const P = q.plan?.sheets, first = P ? P[0].up[0] : this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
     for (const c of this.cells(b, 0)) this.over.set(c, b);
     if (!P) this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); for (const p of P?.[0].up ?? [first]) this.lay(b, p, 0);
+    P?.forEach((s, k) => { if (s.deck) b.decks.add(k); if (!s.floor && !s.poles) return; const f = s.floor, out = new Set<number>(); for (const c of this.cells(b, k)) { const x = c % STRIDE - STRIDE / 2 - k * LC, z = Math.floor(c / STRIDE) - STRIDE / 2, on = (p: { x0: number; z0: number; x1: number; z1: number }) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1; if ((f && !on(f)) || s.poles?.some(on)) out.add(c); } b.bare[k] = out; if (f && k === floors - 1) b.bare[k + 1] = new Set([...out].map(c => c + LC));
+      for (const p of s.poles ?? []) { const m = { x: (p.x0 + p.x1 + 1) / 4 + k * OFF, z: (p.z0 + p.z1 + 1) / 4 }; this.poles.push(m); for (let z = p.z0; z <= p.z1; z++) for (let x = p.x0; x <= p.x1; x++) this.poleAt.set(idx(x, z) + k * LC, m); } });
     let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 && !P ? this.outside(b, r, first) : [];
     /** Inside the doors onto the fire escape: kept clear on every storey. */
     const clear = (k: number) => esc.flatMap(p => [1, 2, 3].flatMap(d => [STEPS, STEPS + 1].map(i => this.cell(b, { ...p, out: false }, k, i, d))));
@@ -378,7 +385,7 @@ export class Floors {
       const last = k === floors - 1, more = !last || flatTop ? this.site(b, k, r, new Set([...this.taken(b, below, k, true), ...clear(k)])) : null; if (!last && !more) b.floors = floors = k + 1; b.roof = last && !!more;
       this.storey(b, k, r, below, more, esc[k - 1] ?? null); if (more) { this.lay(b, more, k); below = more; }
     }
-    b.top = b.floors - 1 + (b.roof ? 1 : 0); if (b.roof) this.crown(b, r, below);
+    b.top = b.floors - 1 + (b.roof ? 1 : 0); if (b.roof) this.crown(b, r, below, P?.[floors - 1].floor);
     esc.slice(0, b.floors - 1).forEach((p, k) => this.lay(b, p, k));
     const up = b.floors - 1, old = low.roof!, top = st.structures[b.sids[up]];
     if (b.roof) top.roof = { ...old, x0: old.x0 + up * OFF, x1: old.x1 + up * OFF, total: top.ring, gone: false, slab: true }; // you stand on it
@@ -414,12 +421,12 @@ export class Floors {
     return [];
   }
   /** A flat roof to stand on: a low parapet, and now and then somebody's lookout. */
-  private crown(b: Tall, r: Rng, below: Plan) {
-    const { sim } = this, { st } = sim, k = b.top, sh = k * LC, X0 = Math.round(b.x0 * 2) + sh, Z0 = Math.round(b.z0 * 2), X1 = Math.round(b.x1 * 2) - 1 + sh, Z1 = Math.round(b.z1 * 2) - 1, low = st.structures[b.sids[0]], mat: Mat = st.plan.get(idx(X0 - sh, Z0))![0].mat, spec: WallSpec = new Map();
+  private crown(b: Tall, r: Rng, below: Plan, on?: Room) {
+    const { sim } = this, { st } = sim, k = b.top, sh = k * LC, X0 = (on?.x0 ?? Math.round(b.x0 * 2)) + sh, Z0 = on?.z0 ?? Math.round(b.z0 * 2), X1 = (on?.x1 ?? Math.round(b.x1 * 2) - 1) + sh, Z1 = on?.z1 ?? Math.round(b.z1 * 2) - 1, low = st.structures[b.sids[0]], mat: Mat = st.plan.get(idx(Math.round(b.x0 * 2), Math.round(b.z0 * 2)))![0].mat, spec: WallSpec = new Map();
     const add = (c: number, x: boolean) => { const o = spec.get(c); if (o) { o.x = o.z = true; return; } spec.set(c, { mat, x, z: !x, ext: true, rows: Array.from({ length: ROWS }, (_, y) => y === 0) }); };
     for (let x = X0; x <= X1; x++) { add(idx(x, Z0), true); add(idx(x, Z1), true); } for (let z = Z0; z <= Z1; z++) { add(idx(X0, z), false); add(idx(X1, z), false); }
     const s = st.build(spec, low.tint); b.sids[k] = s.id; this.sids.set(s.id, b); for (const c of this.cells(b, k)) this.ground.set(c, ROOFING); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
-    const stay = this.taken(b, below, k, true), used: { x: number; z: number }[] = [];
+    if (on) return this.perch(b, r, below, on); const stay = this.taken(b, below, k, true), used: { x: number; z: number }[] = [];
     const pad = b.kind === 'hospital', mx = (b.x0 + b.x1) / 2 + k * OFF, mz = (b.z0 + b.z1) / 2; if (pad) used.push({ x: mx, z: mz }); // nothing on the helipad
     const spot = () => { for (let t = 0; t < 30; t++) { const x = r.range(b.x0 + 1.4, b.x1 - 1.4) + k * OFF, z = r.range(b.z0 + 1.4, b.z1 - 1.4); let ok = !used.some((q, i) => Math.hypot(q.x - x, q.z - z) < (pad && !i ? HELIPAD + 1 : 2.2)); for (let j = -3; ok && j <= 3; j++) for (let i = -3; i <= 3; i++) if (stay.has(cellAt(x + i / 2, z + j / 2))) ok = false; if (ok) { const p = { x, z }; used.push(p); return p; } } return null; };
     if (isBig(b.kind)) for (let i = 5 + r.int(4); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('vent', p.x, p.z, r.int(4) * Math.PI / 2); }
@@ -429,6 +436,12 @@ export class Floors {
     }
     for (let i = 1 + r.int(3); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('crate', p.x, p.z, r.range(0, 1.5)); }
     if (r.next() < 0.4) for (const c of ['ammobox', 'duffel'] as ContainerKind[]) { const p = spot(); if (p) sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))).items.push(...c === 'duffel' ? [makeItem('rope')] : []); }
+  }
+  /** The top of a tower: whoever kept watch here left their things. */
+  private perch(b: Tall, r: Rng, below: Plan, on: Room) {
+    const { sim } = this, k = b.top, used = new Set([...this.taken(b, below, k, true), ...this.shut(b, below, k, true)]); for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) used.add(this.cell(b, below, k, i, d));
+    const spot = (m: number) => { for (let t = 0; t < 60; t++) { const x = r.range(on.x0 / 2 + 0.6 + m, on.x1 / 2 - 0.1 - m) + k * OFF, z = r.range(on.z0 / 2 + 0.6 + m, on.z1 / 2 - 0.1 - m), l: number[] = []; for (let u = -m; u <= m + 0.01; u += m) for (let v = -m; v <= m + 0.01; v += m) l.push(cellAt(x + u, z + v)); if (l.some(c => used.has(c))) continue; for (const c of l) used.add(c); return { x, z }; } return null; };
+    const p = spot(0.45); if (p) { const c: ContainerKind = r.next() < 0.5 ? 'ammobox' : 'duffel'; sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); } const q = spot(0.35); if (q) sim.stream.addProp('chair', q.x, q.z, r.range(0, 6)); const o = spot(0.4); if (o) sim.stream.addProp('crate', o.x, o.z, r.range(0, 1.5));
   }
   /** Every cell a staircase needs. up: as it lies on the storey it reaches. */
   private taken(b: Tall, p: Plan, k: number, up: boolean) { const s = new Set<number>(); for (let i = up ? -1 : -3; i <= STEPS + (up ? 3 : 1); i++) for (let d = 1; d <= 3; d++) s.add(this.cell(b, p, k, i, d)); return s; }
@@ -544,9 +557,10 @@ export class Floors {
   private planned(b: Tall, k: number, r: Rng, sheet: Sheet, taken: number) {
     let rich = false;
     const { sim } = this, { st } = sim, s = frame(sheet, k * LC), w = st.build(s.spec, st.structures[b.sids[0]].tint); b.sids[k] = w.id; this.sids.set(w.id, b);
-    for (const q of s.wins) st.boarded(st.addWindow(q.cells, q.axis), q.nails); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat, q.lock, q.nails); for (const c of this.cells(b, k)) this.ground.set(c, boarded(b) ? 4 : 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
-    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (taken && r.next() < taken && !rich) o.items.length = 0; } });
-    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14) sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
+    for (const q of s.wins) st.boarded(st.addWindow(q.cells, q.axis), q.nails); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat, q.lock, q.nails, q.roll, q.up); for (const c of this.cells(b, k)) this.ground.set(c, sheet.deck ? ROOFING : boarded(b) ? 4 : 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
+    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (c === 'bench') o.searched = true; if (taken && r.next() < taken && !rich) o.items.length = 0; } });
+    for (const p of sheet.poles ?? []) for (let z = p.z0 - 2; z <= p.z1 + 2; z++) for (let x = p.x0 - 2; x <= p.x1 + 2; x++) { s.keep.add(idx(x, z) + k * LC); if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) F.used.add(idx(x, z) + k * LC); }
+    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14 && q.role !== 'rooftop') sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
     for (const q of s.rooms) for (let i = q.pack ?? 0, t = 0; i > 0 && t < 60; t++) { const c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), r.next() < 0.15 ? 'runner' : 'walker'); i--; }
     const open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = sheet.zeds[0] + r.int(sheet.zeds[1] - sheet.zeds[0] + 1), t = 0; i > 0 && t < 200; t++) {
       const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)), n = r.next(); if (F.used.has(c) || st.cells.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), n < 0.08 ? 'runner' : n < 0.11 ? 'armored' : n < 0.3 ? 'crawler' : 'walker'); i--;

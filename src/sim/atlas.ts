@@ -37,7 +37,7 @@ export class Atlas {
   /** A map tile was built: note which boxes are in which building, hide paper maps and put up signs. Uses its own dice, so every copy gets the same and nothing else changes. */
   tile(t: { i: number; j: number; c: number; c1: number }, pois: Poi[]) {
     const { sim } = this, B = sim.map.buildings, from = this.inside.length; for (let k = from; k < B.length; k++) this.inside.push([]);
-    for (let id = t.c; id < t.c1; id++) { const c = sim.containers[id], x = flat(c.x); for (let k = from; k < B.length; k++) { const b = B[k]; if (x > b.x0 && x < b.x1 && c.z > b.z0 && c.z < b.z1) { this.inside[k].push(id); break; } } }
+    for (let id = t.c; id < t.c1; id++) { const c = sim.containers[id], x = flat(c.x); for (let k = from; k < B.length; k++) { const b = B[k]; if (x > b.x0 && x < b.x1 && c.z > b.z0 && c.z < b.z1) { if (c.kind !== 'bench') this.inside[k].push(id); break; } } }
     const r = new Rng(tileSeed(sim.seed, t.i, t.j) ^ 0x51f15e), boxes = this.inside.slice(from).flat(), left = boxes.slice();
     for (let n = Math.ceil(boxes.length / ATLAS.maps); n > 0 && left.length; n--) this.holding.add(left.splice(r.int(left.length), 1)[0]);
     this.post(t, pois, r);

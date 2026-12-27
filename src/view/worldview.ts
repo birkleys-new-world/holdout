@@ -15,7 +15,7 @@ import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
 import type { Tall } from '../sim/floors.ts';
 import { eye, floorMesh, floorTextures, lift, near, open, shown, stairMesh, flightMesh, flooring, landingMesh, scrapeMesh } from './storeys.ts';
 import { Kit, mesh, vmat } from './geo.ts';
-import { boxGeo, chuteGeo, doorGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
+import { boxGeo, chuteGeo, doorGeo, shutterGeo, fireGeo, itemModel, lampGeo, METAL, propGeo, pumpGeo, stumpGeo, rockGeo, roofGeo, tentGeo, treeGeo, radioGeo } from './models.ts';
 import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
 import { blockTexture, noiseNormal, roofTexture } from './textures.ts';
 
@@ -36,6 +36,13 @@ const LOOKS: Record<string, () => THREE.BufferGeometry> = {
     .round(0.27, 0.3, 0.27, 0.1, 0, 1.68, 0, 0xb59a68).cyl(0.31, 0.33, 0.03, 0, 1.79, 0, 0x6e5a34).cyl(0.13, 0.17, 0.17, 0, 1.88, 0, 0x7a6439).box(0.16, 0.05, 0.12, 0.72, 1.42, 0, 0xc2a765).box(0.16, 0.05, 0.12, -0.72, 1.42, 0, 0xc2a765).box(0.24, 0.05, 0.2, 0, 0.62, 0, 0xc2a765).build(),
   tractor: () => { const k = new Kit().box(0.62, 0.55, 1.5, 0, 0.95, 0.75, 0x8f3a24).box(0.66, 0.06, 1.52, 0, 1.25, 0.75, 0xa0452b).box(0.5, 0.42, 0.04, 0, 0.92, 1.52, 0x2b2c2a).box(1.1, 0.5, 1, 0, 0.85, -0.55, 0x7d3220).box(1.16, 0.06, 1.2, 0, 2.05, -0.5, 0x8f3a24).cyl(0.045, 0.045, 0.7, 0.2, 1.6, 0.95, 0x3a3835).box(0.44, 0.08, 0.4, 0, 1.2, -0.65, 0x2c2a27).box(0.44, 0.4, 0.07, 0, 1.4, -0.86, 0x2c2a27);
     for (const a of [-1, 1]) { for (const b of [0, -1]) k.box(0.05, 0.95, 0.05, a * 0.52, 1.57, b, 0x6b2b1b); k.cyl(0.68, 0.68, 0.32, a * 0.78, 0.66, -0.6, 0x23221f, 0, 0, Math.PI / 2, 16).cyl(0.34, 0.34, 0.34, a * 0.78, 0.66, -0.6, 0xb09540, 0, 0, Math.PI / 2, 12).cyl(0.36, 0.36, 0.2, a * 0.5, 0.36, 1.15, 0x23221f, 0, 0, Math.PI / 2, 14).cyl(0.17, 0.17, 0.22, a * 0.5, 0.36, 1.15, 0xb09540, 0, 0, Math.PI / 2, 10); } return k.build(); },
+  firetruck: () => { // cab at +z, the ladder on its back
+    const k = new Kit(), R = 0x9c2f24, W = 0xc4bfae, D = 0x23282a, C = 0x9aa09e; k.box(2.1, 0.24, 7.1, 0, 0.58, 0, 0x2b2e30).round(2.3, 1.55, 2.1, 0.14, 0, 1.45, 2.6, R).round(2.3, 1.45, 4.9, 0.08, 0, 1.4, -1.15, R).box(2.34, 0.14, 7.2, 0, 1.0, 0.02, W).box(2.06, 0.62, 0.05, 0, 1.75, 3.64, 0x1a2529).box(1.5, 0.34, 0.05, 0, 1.12, 3.66, D).box(2.3, 0.26, 0.24, 0, 0.62, 3.72, 0xb7bab4).box(2.3, 0.2, 0.2, 0, 0.6, -3.62, 0xb7bab4).box(1.5, 0.1, 0.34, 0, 2.27, 2.9, 0x33383a);
+    for (const a of [-1, 1]) { k.cyl(0.13, 0.13, 0.05, a * 0.9, 1.1, 3.67, 0xd2cdb5, Math.PI / 2).cyl(0.13, 0.13, 0.16, a * 0.55, 2.38, 2.9, 0x3b5f8c).box(0.03, 0.55, 0.75, a * 1.16, 1.75, 3.0, 0x1a2529).box(0.03, 0.55, 0.7, a * 1.16, 1.75, 2.1, 0x1a2529).box(0.02, 1.35, 0.03, a * 1.165, 1.4, 2.54, 0x6f2018).box(0.05, 0.05, 0.2, a * 1.17, 1.3, 2.75, C).box(0.04, 0.34, 0.18, a * 1.34, 1.8, 3.55, D); for (const z of [2.55, -1.75]) k.cyl(0.5, 0.5, 0.32, a * 0.98, 0.5, z, 0x1f2020, 0, 0, Math.PI / 2, 16).cyl(0.24, 0.24, 0.33, a * 1.0, 0.5, z, C, 0, 0, Math.PI / 2, 10); k.box(0.07, 0.09, 5.6, a * 0.38, 2.32, -0.7, C).box(0.06, 0.07, 5.0, a * 0.3, 2.44, -0.9, 0xb0b5b2).box(0.05, 0.34, 4.8, a * 1.1, 2.2, -1.2, R); }
+    for (let z = -3.3; z < 2; z += 0.36) k.cyl(0.02, 0.02, 0.74, 0, 2.33, z, C, 0, 0, Math.PI / 2, 6); k.cyl(0.32, 0.32, 0.5, 0.75, 2.3, -2.9, 0x8a3a2e, 0, 0, Math.PI / 2, 14); for (let i = 0; i < 6; i++) k.box(0.34, 0.09, 0.02, -0.85 + i * 0.34, 0.86, -3.62, i % 2 ? W : R);
+    return k.box(1.9, 0.95, 0.03, 0, 1.55, -3.61, 0x8d938f).cyl(0.08, 0.08, 0.14, -0.4, 1.1, -3.66, 0xb0893f, Math.PI / 2).cyl(0.08, 0.08, 0.14, 0.4, 1.1, -3.66, 0xb0893f, Math.PI / 2).build(); },
+  pole: () => new Kit().cyl(0.045, 0.045, 4.75, 0, 2.375, 0, 0xb0893f, 0, 0, 0, 12).cyl(0.42, 0.46, 0.07, 0, 0.035, 0, 0x2b2e30, 0, 0, 0, 16).cyl(0.09, 0.09, 0.05, 0, 0.09, 0, 0x8a6a30).build(),
+  hydrant: () => new Kit().cyl(0.15, 0.17, 0.08, 0, 0.04, 0, 0x7a2a20).cyl(0.11, 0.12, 0.55, 0, 0.34, 0, 0xa0372a).cyl(0.03, 0.13, 0.14, 0, 0.68, 0, 0xa0372a).cyl(0.055, 0.055, 0.36, 0, 0.45, 0, 0xc4bfae, 0, 0, Math.PI / 2).cyl(0.07, 0.07, 0.14, 0, 0.42, 0.14, 0xc4bfae, Math.PI / 2).build(),
   bus: () => { // a short old one: white over orange, front at +z, its door open on the right
     const k = new Kit().round(2.36, 1.1, 8, 0.16, 0, 1.1, 0, 0xb8742e).round(2.3, 1.1, 7.9, 0.2, 0, 2.05, 0, 0xc4bfae).box(2.4, 0.07, 7.9, 0, 1.55, 0, 0xc4bfae).box(2.2, 0.2, 7.8, 0, 0.5, 0, 0x33383a).box(2, 0.8, 0.04, 0, 2.05, 3.96, 0x1c282d).box(1.9, 0.6, 0.04, 0, 2.1, -3.96, 0x1c282d).box(1.2, 0.2, 0.05, 0, 2.52, 3.92, 0x2b2320).box(2.3, 0.2, 0.12, 0, 0.62, 4.02, 0x55585a).box(2.3, 0.2, 0.12, 0, 0.62, -4.02, 0x55585a).box(1.1, 0.4, 0.04, 0, 1.05, 4.01, 0x2b2e30);
     for (const a of [-1, 1]) { for (let i = 0; i < 6; i++) if (a < 0 || i < 5) k.box(0.03, 0.7, 0.94, a * 1.155, 2.05, -3.1 + i * 1.12, i === 2 ? 0x0e1214 : 0x1c282d); k.cyl(0.15, 0.15, 0.04, a * 0.85, 1.05, 4.02, 0xcfcab2, Math.PI / 2).box(0.03, 0.26, 0.16, a * 1.36, 2.2, 3.9, 0x23282a); for (const z of [-2.3, 2.3]) k.cyl(0.47, 0.47, 0.3, a * 1.02, 0.47, z, 0x1f2020, 0, 0, Math.PI / 2, 16).cyl(0.22, 0.22, 0.31, a * 1.03, 0.47, z, 0x9a9d98, 0, 0, Math.PI / 2, 10); }
@@ -286,7 +293,7 @@ export class WorldView {
     const g = this.doors.get(d.id); if (!g) return;
     g.clear(); if (!d.alive) return;
     const l = d.cells.length * 0.5, metal = d.mat === 'metal';
-    g.add(mesh(this.geo(`door${l}${metal}`, () => doorGeo(l, metal, DOOR_H)), metal ? this.metal : this.plain));
+    g.add(d.roll ? mesh(this.geo('shutter' + l, () => shutterGeo(l, DOOR_H)), this.plain) : mesh(this.geo(`door${l}${metal}`, () => doorGeo(l, metal, DOOR_H)), metal ? this.metal : this.plain));
     for (let i = 0; i < d.braces; i++) { const k = i === d.braces - 1 ? d.wear : 0, steel = i >= d.braces - d.plates, m = mesh(steel ? this.plated(l + 0.45) : this.plank(l + 0.45, i), (steel ? this.wornMetal : this.worn)[k]); m.scale.y = 1 - k * 0.12; m.position.set(l / 2, -0.62 + i * 0.42, i % 2 ? 0.06 : -0.06); m.rotation.z = (i % 2 ? 0.12 : -0.09) * (1 + k * 0.5); g.add(m); }
   }
 
@@ -338,7 +345,7 @@ export class WorldView {
       r.k = all ? want : want > r.k ? Math.min(1, r.k + dt * 3) : Math.max(0, r.k - dt * 4);
       r.m.visible = r.k > 0.01; r.mat.opacity = r.k; r.m.castShadow = r.k > 0.5;
     }
-    for (const [i, g] of this.doors) { const d = sim.st.doors[i]; if (!d.alive) { if (g.children.length) g.clear(); continue; } g.position.set(d.hx, DOOR_H / 2, d.hz); g.rotation.y = sim.st.doorYaw(d); }
+    for (const [i, g] of this.doors) { const d = sim.st.doors[i]; if (!d.alive) { if (g.children.length) g.clear(); continue; } const up = d.roll ? 1 - 0.9 * d.open : 1; g.scale.y = up; g.position.set(d.hx, DOOR_H * (1 - up / 2), d.hz); g.rotation.y = sim.st.doorYaw(d); }
     for (const [i, m] of this.boxes) { const c = sim.containers[i]; if (c.gone) { m.removeFromParent(); this.boxes.delete(i); continue; } m.material = c.searched && !c.items.length && c.kind !== 'bench' ? this.dim : METAL.has(c.kind) ? this.metal : this.plain; }
 
     const seen = new Set<number>();

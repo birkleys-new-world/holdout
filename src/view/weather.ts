@@ -30,7 +30,7 @@ export class Weather {
     const { at, pos } = this, x0 = x - W / 2, z0 = z - D / 2 - 2, wrap = (v: number, o: number, s: number) => o + ((v - o) % s + s) % s;
     for (let i = 0; i < N; i++) {
       const a = i * 3, b = i * 6; let y = at[a + 1] - FALL * dt;
-      const px = wrap(at[a] + 3 * dt, x0, W), pz = wrap(at[a + 2], z0, D), floor = sim.indoors(px, pz) ? ROOF + ((sim.floors.tallAt(px, pz)?.floors ?? 1) - 1) * STOREY : 0;
+      const px = wrap(at[a] + 3 * dt, x0, W), pz = wrap(at[a + 2], z0, D), floor = sim.indoors(px, pz) ? ROOF + (sim.floors.tall(px, pz) - 1) * STOREY : 0;
       if (y < floor) {
         if (!floor && i % 5 === 0) fx.soft.add(px, 0.04, pz, 0, 0.5, 0, 0.05, 0.16, 0x8fa0ae, 0.3 * this.storm, 0.4, 0, 0.5);
         y = TOP - Math.random() * 3; at[a] = x0 + Math.random() * W; at[a + 2] = z0 + Math.random() * D;

@@ -19,6 +19,7 @@ export interface Door {
   plates: number; // how many of those carry a metal plate
   lock: 0 | 1 | 2; // never had one, locked, or unlocked since
   wear: number;
+  roll: boolean; // a shutter: it goes up into the wall, and open runs from 0 to 1
 }
 export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean; /** it is really the floor of the storey above (floors.ts) */ slab?: boolean }
 export interface Structure { id: number; cells: number[]; tint: number; roof: Roof | null; ring: number; dirty: boolean }
@@ -200,11 +201,11 @@ export class Structures {
   }
 
   /** nails: planks somebody put across it before you came. */
-  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood', lock = false, nails = 0) {
+  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood', lock = false, nails = 0, roll = false, up = false) {
     const first = cells[0];
     const hx = cellX(first) - (axis === 'x' ? CELL / 2 : 0), hz = cellZ(first) - (axis === 'z' ? CELL / 2 : 0);
-    const hp = (mat === 'metal' ? 420 : 190) + nails * BRACE_HP;
-    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: 0, target: 0, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: nails, plates: 0, wear: 0, lock: lock ? 1 : 0 };
+    const hp = (roll ? 1100 : mat === 'metal' ? 420 : 190) + nails * BRACE_HP;
+    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: +up, target: +up, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: nails, plates: 0, wear: 0, lock: lock ? 1 : 0, roll };
     this.doors.push(d);
     for (const c of cells) this.doorAt.set(c, d);
     return d;
@@ -237,9 +238,9 @@ export class Structures {
     d.plates++; d.maxHp += PLATE_ADD; d.hp = Math.min(d.maxHp, d.hp + PLATE_ADD + REPAIR_HP); this.moved.doors.add(d.id); this.wearDoor(d);
     this.sim.nav.touch(d.cells); this.sim.emit({ t: 'brace', d }); return true;
   }
-  doorYaw(d: Door) { return (d.axis === 'x' ? 0 : -Math.PI / 2) + d.open; }
+  doorYaw(d: Door) { return (d.axis === 'x' ? 0 : -Math.PI / 2) + (d.roll ? 0 : d.open); }
   setDoorRot(d: Door) {
-    const a = this.doorYaw(d) / 2;
+    const a = this.doorYaw(d) / 2; if (d.roll) d.body?.setTranslation({ x: d.hx, y: DOOR_H * (0.5 + d.open), z: d.hz }, false);
     d.body?.setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }, false);
   }
   /** With a key, or with a boot. */
@@ -247,7 +248,11 @@ export class Structures {
   toggleDoor(d: Door, px: number, pz: number) {
     if (!d.alive || d.braces || d.lock === 1) return;
     const closing = d.target !== 0;
-    if (closing) {
+    if (d.roll) {
+      const n = d.cells.length * CELL, off = (x: number, z: number) => Math.hypot(d.axis === 'x' ? Math.max(0, d.hx - x, x - d.hx - n) : x - d.hx, d.axis === 'z' ? Math.max(0, d.hz - z, z - d.hz - n) : z - d.hz);
+      if (closing && ([...this.sim.zombies].some(z => off(z.x, z.z) < 0.5) || [...this.sim.players.values()].some(p => p.alive && off(p.x, p.z) < 0.4) || d.cells.some(c => this.sim.cars.some(q => !this.sim.garage.gone(q) && this.sim.garage.side(q, cellX(c), cellZ(c)) < 0.3)))) return;
+      d.target = closing ? 0 : 1;
+    } else if (closing) {
       // Don't close through somebody standing in the frame.
       const bx = cellX(d.cells[0]) / 2 + cellX(d.cells[d.cells.length - 1]) / 2, bz = cellZ(d.cells[0]) / 2 + cellZ(d.cells[d.cells.length - 1]) / 2;
       for (const z of this.sim.zombies) if (Math.hypot(z.x - bx, z.z - bz) < 0.6) return;
@@ -259,8 +264,8 @@ export class Structures {
     }
     d.col?.setCollisionGroups(d.target === 0 ? GROUPS.wall : GROUPS.doorOpen);
     this.sim.nav.touch(d.cells); this.moved.doors.add(d.id);
-    this.sim.emit({ t: 'door', x: d.hx, z: d.hz, open: !closing });
-    this.sim.noise(d.hx, d.hz, 5);
+    this.sim.emit({ t: 'door', x: d.roll ? (d.hx + cellX(d.cells[d.cells.length - 1])) / 2 : d.hx, z: d.roll ? (d.hz + cellZ(d.cells[d.cells.length - 1])) / 2 : d.hz, open: !closing, roll: d.roll || undefined });
+    this.sim.noise(d.hx, d.hz, d.roll ? 16 : 5);
   }
   damageDoor(d: Door, dmg: number, dx: number, dz: number) {
     if (!d.alive) return;
@@ -395,7 +400,7 @@ export class Structures {
   update(dt: number) {
     for (const d of this.doors) {
       if (!d.alive || d.open === d.target) continue;
-      const step = 5 * dt;
+      const step = (d.roll ? 1.5 : 5) * dt;
       d.open = d.open < d.target ? Math.min(d.target, d.open + step) : Math.max(d.target, d.open - step);
       this.setDoorRot(d);
     }

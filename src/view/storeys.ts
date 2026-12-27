@@ -64,7 +64,7 @@ function floorMat(type: number) {
   m.customProgramCacheKey = () => 'floor' + type; mats.set(type, m); return m;
 }
 /** What a storey is floored with. */
-export const flooring = (b: Tall, k: number) => b.roof && k === b.top ? ROOFING : boarded(b) ? 4 : 5;
+export const flooring = (b: Tall, k: number) => (b.roof && k === b.top) || b.decks.has(k) ? ROOFING : boarded(b) ? 4 : 5;
 let pad: THREE.MeshStandardMaterial | undefined;
 /** The landing mark on a hospital's roof, square by square, so that it goes wherever the roof does. */
 function helipad(F: Floors, b: Tall, k: number) {

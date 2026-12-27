@@ -113,7 +113,7 @@ test('co-op: bases reach everyone, and those who join late', () => {
   join('Late', false); run(1.5); assert.equal(reps.length, 3);
   for (const r of reps) {
     assert.deepEqual([...r.sim.builds.list.values()].map(r.sim.builds.wire).sort((a, b) => a[0] - b[0]), [...sim.builds.list.values()].map(sim.builds.wire)); assert.ok(r.sim.st.blocks[wall.id].alive); assert.ok(r.sim.st.windows[0].boards[0].metal);
-    assert.ok(r.sim.containers[box.id].gone); assert.equal(r.sim.st.obstacle(bag.cells[0]), 'vault'); assert.equal(r.sim.containers.filter(c => c.kind === 'bench').length, 1);
+    assert.ok(r.sim.containers[box.id].gone); assert.equal(r.sim.st.obstacle(bag.cells[0]), 'vault'); assert.equal(r.sim.containers.filter(c => c.kind === 'bench').length, sim.containers.filter(c => c.kind === 'bench').length);
   }
   assert.deepEqual(reps[0].me.inv.map(i => [i.id, i.n]), p.inv.map(i => [i.id, i.n])); const z0 = p.z; run(1.5, { mz: 1 }); assert.ok(p.z > z0 + 0.3 && p.z < bag.z); assert.ok(Math.abs(reps[0].me.z - p.z) < 0.05, 'prediction agrees at the sandbags');
 });

@@ -8,6 +8,7 @@ import { CALL } from '../src/sim/rescue.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import type { SimEvent } from '../src/sim/sim.ts';
+import { flat, level } from '../src/sim/levels.ts';
 import { fingerprint, PROTOCOL, type ToClient, type ToServer } from '../src/net/protocol.ts';
 import { Replica } from '../src/net/replica.ts';
 import { Room, type Link, type Seat } from '../src/net/room.ts';
@@ -97,6 +98,12 @@ test('your own movement is predicted and matches the server, even on a bad line'
   assert.ok(net.bots.every(x => !x.rep.mismatch));
 });
 
+test('the fire pole over a bad line: down in step with the server', () => {
+  const { net, bots: [a] } = game(2, 5, 4), sim = net.room.sim!, p = sim.players.get(a.id)!, q = sim.floors.poles[0]; sim.dev.ghost = true; sim.teleport(p, q.x + 1.2, q.z); net.run(1); const me = () => a.rep.sim.players.get(a.id)!; assert.equal(level(me().x), 1);
+  a.input = { ax: flat(q.x), az: q.z, use: true }; net.run(0.1); a.input = { ax: flat(q.x), az: q.z }; let jump = 0, high = me().high; net.run(1.6, () => { const h = me().high; if (h > high + 0.05 && high > 0 && level(me().x) === 0) jump++; high = h; });
+  assert.equal(level(p.x), 0); assert.equal(level(me().x), 0); assert.equal(me().rope, 0); assert.equal(me().high, 0); assert.ok(jump <= 1, `jerked back up ${jump} times`); assert.ok(Math.hypot(me().x - p.x, me().z - p.z) < 0.05);
+});
+
 test('teammates move smoothly on screen', () => {
   const { net, bots: [a, b] } = game(2, 5, 5); field(net); a.input = { mx: 1 }; net.run(1);
   const seen = b.rep.sim.players.get(a.id)!; let last = seen.x, lo = 9, hi = 0;
@@ -122,7 +129,7 @@ test('shots land where the shooter sees the zombie, and everyone sees it die', (
 test('world changes reach everyone, and someone who joins late gets them all', () => {
   const { net, bots: [a, b], sim } = game(2), p = net.real(a);
   const door = sim.st.doors.reduce((m, d) => Math.hypot(d.hx - p.x, d.hz - p.z) < Math.hypot(m.hx - p.x, m.hz - p.z) ? d : m), win = sim.st.windows.reduce((m, d) => dist(d, p) < dist(m, p) ? d : m);
-  assert.ok(sim.st.unlock(sim.st.doors.find(d => d.lock === 1 && !d.braces)!)); sim.st.toggleDoor(door, p.x, p.z); sim.st.addBoard(win); sim.st.addBoard(win); sim.st.damageBoard(win, win.boards[0], 500, 0, 0); sim.explode(door.hx + 3, 0.5, door.hz, 7, 400); net.run(2);
+  assert.ok(sim.st.unlock(sim.st.doors.find(d => d.lock === 1 && !d.braces)!)); sim.st.toggleDoor(door, p.x, p.z); const rolls = sim.st.doors.filter(d => d.roll); assert.ok(rolls.some(d => d.target) && rolls.some(d => !d.target)); for (const d of rolls) sim.st.toggleDoor(d, d.hx, d.hz); sim.st.addBoard(win); sim.st.addBoard(win); sim.st.damageBoard(win, win.boards[0], 500, 0, 0); sim.explode(door.hx + 3, 0.5, door.hz, 7, 400); net.run(2);
   const broken = () => sim.st.blocks.filter(q => !q.alive).length; assert.ok(broken() > 5);
   sim.dropItem(makeItem('medkit'), p.x, p.z);
   const box = sim.containers.reduce((m, c) => dist(c, p) < dist(m, p) ? c : m); box.items = [makeItem('frag', 2)]; box.searched = true; sim.touched.add(box.id); net.run(1);
