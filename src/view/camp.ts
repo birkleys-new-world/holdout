@@ -1,59 +1,50 @@
 // The camp lobby: a burning barrel at dusk in a ruined town, your survivor at low ready in the foreground, the squad around the fire.
 import * as THREE from 'three';
 import { DEFAULT_LOOK, sanitizeLook, type Look } from '../sim/cosmetics.ts';
-import { jointWorld, P, PARTS, Pose, setJoint, setRoot } from '../sim/rig.ts';
+import { jointWorld, P, Pose, setJoint, setRoot, STAND } from '../sim/rig.ts';
 import { Rng } from '../sim/rng.ts';
-import { dress } from './gear.ts';
+import { HOLDS, onFore, onGrip } from './hold.ts';
+import { Figure } from './people.ts';
+import { grasp, reach, stand } from './limbs.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { carGeo } from './cars.ts';
 import { boxGeo, gunModels, propGeo, radioGeo, rockGeo, tentGeo, treeGeo, type GunModel } from './models.ts';
 
-const down = new THREE.Vector3(0, -1, 0), S = new THREE.Vector3(), D = new THREE.Vector3(), E = new THREE.Vector3(), PL = new THREE.Vector3(), V = new THREE.Vector3();
+const V = new THREE.Vector3();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-/** Two-bone arm IK, the same proportions as the in-game rig. */
-function reach(pose: Pose, up: number, fore: number, target: THREE.Vector3, pole: THREE.Vector3) {
-  const a = 0.285, b = 0.3; jointWorld(pose, up, 1, S); D.copy(target).sub(S);
-  const d = clamp(D.length(), 0.08, a + b - 0.004); D.normalize();
-  const ca = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
-  PL.copy(pole).addScaledVector(D, -pole.dot(D)).normalize(); E.copy(S).addScaledVector(D, ca * a).addScaledVector(PL, sa * a);
-  V.copy(E).sub(S).normalize(); pose.q[up].setFromUnitVectors(down, V); pose.p[up].copy(S).addScaledVector(V, 0.14);
-  V.copy(S).addScaledVector(D, d).sub(E).normalize(); pose.q[fore].setFromUnitVectors(down, V); pose.p[fore].copy(E).addScaledVector(V, 0.15);
-}
-/** Where the firing hand sits on each gun, in the gun's own frame. */
-const TRIGGER: Record<string, THREE.Vector3> = { carbine: new THREE.Vector3(0, -0.07, -0.02), smg: new THREE.Vector3(0, -0.08, -0.03), shotgun: new THREE.Vector3(0, -0.05, -0.1), rifle: new THREE.Vector3(0, -0.05, -0.1) };
-
+const QL = new THREE.Quaternion(), QR = new THREE.Quaternion();
 /** One posed figure wearing a look. */
 export class Soldier {
-  group = new THREE.Group(); parts: THREE.Mesh[] = []; pose = new Pose(); guns: Record<string, GunModel>; gun = 'carbine'; phase: number;
-  private rh = new THREE.Vector3(); private lh = new THREE.Vector3();
+  group = new THREE.Group(); pose = new Pose(); guns: Record<string, GunModel>; gun = 'carbine'; phase: number;
+  fig = new Figure(); private rh = new THREE.Vector3(); private lh = new THREE.Vector3();
   constructor(mat: THREE.Material, gunMat: THREE.Material, phase = 0) {
     this.phase = phase;
-    for (let i = 0; i < PARTS; i++) { const m = mesh(new THREE.BufferGeometry(), mat); this.parts.push(m); this.group.add(m); }
-    this.guns = gunModels(gunMat); for (const a of [this.guns.carbine.att.reddot, this.guns.carbine.att.gunlight]) a!.visible = true;
+    this.group.add(this.fig.group); this.guns = gunModels(gunMat); for (const a of [this.guns.carbine.att.reddot, this.guns.carbine.att.gunlight]) a!.visible = true;
     for (const k in this.guns) { this.guns[k].root.visible = false; this.group.add(this.guns[k].root); }
   }
   wear(look: Look) {
-    dress(this.parts, look);
-    this.gun = this.guns[look.primary] && TRIGGER[look.primary] ? look.primary : 'carbine';
+    this.fig.wear(look);
+    this.gun = this.guns[look.primary] && HOLDS[look.primary] ? look.primary : 'carbine';
     for (const k in this.guns) this.guns[k].root.visible = k === this.gun;
   }
   /** Idle at low ready: breathing, a slow weight shift, the odd glance around. */
   update(t: number) {
     const p = this.pose, b = Math.sin(t * 1.6 + this.phase), sway = Math.sin(t * 0.37 + this.phase * 2), look = Math.sin(t * 0.23 + this.phase) * 0.35 + Math.sin(t * 0.71) * 0.06;
-    setRoot(p, sway * 0.015, 0.94 + b * 0.003, 0, 0, 0, sway * 0.02);
+    setRoot(p, sway * 0.015, STAND - 0.015 + b * 0.003, 0, 0, 0, sway * 0.02);
     setJoint(p, P.thighL, -0.05, 0, 0.09 - sway * 0.02, 1); setJoint(p, P.shinL, 0.1, 0, -0.07 + sway * 0.02, 1);
     setJoint(p, P.thighR, 0.03, 0, -0.08 - sway * 0.02, 1); setJoint(p, P.shinR, 0.06, 0, 0.06 + sway * 0.02, 1);
     setJoint(p, P.chest, 0.06 + b * 0.012, 0.18, -sway * 0.02, 1);
     setJoint(p, P.head, -0.04 + b * 0.008, look - 0.12, 0.02, 1);
-    const gm = this.guns[this.gun], r = gm.root;
+    const r = this.guns[this.gun].root;
     r.position.set(-0.02 + sway * 0.006, 1.12 + b * 0.006, 0.24);
     r.rotation.set(0.55 + b * 0.01, 0.75, 0.35, 'YXZ');
     r.updateMatrix();
-    this.rh.copy(TRIGGER[this.gun]).applyMatrix4(r.matrix); this.lh.copy(gm.grip).applyMatrix4(r.matrix);
+    onGrip(HOLDS[this.gun], r.position, r.quaternion, this.rh, QR); onFore(HOLDS[this.gun], null, r.position, r.quaternion, this.lh, QL);
     setJoint(p, P.uarmR, 0, 0, 0, 1); setJoint(p, P.farmR, 0, 0, 0, 1); setJoint(p, P.uarmL, 0, 0, 0, 1); setJoint(p, P.farmL, 0, 0, 0, 1);
     reach(p, P.uarmR, P.farmR, this.rh, V.set(-1, -0.3, -0.6).normalize().clone());
     reach(p, P.uarmL, P.farmL, this.lh, V.set(0.8, -1, -0.1).normalize().clone());
-    for (let i = 0; i < PARTS; i++) { this.parts[i].position.copy(p.p[i]); this.parts[i].quaternion.copy(p.q[i]); }
+    const e = this.fig.ends.follow(p); grasp(p, e, false, QR); grasp(p, e, true, QL);
+    stand(p, e, true, 0.125, 0.05, 0.3); stand(p, e, false, -0.12, -0.05, -0.35); this.fig.set(p);
   }
 }
 
@@ -63,6 +54,7 @@ export class Camp {
   me: Soldier; mates = new Map<number, { s: Soldier; tag: HTMLDivElement; key: string }>();
   private mat = vmat({ roughness: 0.85 }); private gunMat = vmat({ roughness: 0.45, metalness: 0.4 });
   private fire: THREE.PointLight; private flames: THREE.Mesh[] = []; private embers: THREE.Points; private emberV: Float32Array;
+  /** 0: head to toe, 1: the face. The mouse wheel sets where it is going. */ near = 0; private close = 0;
   private yaw = -0.3; private spin = 0; private t = 0; private tags: HTMLElement; private firePos = new THREE.Vector3(-0.35, 0, -4.2);
   constructor(canvas: HTMLCanvasElement, tags: HTMLElement, dragArea: HTMLElement) {
     this.tags = tags;
@@ -81,6 +73,7 @@ export class Camp {
     dragArea.addEventListener('pointerdown', e => { if (e.target === dragArea && document.body.classList.contains('lobby')) { drag = e.clientX; this.spin = 0; } });
     addEventListener('pointermove', e => { if (drag === null) return; const d = (e.clientX - drag) * 0.01; drag = e.clientX; this.yaw += d; this.spin = d; });
     addEventListener('pointerup', () => { drag = null; });
+    dragArea.addEventListener('wheel', e => { if (e.target === dragArea && document.body.classList.contains('lobby')) this.near = clamp(this.near - e.deltaY * 0.0012, 0, 1); }, { passive: true });
     this.wear(DEFAULT_LOOK);
   }
   wear(look: unknown) { this.me.wear(sanitizeLook(look)); }
@@ -109,7 +102,8 @@ export class Camp {
     // wide screens: the survivor stands in the gap between the menu (left) and the locker (right)
     const narrow = w < h * 1.1, tx = narrow ? 0 : -0.5 * Math.min(1.2, w / h / 1.6);
     this.cam.position.set(tx - 0.7 + Math.sin(t * 0.11) * 0.08, narrow ? 1.7 : 1.3, narrow ? 6.2 : 5.0);
-    this.cam.lookAt(tx, narrow ? 0.6 : 0.95, -0.4);
+    this.close += (this.near - this.close) * Math.min(1, dt * 7); const n = this.close, side = narrow ? 0 : -0.5 * (1 - n * 0.72) * Math.min(1.2, w / h / 1.6);
+    this.cam.position.lerp(V.set(side - 0.1, 1.66, 1.75), n); this.cam.lookAt(tx + (side - tx) * n, (narrow ? 0.6 : 0.95) + n * ((narrow ? 1.5 : 1.6) - (narrow ? 0.6 : 0.95)), -0.4 * (1 - n));
     const fl = 0.75 + Math.sin(t * 13) * 0.08 + Math.sin(t * 7.3) * 0.1 + Math.random() * 0.06;
     this.fire.intensity = 22 * fl;
     this.flames.forEach((f, i) => { const s = 0.75 + Math.sin(t * (9 + i * 2.3) + i) * 0.25 + Math.random() * 0.1; f.scale.set(1, s, 1); f.rotation.y = t * (1 + i * 0.4); });

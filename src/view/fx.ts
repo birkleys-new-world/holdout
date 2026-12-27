@@ -80,6 +80,7 @@ const DUST: Record<string, number> = { brick: 0x4a322a, drywall: 0x68655a, wood:
 export class Fx {
   soft: Particles; hot: Particles; blood: Decals[]; pools: Decals; scorch: Decals; holes: Decals; casings: Bits; shells: Bits; shards: Bits;
   holeBlock: number[] = []; growing: { i: number; t: number; x: number; z: number; r: number; s: number }[] = [];
+  /** How much higher than the shot itself its gun is drawn: up at the eye. */ raised = 0;
   tracers: THREE.InstancedMesh; tr: { a: THREE.Vector3; b: THREE.Vector3; t: number }[] = [];
   lights: { l: THREE.PointLight; t: number; d: number; p: number }[] = []; shake = 0; lastMuzzle = new THREE.Vector3(0, -9, 0); smokes: { x: number; z: number; t: number; red?: boolean }[] = [];
   blast: BlastView; /** How dazzled you are, 0 to 1. */ glare = 0;
@@ -114,12 +115,13 @@ export class Fx {
     const { soft, hot } = this;
     switch (e.t) {
       case 'shot': {
-        this.lastMuzzle.set(e.x, e.y, e.z);
+        const y = e.y + this.raised;
+        this.lastMuzzle.set(e.x, y, e.z);
         const big = e.weapon === 'shotgun' || e.weapon === 'rifle' || e.weapon === 'dbl' || e.weapon === 'revolver';
-        if (e.quiet) { for (let i = 0; i < 3; i++) { const v = rnd(0.4, 1.6); soft.add(e.x, e.y, e.z, e.dx * v, rnd(0.1, 0.4), e.dz * v, 0.07, rnd(0.4, 0.9), 0x55524c, 0.12, -0.03, 2.4, 0.4); } break; } // no flash to give you away
-        this.flash(0, e.x + e.dx * 0.3, e.y + 0.25, e.z + e.dz * 0.3, 0xffb45e, big ? 90 : e.weapon === 'pistol' ? 38 : 60, 0.06);
-        for (let i = 0; i < (big ? 9 : 4); i++) { const v = rnd(0.6, 3.2); soft.add(e.x, e.y, e.z, e.dx * v + rnd(-0.3, 0.3), rnd(0.1, 0.5), e.dz * v + rnd(-0.3, 0.3), 0.12, rnd(0.5, 1.3), 0x55524c, 0.16, -0.03, 2.4, 0.45); }
-        for (let i = 0; i < (big ? 10 : 4); i++) { const v = rnd(5, 15); hot.add(e.x, e.y, e.z, e.dx * v + rnd(-2, 2), rnd(-0.6, 1.8), e.dz * v + rnd(-2, 2), 0.035, rnd(0.05, 0.16), 0xffb050, 1, 0.4, 2, 0, 4); }
+        if (e.quiet) { for (let i = 0; i < 3; i++) { const v = rnd(0.4, 1.6); soft.add(e.x, y, e.z, e.dx * v, rnd(0.1, 0.4), e.dz * v, 0.07, rnd(0.4, 0.9), 0x55524c, 0.12, -0.03, 2.4, 0.4); } break; } // no flash to give you away
+        this.flash(0, e.x + e.dx * 0.3, y + 0.25, e.z + e.dz * 0.3, 0xffb45e, big ? 90 : e.weapon === 'pistol' ? 38 : 60, 0.06);
+        for (let i = 0; i < (big ? 9 : 4); i++) { const v = rnd(0.6, 3.2); soft.add(e.x, y, e.z, e.dx * v + rnd(-0.3, 0.3), rnd(0.1, 0.5), e.dz * v + rnd(-0.3, 0.3), 0.12, rnd(0.5, 1.3), 0x55524c, 0.16, -0.03, 2.4, 0.45); }
+        for (let i = 0; i < (big ? 10 : 4); i++) { const v = rnd(5, 15); hot.add(e.x, y, e.z, e.dx * v + rnd(-2, 2), rnd(-0.6, 1.8), e.dz * v + rnd(-2, 2), 0.035, rnd(0.05, 0.16), 0xffb050, 1, 0.4, 2, 0, 4); }
         break;
       }
       case 'trace': if (e.a.distanceToSquared(this.lastMuzzle) < 1.3) e.a.copy(this.lastMuzzle); if (this.tr.length < 90) this.tr.push({ a: lift(e.a.clone()), b: lift(e.b.clone()), t: 0.05 }); break;

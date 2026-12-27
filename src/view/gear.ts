@@ -2,14 +2,15 @@
 // Geometry only, so tests can build every item in Node; camo textures are made lazily in the browser.
 import * as THREE from 'three';
 import { camoOf, resolveLook, type Item } from '../sim/cosmetics.ts';
+import { backpack, backPanel, beltKit, cargo, carrier, headset, helmetBand, helmetKit, holster, kneePad, magPouch, nightVision, shell, trim } from './armor.ts';
 import { Kit } from './geo.ts';
 
-type Paint = number | { camo?: string; color?: number };
+export type Paint = number | { camo?: string; color?: number };
 export interface PartGeo { solid: THREE.BufferGeometry; camo: { id: string; geo: THREE.BufferGeometry }[] }
 const PI = Math.PI, H = PI / 2;
 
 /** Drawing on one part: each call picks the solid kit or the kit for its camo. */
-class Part {
+export class Part {
   solid = new Kit(); camo = new Map<string, Kit>();
   private pick(p: Paint): [Kit, number] {
     if (typeof p === 'number') return [this.solid, p];
@@ -28,6 +29,11 @@ class Part {
     g.setAttribute('color', new THREE.BufferAttribute(a, 3)); k.parts.push(g); return this;
   }
   raw(g: THREE.BufferGeometry, p: Paint) { const [k, c] = this.pick(p); k.parts.push(...colourise(g, c)); return this; }
+  /** Everything `draw` adds, made smaller or larger about a point `y` up the middle. */
+  scaled(k: number, y: number, draw: () => void) {
+    const kits = () => [this.solid, ...this.camo.values()], had = new Map(kits().map(q => [q, q.parts.length])); draw();
+    for (const q of kits()) for (const g of q.parts.slice(had.get(q) ?? 0)) { g.translate(0, -y, 0); g.scale(k, k, k); g.translate(0, y, 0); } return this;
+  }
   build(): PartGeo {
     const solid = this.solid.parts.length ? this.solid.build() : new THREE.BufferGeometry();
     if (!this.solid.parts.length) solid.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
@@ -49,18 +55,19 @@ const DARK = 0x1b1c1e, GLASS = 0x2a3c44, LENS = 0x0e1214, WEB = 0x3a3a2c;
 const shade = (c: number, f: number) => new THREE.Color(c).multiplyScalar(f).getHex();
 const col = (it: Item) => it.color ?? 0x555555;
 
+/** Helmets, and how close they sit round the skull. */
+const HARD = new Set(['ssh40', 'ssh68', 'm1', 'pasgt', 'mich', 'fast', 'dome', 'mk6', 'brodie', 'altyn', 'protec']), SNUG = 0.915;
 // --- head (part 0). Frame: skull about ±0.09 x, ±0.115 y, ±0.1 z; the face looks down +z; the wearer's left is +x.
-function head(P: Part, L: Record<string, Item>) {
+export function head(P: Part, L: Record<string, Item>) {
   const skin = col(L.skin), h = L.head, f = L.face, e = L.eyes;
   const hooded = ['balaclava', 'gp5', 's6'].includes(f.shape);
-  P.round(0.18, 0.23, 0.2, 0.07, 0, 0, 0, skin).box(0.03, 0.045, 0.03, 0, -0.005, 0.1, shade(skin, 0.92)).box(0.02, 0.05, 0.035, 0.092, 0, 0, skin).box(0.02, 0.05, 0.035, -0.092, 0, 0, skin);
-  P.box(0.026, 0.014, 0.01, 0.038, 0.025, 0.1, 0x1a1512).box(0.026, 0.014, 0.01, -0.038, 0.025, 0.1, 0x1a1512).box(0.05, 0.008, 0.01, 0, -0.055, 0.099, shade(skin, 0.7));
-  if (!hooded) P.round(0.188, 0.07, 0.205, 0.03, 0, 0.088, -0.006, 0x2a1d14).box(0.188, 0.06, 0.03, 0, 0.06, -0.09, 0x2a1d14);
+  
+  
   // face
   const fp = (c: number) => P.round(0.17, 0.16, 0.07, 0.03, 0, -0.012, 0.08, c);
   const eyes = (r: number, glass = GLASS, y = 0.022, x = 0.04) => { for (const s of [-1, 1]) P.cyl(r + 0.008, r + 0.008, 0.02, s * x, y, 0.118, DARK, H).cyl(r, r, 0.022, s * x, y, 0.12, glass, H); };
   const can = (x: number, y: number, z: number, ry: number, r = 0.04, len = 0.06) => P.cyl(r, r * 1.08, len, x, y, z, 0x3c3e3a, H, ry).cyl(r * 0.7, r * 0.7, len + 0.004, x, y, z, 0x2a2c2a, H, ry);
-  switch (f.shape) {
+  if (!['stubble', 'beard', 'paint', 'balaclava', 'shemagh', 'bandana', 'skull'].includes(f.shape)) switch (f.shape) {
     case 'stubble': P.round(0.176, 0.075, 0.03, 0.012, 0, -0.07, 0.088, shade(col(f), 1.4)).round(0.186, 0.05, 0.16, 0.02, 0, -0.06, 0.015, shade(col(f), 1.4)); break;
     case 'beard': P.round(0.19, 0.1, 0.13, 0.04, 0, -0.08, 0.045, col(f)).round(0.07, 0.016, 0.02, 0.006, 0, -0.038, 0.103, col(f)).box(0.04, 0.012, 0.01, 0, -0.06, 0.112, shade(skin, 0.6)); break;
     case 'paint': P.box(0.18, 0.03, 0.01, 0, 0.0, 0.101, col(f), 0, 0, 0.25).box(0.18, 0.025, 0.01, 0, -0.045, 0.1, f.color2!, 0, 0, -0.2).box(0.16, 0.02, 0.01, 0, 0.055, 0.1, f.color2!, 0, 0, 0.1); break;
@@ -78,128 +85,105 @@ function head(P: Part, L: Record<string, Item>) {
   }
   // headgear
   const brim = (r: number, y: number, p: Paint) => P.cyl(r, r, 0.012, 0, y, 0, p, 0, 0, 0, 20);
-  const shroud = () => P.box(0.05, 0.035, 0.022, 0, 0.09, 0.122, DARK).box(0.03, 0.02, 0.02, 0, 0.075, 0.138, DARK);
-  switch (h.shape) {
-    case 'ssh40': P.dome(0.13, 1.78, 0, 0.03, -0.005, h, 1, 0.92); break;
-    case 'ssh68': P.dome(0.13, 1.6, 0, 0.032, -0.005, h, 1, 0.92).cyl(0.128, 0.142, 0.028, 0, 0.026, -0.005, h, 0, 0, 0, 20); break;
+  const hard = HARD.has(h.shape), hat = () => { switch (h.shape) {
+    case 'ssh40': P.raw(shell({ brow: 0.035, ear: -0.012, nape: -0.02, flare: 0.012 }), h); break;
+    case 'ssh68': P.raw(shell({ brow: 0.03, ear: 0.0, nape: -0.012, flare: 0.024, r: 0.126 }), h); break;
     case 'm1': P.dome(0.128, 1.57, 0, 0.03, -0.005, h, 1, 0.95); brim(0.15, 0.028, h); if (h.camo) for (let i = 0; i < 6; i++) P.box(0.012, 0.012, 0.012, Math.sin(i) * 0.09, 0.12 + (i % 3) * 0.012, Math.cos(i) * 0.08, 0x3a4228); break;
-    case 'pasgt': P.dome(0.135, 1.62, 0, 0.03, -0.008, h, 1, 0.95); { const g = new THREE.CylinderGeometry(0.135, 0.142, 0.075, 14, 1, true, PI * 0.55, PI * 0.9); g.translate(0, -0.008, -0.008); P.raw(g, h); } P.box(0.16, 0.014, 0.03, 0, 0.03, 0.125, h, -0.3); break;
-    case 'mich': P.dome(0.128, 1.5, 0, 0.035, -0.005, h, 1, 0.95); shroud(); break;
-    case 'fast': P.dome(0.127, 1.36, 0, 0.04, -0.006, h, 1, 0.95); for (const s of [-1, 1]) P.box(0.012, 0.022, 0.12, s * 0.118, 0.035, 0, DARK, 0, 0, -s * 0.25); P.box(0.07, 0.05, 0.004, 0, 0.155, 0.02, shade(col(h), 0.85), -0.25).round(0.07, 0.05, 0.03, 0.01, 0, 0.07, -0.13, DARK); shroud(); break;
-    case 'dome': P.dome(0.132, 1.6, 0, 0.03, -0.005, h, 1, 0.94); break;
-    case 'mk6': P.dome(0.132, 1.62, 0, 0.03, -0.006, h, 1, 0.9).box(0.15, 0.012, 0.025, 0, 0.035, 0.122, h, -0.25); break;
+    case 'pasgt': P.raw(shell({ brow: 0.032, ear: -0.028, nape: -0.05, r: 0.133, tall: 0.122, flare: 0.014 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
+    case 'mich': P.raw(shell({ brow: 0.042, ear: 0.006, nape: -0.04, r: 0.132 }), h); helmetKit(P, h, false); break;
+    case 'fast': P.raw(shell({ brow: 0.044, ear: 0.046, nape: -0.036, r: 0.132 }), h); helmetKit(P, h, true); break;
+    case 'dome': P.raw(shell({ brow: 0.036, ear: -0.018, nape: -0.036, r: 0.13 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
+    case 'mk6': P.raw(shell({ brow: 0.036, ear: 0.0, nape: -0.035, r: 0.132, tall: 0.124, flare: 0.008 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
     case 'brodie': P.dome(0.12, 1.15, 0, 0.04, 0, h, 1, 1); brim(0.175, 0.088, h); break;
     case 'altyn': P.dome(0.136, 1.95, 0, 0.022, -0.005, h, 1, 0.95).box(0.2, 0.15, 0.016, 0, -0.01, 0.142, 0x3a4436).box(0.13, 0.02, 0.02, 0, 0.02, 0.152, LENS).box(0.21, 0.02, 0.03, 0, 0.068, 0.14, shade(col(h), 0.8)); break;
     case 'protec': P.dome(0.125, 1.42, 0, 0.042, -0.005, h, 1, 0.95); for (let i = -1; i <= 1; i++) P.box(0.012, 0.004, 0.05, i * 0.035, 0.165, 0.02, 0x111111); break;
     case 'boonie': P.cyl(0.1, 0.108, 0.085, 0, 0.11, -0.004, h, 0, 0, 0, 16).cyl(0.11, 0.11, 0.02, 0, 0.08, -0.004, shade(typeof h.color === 'number' ? h.color : 0x666655, 0.8), 0, 0, 0, 16); brim(0.17, 0.068, h); break;
     case 'cap': P.cyl(0.1, 0.104, 0.075, 0, 0.11, -0.006, h, 0, 0, 0, 16).box(0.15, 0.012, 0.085, 0, 0.078, 0.125, h.camo ? h : (h.color2 ?? col(h)), -0.12); if (h.id === 'ballcap') P.box(0.05, 0.035, 0.004, 0, 0.12, 0.1, shade(col(h), 0.8), -0.3); break;
     case 'pilotka': P.box(0.08, 0.05, 0.215, 0, 0.13, 0, col(h)).box(0.09, 0.02, 0.22, 0, 0.11, 0, shade(col(h), 0.85)).box(0.02, 0.02, 0.004, 0, 0.125, 0.11, h.color2!); break;
-    case 'ushanka': P.round(0.24, 0.13, 0.25, 0.055, 0, 0.1, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, 0.112, -0.005, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, -0.112, -0.005, -0.005, col(h)).round(0.22, 0.07, 0.05, 0.02, 0, 0.14, 0.11, shade(col(h), 1.1), 0.2).box(0.024, 0.024, 0.006, 0, 0.14, 0.138, h.color2!); break;
+    case 'ushanka': P.round(0.226, 0.12, 0.238, 0.05, 0, 0.097, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, 0.112, -0.005, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, -0.112, -0.005, -0.005, col(h)).round(0.22, 0.07, 0.05, 0.02, 0, 0.14, 0.11, shade(col(h), 1.1), 0.2).box(0.024, 0.024, 0.006, 0, 0.14, 0.138, h.color2!); break;
     case 'beret': P.dome(0.12, PI, -0.02, 0.112, 0, h, 1.05, 0.32, 1, 0, -0.22).cyl(0.1, 0.1, 0.022, 0, 0.088, -0.004, shade(col(h), 0.7), 0, 0, 0, 16).box(0.026, 0.03, 0.008, 0.04, 0.1, 0.1, h.color2!); break;
     case 'tanker': P.round(0.215, 0.2, 0.235, 0.08, 0, 0.04, -0.004, col(h)); for (let i = -1; i <= 1; i++) P.round(0.04, 0.03, 0.22, 0.012, i * 0.06, 0.14, -0.004, shade(col(h), 1.15)); P.round(0.04, 0.07, 0.07, 0.015, 0.11, 0, 0, DARK).round(0.04, 0.07, 0.07, 0.015, -0.11, 0, 0, DARK); break;
     case 'beanie': P.dome(0.104, 1.7, 0, 0.04, -0.006, col(h), 1, 1.12).cyl(0.104, 0.104, 0.04, 0, 0.04, -0.006, shade(col(h), 1.12), 0, 0, 0, 16); break;
     case 'headwrap': P.cyl(0.098, 0.098, 0.045, 0, 0.065, -0.006, col(h), 0, 0, 0, 16).box(0.03, 0.03, 0.03, 0, 0.065, -0.11, col(h)).box(0.02, 0.08, 0.006, 0.012, 0.02, -0.12, col(h), 0.2, 0, 0.1); break;
-  }
+  } };
+  if (hard) P.scaled(SNUG, 0.035, hat); else hat();
   // eyewear
-  const tube = (x: number, y: number, ry = 0) => P.cyl(0.017, 0.017, 0.07, x, y, 0.15, e, H, ry).cyl(0.012, 0.012, 0.072, x, y, 0.15, 0x0b1a10, H, ry);
-  const nvgMount = () => P.box(0.025, 0.05, 0.02, 0, 0.065, 0.13, DARK);
+  // night vision swings up out of the way on a helmet that has the mount for it
+  const mount = h.shape === 'fast' || h.shape === 'mich', nv = (...tubes: number[]) => { const put = () => nightVision(P, col(e), tubes, mount); if (mount) P.scaled(SNUG, 0.035, put); else put(); };
   switch (e.shape) {
     case 'shades': for (const s of [-1, 1]) P.box(0.05, 0.032, 0.008, s * 0.037, 0.022, 0.108, col(e)); P.box(0.13, 0.006, 0.008, 0, 0.04, 0.108, e.color2!); break;
     case 'wrap': P.box(0.15, 0.035, 0.01, 0, 0.022, 0.108, col(e)).box(0.006, 0.01, 0.1, 0.092, 0.03, 0.05, DARK).box(0.006, 0.01, 0.1, -0.092, 0.03, 0.05, DARK); break;
     case 'goggles': P.round(0.16, 0.055, 0.03, 0.012, 0, 0.022, 0.108, col(e)).box(0.13, 0.035, 0.01, 0, 0.022, 0.123, GLASS).cyl(0.1, 0.1, 0.018, 0, 0.022, -0.004, col(e), 0, 0, 0, 16); break;
     case 'roundgog': for (const s of [-1, 1]) P.cyl(0.028, 0.028, 0.03, s * 0.04, 0.022, 0.11, col(e), H).cyl(0.022, 0.022, 0.032, s * 0.04, 0.022, 0.11, 0x6a7a70, H); P.cyl(0.1, 0.1, 0.016, 0, 0.022, -0.004, col(e), 0, 0, 0, 16); break;
-    case 'mono': nvgMount(); tube(-0.038, 0.022); break;
-    case 'bino': nvgMount(); P.box(0.09, 0.025, 0.03, 0, 0.045, 0.14, e); tube(0.038, 0.022); tube(-0.038, 0.022); break;
-    case 'quad': nvgMount(); P.box(0.13, 0.03, 0.035, 0, 0.045, 0.14, e); tube(0.022, 0.022); tube(-0.022, 0.022); tube(0.062, 0.025, 0.35); tube(-0.062, 0.025, -0.35); break;
-    case 'pvs7': nvgMount(); P.round(0.11, 0.04, 0.06, 0.012, 0, 0.025, 0.13, e).cyl(0.02, 0.022, 0.05, 0, 0.022, 0.18, e, H); break;
+    case 'mono': nv(-0.036); break;
+    case 'bino': nv(-0.034, 0.034); break;
+    case 'quad': nv(-0.066, -0.024, 0.024, 0.066); break;
+    case 'pvs7': P.round(0.11, 0.04, 0.06, 0.012, 0, 0.025, 0.13, e).cyl(0.02, 0.022, 0.05, 0, 0.022, 0.18, e, H); break;
   }
-  if (L.ears.shape === 'cups') { const c = col(L.ears); P.round(0.045, 0.085, 0.08, 0.02, 0.105, 0, 0, c).round(0.045, 0.085, 0.08, 0.02, -0.105, 0, 0, c).box(0.008, 0.008, 0.09, 0.1, -0.05, 0.06, DARK, 0.3, -0.3).box(0.016, 0.012, 0.016, 0.06, -0.072, 0.1, DARK); }
+  if (L.ears.shape === 'cups') headset(P, col(L.ears), h.shape === 'fast' ? 0.112 : h.shape === 'none' ? 0.1 : hard && h.shape !== 'mich' ? 0.088 : 0.109);
 }
 
-// --- chest (part 1): torso, rig and pack. Front +z; shoulders at y 0.22; half-depth 0.11.
-function chest(P: Part, L: Record<string, Item>) {
-  const top = { camo: L.top.camo }, v = L.vest, pk = L.pack, vc: Paint = v.camo ? v : col(v);
-  P.round(0.39, 0.3, 0.22, 0.08, 0, 0.07, 0, top).round(0.32, 0.26, 0.2, 0.07, 0, -0.1, 0, top).round(0.12, 0.06, 0.13, 0.02, 0, 0.215, 0.01, top);
-  if (L.top.camo === 'hoodie') P.round(0.22, 0.12, 0.08, 0.03, 0, 0.2, -0.1, top);
-  const pouches = (n: number, y: number, z: number, w: number, h: number, p: Paint) => { const pw = w / n; for (let i = 0; i < n; i++) P.round(pw - 0.012, h, 0.05, 0.012, -w / 2 + pw * (i + 0.5), y, z, p).box(pw - 0.016, 0.02, 0.054, -w / 2 + pw * (i + 0.5), y + h / 2 - 0.012, z, typeof p === 'number' ? shade(p, 0.8) : p); };
-  const straps = (p: Paint, w = 0.04) => { for (const s of [-1, 1]) P.box(w, 0.012, 0.26, s * 0.1, 0.225, 0, p).box(w, 0.3, 0.012, s * 0.1, 0.08, 0.112, p).box(w, 0.3, 0.012, s * 0.1, 0.08, -0.112, p); };
+/** What is strapped on over the clothes. heft: how much armour is really there, 0 a bare carrier .. 1 thick plates. */
+export interface Worn { heft: number; label?: boolean; pack: number | null }
+// --- chest: rig and pack. Front +z; shoulders at y 0.2; half-depth 0.11.
+export function chest(P: Part, L: Record<string, Item>, w: Worn) {
+  const v = L.vest, pk = L.pack, vc: Paint = v.camo ? v : col(v), full = w.heft > 0.5;
+  const pouches = (n: number, y: number, z: number, wide: number, h: number, p: Paint) => { const pw = wide / n; for (let i = 0; i < n; i++) { const x = -wide / 2 + pw * (i + 0.5); magPouch(P, x, y, z - 1.1 * x * x, x * 1.5, p, pw - 0.008, h); } };
   switch (v.shape) {
-    case 'chestrig': straps(vc); P.round(0.33, 0.15, 0.05, 0.015, 0, -0.07, 0.125, vc); pouches(v.id === 'lifchik' ? 4 : 3, -0.06, 0.15, 0.31, 0.12, vc); P.box(0.36, 0.03, 0.22, 0, -0.14, 0, WEB); break;
-    case 'belt': straps(vc, 0.03); break;
-    case 'slab': P.round(0.42, 0.38, 0.27, 0.05, 0, 0.0, 0, vc).box(0.43, 0.01, 0.275, 0, 0.06, 0, DARK).box(0.43, 0.01, 0.275, 0, -0.06, 0, DARK).round(0.24, 0.05, 0.24, 0.02, 0, 0.2, 0, vc); break;
-    case 'bulky': P.round(0.44, 0.4, 0.29, 0.06, 0, 0.0, 0, vc).round(0.3, 0.07, 0.27, 0.025, 0, 0.21, -0.005, vc); pouches(3, -0.07, 0.16, 0.3, 0.11, vc); for (const s of [-1, 1]) P.round(0.11, 0.05, 0.16, 0.02, s * 0.2, 0.2, 0, vc, 0, 0, s * 0.35); break;
-    case 'carrier': P.round(0.3, 0.3, 0.05, 0.015, 0, 0.02, 0.128, vc).round(0.3, 0.3, 0.05, 0.015, 0, 0.02, -0.128, vc).round(0.41, 0.11, 0.28, 0.03, 0, -0.08, 0, vc); straps(vc, 0.06); pouches(3, -0.04, 0.165, 0.27, 0.12, vc); P.round(0.16, 0.08, 0.04, 0.01, 0, 0.1, 0.16, vc); break;
-    case 'webbing': for (const s of [-1, 1]) P.box(0.04, 0.012, 0.26, s * 0.09, 0.225, 0, vc).box(0.04, 0.42, 0.012, s * 0.09, 0.02, 0.112, vc).box(0.04, 0.3, 0.012, s * 0.05, 0.06, -0.112, vc, 0, 0, s * 0.35);
-      if (v.id === 'smersh') pouches(2, -0.12, 0.13, 0.22, 0.13, vc); break;
+    case 'chestrig': pouches(v.id === 'lifchik' ? 4 : 3, -0.06, 0.128, 0.3, 0.12, vc); break;
+    case 'slab': if (w.label) carrier(P, vc, { heft: 0.1, mags: 0, label: 'police' }); else carrier(P, vc, { heft: w.heft * 0.8, mags: 3 }); break;
+    case 'bulky': carrier(P, vc, { heft: 0.3 + w.heft * 0.7, mags: 3, radio: true, admin: true, frags: full, guards: true }); if (full && w.pack === null && pk.shape === 'none') backPanel(P, vc, 1); break;
+    case 'carrier': carrier(P, vc, { heft: w.heft, mags: 3, radio: true, admin: full, frags: full, guards: w.heft > 0.9 }); if (full && w.pack === null && pk.shape === 'none') backPanel(P, vc, w.heft); break;
+    case 'webbing': if (v.id === 'smersh') pouches(2, -0.12, 0.118, 0.2, 0.13, vc); break;
     case 'bandolier': for (const z of [0.115, -0.115]) P.box(0.07, 0.56, 0.015, 0, 0.0, z, vc, 0, 0, 0.72); for (let i = 0; i < 9; i++) { const t = -0.22 + i * 0.055; P.cyl(0.011, 0.011, 0.045, t * 0.66, t * 0.75, 0.126, v.color2!, 0, 0, 0.72); } break;
   }
-  const pc: Paint = pk.camo ? pk : col(pk);
+  const pc: Paint = pk.camo ? pk : col(pk), off = ['carrier', 'bulky', 'slab'].includes(v.shape) ? 0.02 + w.heft * 0.035 : 0;
+  if (w.pack !== null) { backpack(P, pk.shape === 'none' || pk.shape === 'radio' ? [0x8a3038, 0x3a5f6e, 0x565c3e][w.pack] : pc, w.pack, off); return; }
   switch (pk.shape) {
-    case 'pack': P.round(0.28, 0.32, 0.14, 0.04, 0, 0.03, -0.19, pc).round(0.22, 0.12, 0.05, 0.02, 0, -0.02, -0.27, pc); break;
-    case 'ruck': P.round(0.34, 0.46, 0.2, 0.05, 0, 0.06, -0.22, pc).round(0.3, 0.1, 0.18, 0.03, 0, 0.3, -0.2, pc).round(0.2, 0.16, 0.06, 0.02, 0, -0.02, -0.33, pc); P.cyl(0.05, 0.05, 0.36, 0, -0.2, -0.2, 0x3a3e30, 0, 0, H); break;
-    case 'bergen': P.round(0.34, 0.5, 0.2, 0.05, 0, 0.08, -0.22, pc).round(0.3, 0.1, 0.18, 0.03, 0, 0.34, -0.2, pc); for (const s of [-1, 1]) P.round(0.09, 0.26, 0.14, 0.03, s * 0.21, 0.02, -0.22, pc); break;
-    case 'sack': P.round(0.27, 0.3, 0.17, 0.08, 0, -0.04, -0.2, pc).cyl(0.03, 0.06, 0.06, 0, 0.13, -0.2, pc).box(0.02, 0.3, 0.012, 0.1, 0.04, -0.12, WEB); break;
-    case 'radio': P.box(0.25, 0.3, 0.12, 0, 0.0, -0.18, pc).box(0.25, 0.02, 0.122, 0, 0.12, -0.18, DARK); for (let i = 0; i < 3; i++) P.cyl(0.015, 0.015, 0.03, -0.07 + i * 0.05, 0.165, -0.2, DARK); P.cyl(0.004, 0.007, 0.95, 0.09, 0.62, -0.2, 0x1a1a1a, -0.12); break;
-    case 'hydra': P.round(0.22, 0.3, 0.06, 0.02, 0, 0.02, -0.14, pc).cyl(0.008, 0.008, 0.3, 0.08, 0.1, 0.02, DARK, 0.4); break;
+    case 'pack': backpack(P, pc, 0.4, off); break;
+    case 'ruck': backpack(P, pc, 1.5, off); break;
+    case 'bergen': backpack(P, pc, 2, off); break;
+    case 'sack': P.round(0.27, 0.3, 0.17, 0.08, 0, -0.04, -0.2 - off, pc).cyl(0.03, 0.06, 0.06, 0, 0.13, -0.2 - off, pc).box(0.02, 0.3, 0.012, 0.1, 0.04, -0.12 - off, WEB); break;
+    case 'radio': P.box(0.25, 0.3, 0.12, 0, 0.0, -0.18 - off, pc).box(0.25, 0.02, 0.122, 0, 0.12, -0.18 - off, DARK); for (let i = 0; i < 3; i++) P.cyl(0.015, 0.015, 0.03, -0.07 + i * 0.05, 0.165, -0.2 - off, DARK); P.cyl(0.004, 0.007, 0.95, 0.09, 0.62, -0.2 - off, 0x1a1a1a, -0.12); break;
+    case 'hydra': P.round(0.22, 0.3, 0.06, 0.02, 0, 0.02, -0.14 - off, pc).cyl(0.008, 0.008, 0.3, 0.08, 0.1, 0.02, DARK, 0.4); break;
   }
 }
-// --- pelvis (part 2): trousers, belt and belt kit.
-function pelvis(P: Part, L: Record<string, Item>) {
-  const pants = { camo: L.pants.camo }, v = L.vest, vc: Paint = v.camo ? v : col(v);
-  P.round(0.33, 0.2, 0.21, 0.06, 0, 0, 0, pants).box(0.345, 0.045, 0.225, 0, 0.075, 0, 0x2a2822).box(0.04, 0.035, 0.01, 0, 0.075, 0.115, 0x8a8a7a);
+/** Wearing armour, they carry the rest of a fighting kit too: padded belt, thigh rig, knee pads. */
+export const fighting = (L: Record<string, Item>) => ['carrier', 'bulky'].includes(L.vest.shape);
+// --- pelvis: belt kit.
+export function pelvis(P: Part, L: Record<string, Item>) {
+  const v = L.vest, vc: Paint = v.camo ? v : col(v);
+  if (fighting(L)) beltKit(P, vc, true); else if (v.shape === 'slab' || v.shape === 'chestrig' && v.id !== 'lifchik') beltKit(P, vc, false);
   if (['belt', 'webbing'].includes(v.shape) || v.id === 'lifchik') {
-    P.box(0.36, 0.05, 0.24, 0, 0.07, 0, vc);
     for (const x of [-0.1, 0.1]) P.round(0.08, 0.1, 0.05, 0.012, x, 0.03, 0.13, vc);
     P.cyl(0.05, 0.05, 0.12, -0.17, 0.02, -0.06, shade(col(v), 0.9)).round(0.08, 0.09, 0.06, 0.015, 0.16, 0.03, -0.08, vc);
   }
 }
-function arm(P: Part, L: Record<string, Item>, upper: boolean, left: boolean) {
-  const top = { camo: L.top.camo };
-  if (upper) {
-    P.round(0.12, 0.3, 0.13, 0.05, 0, 0, 0, top);
-    const pt = L.patch; if (left && pt.shape !== 'none') {
-      const x = 0.062, y = 0.07, a = col(pt), b = pt.color2!;
-      if (pt.shape === 'flag3') P.box(0.006, 0.018, 0.075, x, y + 0.018, 0, a).box(0.006, 0.018, 0.075, x, y, 0, b).box(0.006, 0.018, 0.075, x, y - 0.018, 0, 0xd52b1e);
-      else if (pt.shape === 'flagus') { for (let i = 0; i < 5; i++) P.box(0.006, 0.0105, 0.075, x, y + 0.021 - i * 0.0105, 0, i % 2 ? (a === 0xb22234 ? 0xffffff : 0x7a7a66) : a); P.box(0.007, 0.025, 0.032, x, y + 0.012, 0.021, b); }
-      else if (pt.shape === 'flaguk') P.box(0.006, 0.05, 0.075, x, y, 0, a).box(0.007, 0.05, 0.016, x, y, 0, 0xffffff).box(0.007, 0.014, 0.075, x, y, 0, 0xffffff).box(0.008, 0.05, 0.008, x, y, 0, b).box(0.008, 0.007, 0.075, x, y, 0, b);
-      else P.box(0.006, 0.05, 0.07, x, y, 0, a).box(0.007, 0.02, 0.02, x, y + 0.008, 0.016, b);
-    }
-  } else {
-    P.round(0.1, 0.22, 0.1, 0.04, 0, 0.05, 0, top);
-    const g = L.gloves.shape === 'gloves' ? col(L.gloves) : col(L.skin);
-    P.round(0.075, 0.13, 0.085, 0.025, 0, -0.11, 0, g);
-  }
-}
-function leg(P: Part, L: Record<string, Item>, upper: boolean) {
-  const pants = { camo: L.pants.camo }, b = L.boots;
-  if (upper) { P.round(0.165, 0.42, 0.175, 0.06, 0, 0, 0, pants).round(0.07, 0.11, 0.05, 0.015, 0, 0.0, 0.0, pants, 0, H); return; }
-  P.round(0.125, 0.4, 0.135, 0.05, 0, 0.02, 0, pants);
-  if (b.shape === 'tallboots') P.round(0.14, 0.24, 0.15, 0.04, 0, -0.1, 0.005, col(b));
-  else P.round(0.135, 0.1, 0.145, 0.03, 0, -0.15, 0.005, col(b));
-  P.round(0.12, 0.12, 0.27, 0.04, 0, -0.17, 0.05, col(b)).box(0.124, 0.025, 0.275, 0, -0.218, 0.05, 0x161412);
-  if (b.color2) P.box(0.126, 0.03, 0.12, 0, -0.16, 0.02, b.color2);
+// --- legs: pockets, the thigh rig, knee pads.
+const CIVVY = ['denim', 'track', 'jeans'];
+export function thigh(P: Part, L: Record<string, Item>, left: boolean, w: number) { const p: Paint = { camo: L.pants.camo }; if (CIVVY.includes(L.pants.id)) return; if (left || !fighting(L)) cargo(P, p, left ? 1 : -1, w); else holster(P, L.vest.camo ? L.vest : col(L.vest), w); }
+export function shin(P: Part, L: Record<string, Item>, w: number) { if (fighting(L) && !CIVVY.includes(L.pants.id)) kneePad(P, trim(L.vest.camo ? L.vest : col(L.vest), 1), w); }
+// --- upper arm: the patch.
+export function arm(P: Part, L: Record<string, Item>) {
+  const pt = L.patch; if (pt.shape === 'none') return;
+  const x = 0.068, y = 0.05, a = col(pt), b = pt.color2!;
+  if (pt.shape === 'flag3') P.box(0.006, 0.018, 0.075, x, y + 0.018, 0, a).box(0.006, 0.018, 0.075, x, y, 0, b).box(0.006, 0.018, 0.075, x, y - 0.018, 0, 0xd52b1e);
+  else if (pt.shape === 'flagus') { for (let i = 0; i < 5; i++) P.box(0.006, 0.0105, 0.075, x, y + 0.021 - i * 0.0105, 0, i % 2 ? (a === 0xb22234 ? 0xffffff : 0x7a7a66) : a); P.box(0.007, 0.025, 0.032, x, y + 0.012, 0.021, b); }
+  else if (pt.shape === 'flaguk') P.box(0.006, 0.05, 0.075, x, y, 0, a).box(0.007, 0.05, 0.016, x, y, 0, 0xffffff).box(0.007, 0.014, 0.075, x, y, 0, 0xffffff).box(0.008, 0.05, 0.008, x, y, 0, b).box(0.008, 0.007, 0.075, x, y, 0, b);
+  else P.box(0.006, 0.05, 0.07, x, y, 0, a).box(0.007, 0.02, 0.02, x, y + 0.008, 0.016, b);
 }
 
 function colourise(g: THREE.BufferGeometry, c: number) {
   if (g.index) g = g.toNonIndexed();
-  const cc = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) a.set([cc.r, cc.g, cc.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return [g];
-}
-
-/** Geometry for all 11 parts, in the rig's part order (head, chest, pelvis, upper/fore arm L, R, thigh/shin L, R). */
-export function dressParts(look: unknown): PartGeo[] {
-  const L = resolveLook(look), parts = Array.from({ length: 11 }, () => new Part());
-  head(parts[0], L); chest(parts[1], L); pelvis(parts[2], L);
-  arm(parts[3], L, true, true); arm(parts[4], L, false, true); arm(parts[5], L, true, false); arm(parts[6], L, false, false);
-  leg(parts[7], L, true); leg(parts[8], L, false); leg(parts[9], L, true); leg(parts[10], L, false);
-  return parts.map(p => p.build());
+  const cc = new THREE.Color(c), n = g.attributes.position.count, a = new Float32Array(n * 3), s = g.attributes.shade; // `shade`: darker corners
+  for (let i = 0; i < n; i++) { const k = s ? s.getX(i) : 1; a.set([cc.r * k, cc.g * k, cc.b * k], i * 3); }
+  g.deleteAttribute('shade'); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return [g];
 }
 
 // --- browser side: camo textures and putting it on meshes.
-const texCache = new Map<string, THREE.Texture>(), matCache = new Map<string, THREE.Material>();
+const texCache = new Map<string, THREE.Texture>();
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
-function camoTexture(id: string) {
+export function camoTexture(id: string) {
   let t = texCache.get(id); if (t) return t;
   const c = camoOf(id)!, S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d')!; let seed = [...id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
@@ -221,17 +205,4 @@ function camoTexture(id: string) {
   for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.08})`; g.fillRect(rnd() * S, rnd() * S, 2, 2); }
   t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   texCache.set(id, t); return t;
-}
-export function camoMaterial(id: string) {
-  let m = matCache.get(id); if (!m) matCache.set(id, m = new THREE.MeshStandardMaterial({ map: camoTexture(id), vertexColors: true, roughness: 0.92 }));
-  return m;
-}
-/** Swap the given part meshes (rig order) into this look. Their own material is kept for the solid parts. */
-export function dress(parts: THREE.Mesh[], look: unknown) {
-  const geos = dressParts(look);
-  parts.forEach((m, i) => {
-    m.geometry.dispose(); m.geometry = geos[i].solid;
-    for (const c of [...m.children]) if (c.userData.camo) { (c as THREE.Mesh).geometry.dispose(); m.remove(c); }
-    for (const { id, geo } of geos[i].camo) { const c = new THREE.Mesh(geo, camoMaterial(id)); c.userData.camo = true; c.castShadow = m.castShadow; c.receiveShadow = true; m.add(c); }
-  });
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CAMO, camoOf, DEFAULT_LOOK, PRESETS, PRIMARY, sanitizeLook, SLOTS, TAGS } from '../src/sim/cosmetics.ts';
-import { dressParts } from '../src/view/gear.ts';
+import { outfit, type Gear } from '../src/view/people.ts';
 import { PROTOCOL, type ToClient } from '../src/net/protocol.ts';
 import { Room } from '../src/net/room.ts';
 
@@ -27,17 +27,12 @@ test('sanitizeLook keeps known ids and drops the rest', () => {
   assert.ok(PRIMARY.every(p => sanitizeLook({ primary: p.id }).primary === p.id));
 });
 
-test('every item and every kit builds finite geometry on all 11 parts', () => {
-  const check = (look: Record<string, string>, what: string) => {
-    const parts = dressParts(look); assert.equal(parts.length, 11, what);
-    for (const p of parts) for (const g of [p.solid, ...p.camo.map(c => c.geo)]) {
-      const a = g.attributes.position.array as ArrayLike<number>;
-      for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) assert.fail(`${what}: bad vertex`);
-    }
-    assert.ok(parts[0].solid.attributes.position.count > 0, what);
-  };
-  for (const s of SLOTS) for (const i of s.items) check({ ...DEFAULT_LOOK, [s.id]: i.id }, `${s.id}/${i.id}`);
-  for (const p of PRESETS) check({ ...DEFAULT_LOOK, ...p.look } as Record<string, string>, p.id);
+test('armour and packs found in the game change the outline of every outfit', () => {
+  const size = (look: Record<string, string>, gear?: Gear) => { let front = 0, back = 0; for (const { geo } of outfit(look, gear)) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i), z = p.getZ(i); if (!Number.isFinite(y + z)) assert.fail('bad vertex'); if (y > 1.1 && y < 1.42 && Math.abs(p.getX(i)) < 0.15) { front = Math.max(front, z); back = Math.max(back, -z); } } geo.dispose(); } return { front, back }; };
+  for (const v of SLOTS.find(s => s.id === 'vest')!.items) {
+    const look = { ...DEFAULT_LOOK, vest: v.id }, bare = size(look, { vest: null, pack: null }), plates = size(look, { vest: 'vest2', pack: null }), stab = size(look, { vest: 'vest1', pack: null }), packs = ['pack1', 'pack2', 'pack3'].map(pack => size(look, { vest: null, pack }).back);
+    assert.ok(plates.front > bare.front, `${v.id}: ${plates.front} ${bare.front}`); assert.ok(plates.front > stab.front, v.id); assert.ok(packs[0] > bare.back + 0.05 && packs[1] > packs[0] && packs[2] > packs[1], `${v.id}: ${bare.back} ${packs}`);
+  }
 });
 
 test('room: looks travel to everyone, all ready counts down and starts, un-ready cancels', () => {

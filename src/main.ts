@@ -11,6 +11,8 @@ import { emptyInput, eyeY, gunOf, gunY, headOf, type Player, type PlayerInput } 
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
 import { playIntro, type IntroRun } from './view/intro.ts';
 import { Camp } from './view/camp.ts';
+import { loadMotion } from './view/motion.ts';
+import { PRESETS, SLOTS } from './sim/cosmetics.ts';
 import { Locker } from './view/locker.ts';
 import { MAX_PLAYERS } from './net/protocol.ts';
 import { Replica } from './net/replica.ts';
@@ -48,6 +50,7 @@ const farthest = () => 29 + Math.max(0, game?.focus.y ?? 0) * 3;
 // --- input: held state plus a latch, so a tap shorter than a frame still reaches the simulation -----------
 const held = new Set<string>(), tapped = new Set<string>();
 const mouse = { x: innerWidth / 2, y: innerHeight / 2 - 120 };
+let outfitAt = 0;
 let crouch = false, prone = false, walk = false, /** looking down at the ground: the middle button switches it */ low = false, slot = -1, zoom = 22, playing = false;
 const KEYS: Record<string, keyof PlayerInput> = { KeyR: 'reload', KeyT: 'check', KeyB: 'mode', KeyV: 'shove', Frag: 'nade', KeyU: 'lure', KeyF: 'light', KeyE: 'use', KeyH: 'bandage', Space: 'vault', ShiftLeft: 'sprint', Mouse0: 'fire', Mouse2: 'ads' };
 /** How long G is held before it opens the wheel instead of throwing. */
@@ -239,6 +242,8 @@ class Game {
     const l = [0, 1, TOP, -1], n = viewer.cut = l[(l.indexOf(viewer.cut) + 1) % l.length]; this.setScope(false); this.cam.far = n < 0 ? 90 : 420; this.cam.updateProjectionMatrix(); zoom = n < 0 ? 22 : 29;
     this.hud.message(n < 0 ? 'View from above: off' : `View from above: ${n === 0 ? 'ground floors' : n === 1 ? 'first two floors' : 'roofs'}`);
   }
+  /** A dev tool: the camera down beside you, to look at people properly. Two heights, then off. */
+  near = 0; closeup() { this.near = (this.near + 1) % 3; viewer.cut = -1; this.hud.message(['Close-up: off', 'Close-up: low', 'Close-up: from above'][this.near]); }
   /** Quarter turn of whatever is being placed, where it would go, and what stops it. */
   turn = 0; spot = { x: 0, z: 0, why: null as string | null };
   private place(i: PlayerInput, ray: THREE.Ray) {
@@ -250,7 +255,18 @@ class Game {
     i.fire = i.ads = i.reload = false;
   }
 
-  readInput(): PlayerInput {
+  /** Dev tools: moves by itself through every way of moving, a second or two each. Seconds, along, across, what else, and where to look (0 along, 1 across, -1 backwards). */
+  private demoT = -1; private showing: 'move' | 'aim' = 'move'; /** Dev: a quarter of the speed, playing alone. */ slowmo = false;
+  demo(what: 'move' | 'aim' = 'move') { this.demoT = this.demoT < 0 || this.showing !== what ? 0 : -1; this.showing = what; this.hud.message(this.demoT < 0 ? 'Demo off' : what === 'aim' ? 'Aim and lie down demo' : 'Movement demo'); }
+  private act(i: PlayerInput) {
+    if (this.demoT < 0) return; if (i.mx || i.mz || !this.p.alive) { this.demoT = -1; return; }
+    const S: [number, number, number, string, number, string][] = this.showing === 'aim' ? [[1.5, 0, 0, '', 0, 'Ready'], [2, 0, 0, 'ads', 0, 'Aim'], [1, 0, 0, '', 0, 'Lower it'], [2.5, 0, 0, 'ads', 2, 'Aim and turn'], [2, 1, 0, 'ads', 0, 'Aim and walk'], [2.5, 1, 0, 'sprint', 0, 'Sprint'], [2.5, 1, 0, 'sprint', 3, 'Sprint, looking about'], [1.5, 0, 0, '', 0, 'Stop'], [2.5, 0, 0, 'prone', 0, 'Get down'], [2, 0, 0, 'prone ads', 0, 'Aim, lying down'], [3.5, 1, 0, 'prone', 0, 'Crawl'], [2.5, 0, 0, '', 0, 'Get up'], [1.2, 0, 0, 'crouch', 0, 'Crouch'], [2.5, 0, 0, 'prone', 0, 'Down from there'], [2.5, 0, 0, '', 0, 'And up']] : [[2.5, 1, 0, '', 0, 'Jog'], [2.5, 1, 0, 'sprint', 0, 'Sprint'], [1.5, 0, 0, '', 0, 'Stop dead'], [2, -1, 0, 'sprint', 0, 'Sprint back'], [2, 1, 0, 'sprint', 0, 'Turn round in a sprint'], [1.2, 0, 0, '', 0, 'Stop'], [2, 0, 1, '', 0, 'Sidestep'], [2, 0, -1, '', 0, 'And back'], [2, -1, 0, '', 1, 'Backwards'], [2.5, -1, 0, 'slow', 0, 'Careful walk'], [2.5, -1, 0, 'crouch', 0, 'Crouched'], [1.5, 0, 0, '', 2, 'Turn on the spot']];
+    let t = this.demoT, k = 0; while (k < S.length && t >= S[k][0]) t -= S[k++][0]; if (k === S.length) { this.demoT = -1; this.hud.message('Demo over'); return; }
+    const [, mx, mz, how, face, name] = S[k]; if (t < 0.02) this.hud.message(name); this.demoT += TICK; i.mx = mx; i.mz = mz; i.sprint = how === 'sprint'; i.slow = how === 'slow'; i.crouch = how === 'crouch'; i.prone = how.startsWith('prone'); i.ads = how.endsWith('ads');
+    const a = face === 2 ? t * 3 : face === 3 ? Math.sin(t * 5) : (mx < 0) !== (face === 1) ? Math.PI : 0; i.ax = this.p.x + Math.cos(a) * 8; i.az = this.p.z + Math.sin(a) * 8; i.ay = 1.3;
+  }
+  readInput(): PlayerInput { const i = this.input(); this.act(i); return i; }
+  private input(): PlayerInput {
     if (!playing) { const i = emptyInput(); i.crouch = crouch; i.prone = prone; i.slow = walk; i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; i.cmds = this.panels.queue.splice(0); return i; } // co-op carries on behind the menu
     const i = emptyInput(), down = (c: string) => held.has(c) || tapped.has(c);
     // Holding Alt, A and D lean instead of stepping sideways.
@@ -290,6 +306,7 @@ class Game {
   }
 
   frame(dt: number, run: boolean) {
+    if (this.slowmo && !net) dt *= 0.25;
     const { sim, p, rep } = this;
     if (heldG >= 0 && (heldG += dt) > HOLD_G) { heldG = -1; if (canWheel()) this.wheel.open('throw', p, this.hud.throws); }
     if (this.wheel.kind && !canWheel()) this.wheel.cancel(); this.wheel.update(p);
@@ -303,6 +320,7 @@ class Game {
         tapped.clear(); slot = -1; const eye = this.eye;
         for (const e of sim.events) {
           if (e.t === 'shot' && !e.quiet) (e.p === this.id ? this.me : this.friends.get(e.p))?.fire(big(e.weapon));
+          if (e.t === 'shot') { const q = sim.players.get(e.p); this.fx.raised = q ? q.ads * 0.2 * (1 - q.prone) : 0; }
           if (e.t === 'shot' && e.p === this.id) {
             const k = weapon(e.weapon as GunId).shake * (e.quiet ? 0.75 : 1), q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
@@ -341,7 +359,7 @@ class Game {
     const lead = own && p.alive && !p.down ? wheel ? p.ads * 0.3 : 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
     if (ride) { const f = 1 - Math.exp(-dt * 18); this.focus.x += (x + lx * 0.6 + this.ahead.x - this.focus.x) * f; this.focus.z += (z + lz * 0.6 + this.ahead.z - this.focus.z) * f; } else { this.focus.x += (x + lx + this.ahead.x - this.focus.x) * k; this.focus.z += (z + lz + this.ahead.z - this.focus.z) * k; } this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
-    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, above = viewer.cut >= 0, dist = this.dist = above ? zoom * 6 : Math.min(zoom, farthest()) + this.pull;
+    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = [1.07, 0.22, 0.75][this.near], above = viewer.cut >= 0, dist = this.dist = this.near ? zoom * 0.24 : above ? zoom * 6 : Math.min(zoom, farthest()) + this.pull;
     this.cam.position.set(this.focus.x, fy + Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
     const q = this.punch, zs = dist / 22, kick = zs * opt('kick') / 100, sway = zs * opt('sway') / 100; q.t += dt; // same size on screen at any zoom
     const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * kick, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * kick, roll = Math.sin(q.t * 71) * q.jitter * 0.045 * opt('kick') / 100;
@@ -407,7 +425,7 @@ $('setbtn').addEventListener('click', () => { audio.start(); menu.show(); });
 // Dev tools for the settings: these only touch this computer, so they skip the simulation.
 $('devpanel').addEventListener('click', e => {
   const a = (e.target as HTMLElement).closest<HTMLElement>('[data-local]')?.dataset.local, g = game; if (!a || !g) return;
-  if (a === 'above') g.above(); else if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
+  if (a === 'above') g.above(); else if (a === 'closeup') g.closeup(); else if (a === 'demo') g.demo(); else if (a === 'aimdemo') g.demo('aim'); else if (a === 'slowmo') { g.slowmo = !g.slowmo; g.hud.message(net ? 'Slow motion only works playing alone' : g.slowmo ? 'Slow motion' : 'Normal speed'); } else if (a === 'outfit') { const k = PRESETS[outfitAt++ % PRESETS.length]; g.me.wear({ ...locker.look, ...k.look }); g.hud.message(k.name); } else if (a === 'person') { const l: Record<string, string> = { ...locker.look }; for (const s of SLOTS) l[s.id] = s.items[Math.floor(Math.random() * s.items.length)].id; g.me.wear(l); } else if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
   else if (a === 'sounds') (['guns', 'zombies', 'steps', 'world', 'alerts'] as const).forEach((k, i) => setTimeout(() => { g.hud.message(SETTINGS[k].name); audio.sample(k); }, i * 1400));
   else if (a.startsWith('plant')) settings.set('plants', a.slice(5) as 'few'); else if (a in LEVELS) settings.set('quality', a); else if (a === 'mapat' || a === 'mapsee') { if (a === 'mapat') settings.set('mapat', opt('mapat') === 'side' ? 'middle' : 'side'); else settings.set('mapsee', !opt('mapsee')); g.panels.map = true; } else if (a === 'fps') settings.set('fps', !opt('fps'));
   else if (a === 'reset') { for (const [t] of TABS) settings.reset(t); g.hud.message('Every setting and key is back to how it started'); }
@@ -461,7 +479,8 @@ if (isCoop) {
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });
-(window as any).holdout = { get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
+void loadMotion('motion.bin');
+(window as any).holdout = { camp, get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
 
 let last = performance.now(), due = 0, drawn = 0, fpsT = 0;
 function loop(now: number) {

@@ -1,3 +1,4 @@
+import { stride } from './walks.ts';
 import { FOG, STORM } from './nights.ts';
 import { gunOf, headOf, type Player } from './player.ts';
 import { hasAtt } from './items.ts';
@@ -75,9 +76,9 @@ function goLow(z: Zombie) { z.crawl = true; z.col.setShape(new RAPIER.Ball(0.26)
 
 /** Current pose at simulation positions: the exact geometry bullets are tested against. */
 export function zombiePose(z: Zombie): Pose { return poseAt(z, z.pose, z.x, z.z, z.yaw); }
-export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: number) {
+export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: number, time?: number) {
   const s = Math.sin(yaw), c = Math.cos(yaw), f = z.flinchAmt;
-  poseZombie(out, x, zz, yaw, {
+  poseZombie(out, x, zz, yaw, { time,
     flinchZ: (z.fdx * s + z.fdz * c) * f, flinchX: (z.fdx * c - z.fdz * s) * f, twist: z.twist * f,
     id: z.id, scale: z.scale, phase: z.phase, gait: z.gait, raise: z.raise,
     attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb && !z.high ? z.climb.t : 0, mask: z.mask, low: z.type === 'crawler', scream: z.type === 'screamer',
@@ -300,7 +301,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const sp = Math.hypot(lv.x, lv.z);
   z.vel = sp;
   z.gait = approach(z.gait, z.crawl ? 1 : clamp(sp / 1.3, 0, 2), dt * 6);
-  z.phase += sp * dt * (z.type === 'crawler' ? 3.6 : z.crawl ? 7 : sp > 2.5 ? 2.5 : 3.4) / z.scale;
+  z.phase += sp * dt * (z.type === 'crawler' ? 3.6 : z.crawl ? 7 : Math.PI * 2 / stride(z.id, z.scale, z.gait)) / z.scale; // as far as the feet go, so they don't slide
   z.raise = approach(z.raise, z.aware && (d < 9 || z.type === 'crawler') ? 1 : 0.1, dt * 1.6);
 
   if (z.stagger > 0) { z.stagger -= dt; setV(0, 0, 7); return; }

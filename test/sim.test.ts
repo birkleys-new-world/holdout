@@ -104,7 +104,7 @@ test('prone: slow, hard to spot, and slow to get up from', () => {
   run(0.5, at); assert.equal(seen(), true);
   run(1.2, { ...at, prone: true }); assert.ok(p.prone > 0.97); assert.equal(seen(), false, 'the fence hides you');
   const x = p.x; run(2, { ...at, prone: true, mx: 1, sprint: true }); assert.ok(p.x - x < 1.5 && p.x - x > 0.6, `crawled ${p.x - x} m`);
-  run(0.4, at); assert.ok(p.ready < 0.85, 'still getting up: cannot shoot yet'); run(1, at); assert.ok(p.prone < 0.02 && p.ready > 0.85);
+  run(0.4, at); assert.ok(p.ready < 0.85, 'still getting up: cannot shoot yet'); run(1.2, at); assert.ok(p.prone < 0.02 && p.ready > 0.85);
 });
 
 test('holding still steadies your aim', () => {

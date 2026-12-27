@@ -1,5 +1,7 @@
 // All tuning data lives here. The simulation never hard-codes balance numbers elsewhere.
 export const TICK = 1 / 60;
+/** Lying down: how far you go forward with it, how far ahead of you your hips then lie (metres), and how fast it goes, down and up (per second). */
+export const LIE = { far: 0.55, ahead: 0.25, down: 0.85, up: 0.8 };
 export const CELL = 0.5;        // metres per grid cell
 export const GRID = 1024;       // cells per side: 512 m
 export const BOUND = 248;       // players and zombies stay inside this, metres
@@ -121,8 +123,8 @@ export const HANDS: WeaponDef = { id: 'hands', ammo: 'pistolMag', rails: [], sid
 export const PLAYER = {
   radius: 0.27, hp: 100, stamina: 100,
   walk: 3.1, sprint: 5.1, ads: 1.75, crouch: 1.45, slow: 1.3, prone: 0.6,
-  // Momentum, m/s². Walking is quick to start and stop; a sprint takes a moment to build and to bleed off.
-  accel: 14, decel: 18, sprintAccel: 8, sprintDecel: 13,
+  // Momentum, m/s². Walking is quick to start and stop; a sprint takes a moment to build, and a planted step or two to stop or turn back from.
+  accel: 14, decel: 18, sprintAccel: 5.5, sprintDecel: 12,
   lean: 0.42, leanCrouch: 0.34, // how far the head moves out to the side
   eye: 1.6, eyeCrouch: 0.85, eyeProne: 0.4, gunY: 1.38, gunYCrouch: 0.88, gunYProne: 0.3,
 };
@@ -157,7 +159,8 @@ export const GROUPS = {
   doorOpen: groups(G.WORLD | G.OPAQUE, 0xffff & ~(G.PLAYER | G.ZOMBIE)),
   player: groups(G.PLAYER, G.WORLD | G.ZOMBIE | G.PROP),
   zombie: groups(G.ZOMBIE, G.WORLD | G.PLAYER | G.ZOMBIE | G.PROP),
-  prop: groups(G.PROP, 0xffff),
+  prop: groups(G.PROP, 0xffff),
+
   ramp: groups(G.RAMP, G.PROP | G.DEBRIS | G.RAGDOLL | G.NADE),
   debris: groups(G.DEBRIS, G.WORLD | G.DEBRIS | G.PROP | G.RAMP),
   ragdoll: groups(G.RAGDOLL, G.WORLD | G.PROP | G.RAMP),

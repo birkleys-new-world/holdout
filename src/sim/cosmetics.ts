@@ -208,6 +208,17 @@ export const SLOTS: { id: string; name: string; items: Item[] }[] = [
     I('uk', 'United Kingdom', 'UK', 'Union flag', 'flaguk', { color: 0x012169, color2: 0xc8102e }),
     I('blood', 'Blood type', 'CIV', 'O POS, in case', 'flag', { color: 0x2a2a2a, color2: 0xc8102e }),
   ] },
+  { id: 'build', name: 'Build', items: [
+    I('average', 'Average', 'CIV', '', 'build'), I('slim', 'Slim', 'CIV', '', 'build'), I('strong', 'Strong', 'CIV', '', 'build'), I('heavy', 'Heavy', 'CIV', '', 'build'), I('female', 'Female', 'CIV', '', 'build'),
+  ] },
+  { id: 'hair', name: 'Hair', items: [
+    I('short', 'Short', 'CIV', '', 'short'), I('none', 'Shaved bald', 'CIV', '', 'none'), I('buzz', 'Buzz cut', 'CIV', '', 'buzz'), I('side', 'Side part', 'CIV', '', 'side'), I('messy', 'Messy', 'CIV', '', 'messy'), I('curly', 'Curly', 'CIV', '', 'curly'),
+    I('long', 'Long', 'CIV', '', 'long'), I('tail', 'Ponytail', 'CIV', '', 'tail'), I('bun', 'Bun', 'CIV', '', 'bun'), I('mohawk', 'Mohawk', 'CIV', '', 'mohawk'), I('fringe', 'Balding', 'CIV', '', 'fringe'),
+  ] },
+  { id: 'haircol', name: 'Hair colour', items: [
+    I('brown', 'Dark brown', 'CIV', '', 'colour', { color: 0x2f2016 }), I('black', 'Black', 'CIV', '', 'colour', { color: 0x14110f }), I('chestnut', 'Chestnut', 'CIV', '', 'colour', { color: 0x5a3620 }), I('blond', 'Blond', 'CIV', '', 'colour', { color: 0xa9854c }),
+    I('red', 'Red', 'CIV', '', 'colour', { color: 0x7e3418 }), I('grey', 'Grey', 'CIV', '', 'colour', { color: 0x7f7c78 }), I('white', 'White', 'CIV', '', 'colour', { color: 0xcfcac2 }),
+  ] },
   { id: 'skin', name: 'Skin', items: [
     I('s1', 'Tone 1', 'CIV', '', 'skin', { color: 0xe8c0a0 }), I('s2', 'Tone 2', 'CIV', '', 'skin', { color: 0xc99a76 }),
     I('s3', 'Tone 3', 'CIV', '', 'skin', { color: 0xa87a54 }), I('s4', 'Tone 4', 'CIV', '', 'skin', { color: 0x8a5e3e }),
@@ -221,7 +232,9 @@ export const PRIMARY: { id: 'carbine' | 'rifle' | 'smg' | 'shotgun'; name: strin
 ];
 
 export type Look = Record<string, string>;
-export const DEFAULT_LOOK: Look = { head: 'fasttan', face: 'beard', eyes: 'none', ears: 'comtac', top: 'multicam', vest: 'jpc', pack: 'none', pants: 'multicam', gloves: 'coyote', boots: 'coyoteb', patch: 'ussub', skin: 's2', primary: 'carbine' };
+export const DEFAULT_LOOK: Look = { head: 'fasttan', face: 'beard', eyes: 'pvs31', ears: 'comtac', top: 'multicam', vest: 'jpc', pack: 'none', pants: 'multicam', gloves: 'coyote', boots: 'coyoteb', patch: 'ussub', skin: 's2', build: 'average', hair: 'short', haircol: 'brown', primary: 'carbine' };
+/** Who you are rather than what you wear: kits and random gear leave these alone, and the faction filter does not apply. */
+export const PERSON = ['skin', 'build', 'hair', 'haircol'];
 
 /** Whole real-world kits, one click each. */
 export const PRESETS: { id: string; name: string; tag: Tag; look: Partial<Look> }[] = [

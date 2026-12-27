@@ -1,5 +1,5 @@
 // The locker beside your survivor in the camp: faction kits, every slot, the loadout stub, and READY UP for co-op.
-import { PRESETS, PRIMARY, sanitizeLook, SLOTS, TAGS, type Look, type Tag } from '../sim/cosmetics.ts';
+import { PERSON, PRESETS, PRIMARY, sanitizeLook, SLOTS, TAGS, type Look, type Tag } from '../sim/cosmetics.ts';
 
 const KEY = 'holdout.look';
 export function savedLook(): Look { try { return sanitizeLook(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return sanitizeLook(null); } }
@@ -31,17 +31,17 @@ export class Locker {
     this.render();
   }
   private set(l: Look) { this.look = sanitizeLook(l); try { localStorage.setItem(KEY, JSON.stringify(this.look)); } catch { /* private window */ } this.onLook(this.look); this.render(); }
-  private items(slot: string) { const all = slot === 'primary' ? PRIMARY.map(p => ({ ...p, tag: 'CIV' as Tag, era: '' })) : SLOTS.find(s => s.id === slot)!.items; return this.filter === 'ALL' || slot === 'primary' || slot === 'skin' ? all : all.filter(i => i.tag === this.filter || i.id === 'none'); }
+  private items(slot: string) { const all = slot === 'primary' ? PRIMARY.map(p => ({ ...p, tag: 'CIV' as Tag, era: '' })) : SLOTS.find(s => s.id === slot)!.items; return this.filter === 'ALL' || slot === 'primary' || PERSON.includes(slot) ? all : all.filter(i => i.tag === this.filter || i.id === 'none'); }
   private step(slot: string, d: number) { const list = this.items(slot); if (!list.length) return; const i = list.findIndex(x => x.id === this.look[slot]); this.set({ ...this.look, [slot]: list[((i < 0 ? 0 : i + d) + list.length) % list.length].id }); }
   private random() {
     const l: Look = { ...this.look };
-    for (const s of SLOTS) { if (s.id === 'skin') continue; const list = this.items(s.id).filter(i => i.id !== 'none' || Math.random() < 0.35); if (list.length) l[s.id] = list[Math.floor(Math.random() * list.length)].id; }
+    for (const s of SLOTS) { if (PERSON.includes(s.id)) continue; const list = this.items(s.id).filter(i => i.id !== 'none' || Math.random() < 0.35); if (list.length) l[s.id] = list[Math.floor(Math.random() * list.length)].id; }
     if (Math.random() < 0.6) l.pants = l.top in Object.fromEntries(SLOTS.find(s => s.id === 'pants')!.items.map(i => [i.id, 1])) ? l.top : l.pants; // a matched uniform more often than not
     this.set(l);
   }
   private row(slot: string, label: string) {
     const list = this.items(slot), cur = this.look[slot], all = slot === 'primary' ? PRIMARY.map(p => ({ ...p, tag: 'CIV' as Tag, era: '' })) : SLOTS.find(s => s.id === slot)!.items, it = all.find(i => i.id === cur)!;
-    const groups = slot === 'primary' || slot === 'skin' ? [['', list]] as const : TAGS.map(t => [TAG_NAME[t], list.filter(i => i.tag === t)] as const).filter(g => g[1].length);
+    const groups = slot === 'primary' || PERSON.includes(slot) ? [['', list]] as const : TAGS.map(t => [TAG_NAME[t], list.filter(i => i.tag === t)] as const).filter(g => g[1].length);
     const opts = groups.map(([name, items]) => { const o = items.map(i => `<option value="${i.id}"${i.id === cur ? ' selected' : ''}>${esc(i.name)}</option>`).join(''); return name ? `<optgroup label="${name}">${o}</optgroup>` : o; }).join('');
     const extra = list.some(i => i.id === cur) ? '' : `<option value="${cur}" selected>${esc(it.name)}</option>`;
     return `<div class="lk-row"><span class="lk-label">${label}</span><button class="lk-step" data-slot="${slot}" data-step="-1" aria-label="Previous">‹</button><select data-slot="${slot}">${extra}${opts}</select><button class="lk-step" data-slot="${slot}" data-step="1" aria-label="Next">›</button>${it.era ? `<small><b class="t-${it.tag}">${TAG_NAME[it.tag]}</b> ${esc(it.era)}</small>` : ''}</div>`;

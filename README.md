@@ -56,7 +56,7 @@ Seeded random worlds, day and night with growing hordes, searching and limited c
 Server on the host's PC, join by link, predicted movement and shots, downed and revive, gear bags, radio rescue, reduced friendly fire, pings, spectating. Radio rescue numbers are in `src/sim/rescue.ts`, downed time is `DOWN` in `sim.ts`.
 
 ### Movement overhaul (done)
-Weighty movement: momentum on starting, stopping and turning, gear weight that slows and tires you, gun sway and inertia, planted feet, lean (hold Alt + A/D), prone (Z), slow walk (X). No stumbles. Numbers are in `PLAYER` in `src/sim/config.ts` and `act()` in `src/sim/player.ts`; footwork is `stepFeet` in `src/view/actors.ts`.
+Weighty movement: momentum on starting, stopping and turning, gear weight that slows and tires you, gun sway and inertia, planted feet, lean (hold Alt + A/D), prone (Z), slow walk (X). No stumbles. How each gun is held (hands, stock, sights) is in `src/view/hold.ts`; lying down and crawling in `src/view/prone.ts`. Numbers are in `PLAYER` in `src/sim/config.ts` and `act()` in `src/sim/player.ts`; footwork is `stepFeet` in `src/view/actors.ts`.
 
 ### Phase 3: a base worth keeping (in progress)
 1. Base building (done): break up furniture for planks, nails, scrap and cloth; a workbench indoors or on a flat roof makes a house your base; metal plates, wall mending, sandbags, barbed wire, spike strips and cans on a string within 18 m of it. Costs and strengths are in `src/sim/builds.ts`, plate strength is in `src/sim/structures.ts`.
@@ -89,8 +89,13 @@ The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to
 - Big buildings (hospital, apartments, school, fire station, and one far-off mall in every world): planned storey by storey in `src/sim/plans.ts` (walls, doors, rooms, stairwells), placed by `BIGS` in `src/sim/worldgen.ts`, furnished by role in `src/sim/rooms.ts`. Flats can be locked: force the door (loud), or find the caretaker's keys on the ground floor. One of each on the starting map, and one in about a third of the later towns' tiles.
 - More building types
 - Settings menu: sound, graphics, camera, holding or pressing, every key, and a search bar (done)
-- Better characters and animation
+- Characters and animation: people and the dead are smooth bodies (`src/view/body.ts`, dressed in `src/view/people.ts`, armour in `src/view/armor.ts`). Survivors move by matching recorded motion (`src/view/motion.ts`), the dead walk recorded walks (`src/sim/walks.ts`), so aim and hits agree in co-op. `tools/motion.ts` turns recordings into `public/motion.bin` and `src/sim/gaits.ts`.
 - Desktop build for distribution
+
+## Recorded movement
+
+- Walking, crouching, limping and the walks of the dead are adapted from the [100STYLE dataset](https://www.ianxmason.com/100style/) by Ian Mason and others, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): shortened, blended and fitted to this game's characters.
+- Running, and getting down on the ground and up again, are adapted from the [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/), created with funding from NSF EIA-0196217.
 
 ## Sounds
 

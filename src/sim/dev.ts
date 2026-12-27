@@ -2,7 +2,7 @@
 import { CAR, SEATS, spot } from './cars.ts';
 import { mallOf, tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
-import { weapon, type AttId, type GunId, type ZType } from './config.ts';
+import { weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
@@ -22,7 +22,7 @@ import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -74,6 +74,13 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       const k = SPECIALS.find(s => s === a) ?? null;
       if (sim.phase === 'night') { sim.special = k; devCommand(sim, p, 'horde'); } else sim.forecast(k); break;
     }
+    case 'wear': { // nothing, then each size in turn
+      if (a === 'gun') { const l = WEAPONS.map(w => w.id), id = l[(l.indexOf(gunOf(p).def.id) + 1) % l.length], g = makeGun(id), s = g.def.side ? 2 : 0; p.guns[s] = g; p.cur = s; p.reload = null; p.pump = 0; stash(p.inv, makeItem(g.def.ammo, ITEMS[g.def.ammo].mag ? 1 : 12)); break; }
+      if (a === 'vest') { const l = [null, 'vest1', 'vest2'] as const, id = l[(l.findIndex(x => x === (p.vest?.id ?? null)) + 1) % 3]; p.vest = id && makeItem(id); }
+      else if (a === 'pack') { const l = [null, 'pack1', 'pack2', 'pack3'] as const, id = l[(l.findIndex(x => x === (p.pack?.id ?? null)) + 1) % 4]; p.pack = id && makeItem(id); } break;
+    }
+    case 'lineup': if (a === 'walks') { for (let i = 0; i < 7; i++) spawnZombie(sim, i === 6 ? 'runner' : 'walker', p.x + (i - 3) * 1.3, p.z - 9, false); break; } // ids run on, so six walkers have the six walks
+      (['walker', 'walker', 'walker', 'walker', 'walker', 'walker', 'runner', 'screamer', 'armored', 'brute', 'crawler', 'butcher'] as ZType[]).forEach((t, i) => { const z = spawnZombie(sim, t, p.x + (i - 5.5) * 1.05, p.z - 3.2 - (i % 2) * 0.9, false); if (z) z.yaw = z.pyaw = 0; }); break;
     case 'calm': for (let i = 0; i < (b ?? 1); i++) { const s = sim.findSpot(p.x, p.z, 8, 16); if (s) spawnZombie(sim, a as ZType, s.x, s.z, false); } break;
     case 'fuel': for (const g of sim.builds.list.values()) if (g.kind === 'generator') { g.fuel = POWER.tank; sim.builds.moved.set(g.id, g); } break;
     case 'page': { const t = openNotes(sim).sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0]; if (t) { const s = sim.openNear(t.x, t.z); sim.teleport(p, s.x, s.z); } break; }

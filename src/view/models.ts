@@ -212,13 +212,13 @@ const ATT: Record<AttId, () => Kit> = {
 };
 /** Where each attachment sits on each gun. */
 const RAIL: Record<string, Partial<Record<AttId, [x: number, y: number, z: number]>>> = {
-  carbine: { suppressor: [0, 0.03, 0.62], reddot: [0, 0.058, 0.07], foregrip: [0, -0.01, 0.35], gunlight: [0.042, 0.03, 0.36] },
+  carbine: { suppressor: [0, 0.03, 0.62], reddot: [0, 0.058, 0.07], foregrip: [0, -0.01, 0.27], gunlight: [0.042, 0.03, 0.36] },
   shotgun: { reddot: [0, 0.05, 0.06], gunlight: [0.034, 0.012, 0.52] },
   pistol: { suppressor: [0, 0.03, 0.18], reddot: [0, 0.048, 0.03], gunlight: [0, -0.012, 0.12] },
   smg: { suppressor: [0, 0.035, 0.43], reddot: [0, 0.06, 0.07], foregrip: [0, -0.03, 0.27], gunlight: [0.042, 0.01, 0.27] },
   rifle: { suppressor: [0, 0.035, 0.77] },
   revolver: { reddot: [0, 0.056, 0.06] },
-  ak: { suppressor: [0, 0.035, 0.63], reddot: [0, 0.062, 0.05], foregrip: [0, -0.015, 0.36], gunlight: [0.042, 0.02, 0.36] },
+  ak: { suppressor: [0, 0.035, 0.63], reddot: [0, 0.062, 0.05], foregrip: [0, -0.015, 0.29], gunlight: [0.042, 0.02, 0.36] },
   lmg: { reddot: [0, 0.082, 0.05], gunlight: [0.045, 0.02, 0.42] },
 };
 /** Show what is on a gun. */

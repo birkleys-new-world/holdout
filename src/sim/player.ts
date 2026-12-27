@@ -2,7 +2,7 @@ import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
-import { ATTACH, BOUND, GROUPS, HANDS, isBig, PLAYER, STRIDE, type AttId } from './config.ts';
+import { ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
@@ -627,7 +627,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.stamina <= 0) p.winded = true;
   if (p.stamina > 30) p.winded = false;
   const wantProne = fallen || (inp.prone && !p.climb && !p.carry && !laden);
-  p.prone = approach(p.prone, wantProne ? 1 : 0, dt * (fallen ? 5 : wantProne ? 1.15 : 0.95));
+  p.prone = approach(p.prone, wantProne ? 1 : 0, dt * (fallen ? 5 : wantProne ? LIE.down : LIE.up));
   const shifting = p.prone > 0.02 && p.prone < 0.98, upright = p.prone < 0.02, busy = shifting || fallen || p.stumble > 0;
   const sprinting = inp.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy && !p.carry && !laden && ill.leg < INJURY.noSprint;
   p.crouch = approach(p.crouch, sat || (inp.crouch && !sprinting && !wantProne) ? 1 : 0, dt * 5);
@@ -670,9 +670,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.reload) max *= 0.82;
     max *= Math.max(0.45, sim.builds.slow(p.x, p.z)); // picking your way through your own wire
     max *= sim.dev.speed;
-    const tx = inp.mx * max, tz = inp.mz * max;
+    const go = shifting && !fallen && p.carry === 0 ? LIE.far * (wantProne ? LIE.down : -LIE.up) : 0; // down onto your hands, or back up onto your feet
+    const tx = inp.mx * max + Math.sin(p.yaw) * go, tz = inp.mz * max + Math.cos(p.yaw) * go;
     // Momentum: slow to get going, slower to stop, slower still out of a sprint or under a heavy load.
-    const sp = Math.hypot(p.vx, p.vz), fast = sp > PLAYER.walk + 0.2, gain = moving && Math.hypot(tx, tz) > sp - 0.05 && tx * p.vx + tz * p.vz >= -0.01;
+    const sp = Math.hypot(p.vx, p.vz), fast = sp > PLAYER.walk + 0.2 || p.ready < 0.6 && sp > 1.2, // still carrying a sprint
+      gain = moving && Math.hypot(tx, tz) > sp - 0.05 && tx * p.vx + tz * p.vz >= -0.01;
     const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel)) * (1 - 0.15 * heavy) * sim.dev.speed * dt;
     const ex = tx - p.vx, ez = tz - p.vz, e = Math.hypot(ex, ez);
     if (p.carry >= 0 && p.car < 0) { // someone holding you up moves you along (carry.ts), whatever keys you press
