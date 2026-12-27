@@ -94,7 +94,7 @@ export class Room {
     for (const [id, s] of this.seats) if (!s.link) this.seats.delete(id);
     this.go = 0; for (const s of this.seats.values()) s.rdy = false;
     const sim = this.sim = new Sim(seed, undefined, 'server'); this.run++; this.skips.clear();
-    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.fresh = []; this.atlas = sim.atlas.ver; this.mission = sim.missions.ver; this.grown = sim.plants.log.length; sim.touched.clear(); sim.builds.moved.clear(); sim.garage.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
+    this.base = sim.containers.length; this.check = fingerprint(sim); this.pub.clear(); this.ground.clear(); this.land = sim.tiles.length; this.atlas = sim.atlas.ver; this.mission = sim.missions.ver; this.grown = sim.plants.log.length; sim.touched.clear(); sim.builds.moved.clear(); sim.garage.moved.clear(); sim.fire.moved.clear(); sim.floors.moved.length = sim.floors.turned.length = 0;
     for (const s of this.seats.values()) { s.ready = false; s.queue = []; s.tell({ t: 'start', seed, you: s.id, run: this.run, fresh: true }); } // fresh: everyone watches the intro first
     this.lobby();
   }
@@ -137,7 +137,7 @@ export class Room {
     if (sim.tick % SNAP_EVERY === 0) {
       this.changes(ready); for (const s of ready) this.snapshot(s);
       // New map tiles are built right after a snapshot, so on clients they land before everything the next one carries.
-      if (sim.tick % (SNAP_EVERY * 10) === 0) { const t = sim.grow(); if (t) this.fresh.push([t.i, t.j, t.c]); }
+      if (sim.tick % (SNAP_EVERY * 10) === 0) sim.grow();
     }
   }
   /** Normally one input per tick. Extra ones run when the network delivered a burst, so delay never piles up. */
@@ -175,7 +175,7 @@ export class Room {
   /** Collect what changed in the world and put it in everyone's outbox. */
   private changes(seats: Seat[]) {
     const { sim } = this, st = sim!.st, put = (k: 'd' | 'w' | 'b' | 'c' | 'g' | 'gx' | 'u' | 't' | 'f' | 'l' | 'st' | 'pl', l: any[]) => { if (l.length) for (const s of seats) (s.out[k] as any[] | undefined)?.push(...l) ?? ((s.out as any)[k] = [...l]); };
-    put('t', this.fresh.splice(0)); put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
+    put('t', sim!.tiles.slice(this.land).map(t => [t.i, t.j, t.c])); this.land = sim!.tiles.length; put('d', [...st.moved.doors].map(this.door)); put('w', [...st.moved.windows].map(this.window)); put('b', [...sim!.touched].sort((a, b) => a - b).map(this.box));
     put('c', [...sim!.garage.moved].map(sim!.garage.wire)); sim!.garage.moved.clear();
     put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire()); put('l', sim!.floors.moved.splice(0)); put('st', sim!.floors.turned.splice(0)); put('pl', sim!.plants.log.slice(this.grown)); this.grown = sim!.plants.log.length;
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
@@ -185,7 +185,8 @@ export class Room {
     if (sim!.missions.ver !== this.mission) { this.mission = sim!.missions.ver; const m = sim!.missions.wire(); for (const s of seats) s.out.mi = m; }
     for (const p of sim!.players.values()) { const o = packPublic(p), k = brief(o); if (this.pub.get(p.id) !== k) { this.pub.set(p.id, k); for (const s of seats) (s.out.pub ??= {})[p.id] = o; } }
   }
-  private fresh: [number, number, number][] = []; private atlas = 0; private mission = 0; private grown = 0;
+  /** How many map tiles everyone has been told of. */
+  private land = 1; private atlas = 0; private mission = 0; private grown = 0;
   private full(): Full {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {

@@ -35,7 +35,8 @@ import { updateCorpses, type Corpse } from './ragdoll.ts';
 export type PropKind = 'crate' | 'barrel' | 'table' | 'chair' | 'sofa' | 'shelf' | 'bed' | 'wreck'
   | 'dbed' | 'toilet' | 'basin' | 'bath' | 'coffee' | 'armchair' | 'plant' | 'hay'
   | 'hbed' | 'gurney' | 'wheelchair' | 'ivstand' | 'divider' | 'optable' | 'scanner' | 'counter' | 'seats' | 'labbench' | 'coldroom' | 'vent' | 'pram' | 'bike' | 'piano' | 'cot' | 'mattress'
-  | 'schooldesk' | 'blackboard' | 'lockers' | 'lunchtable' | 'campcot' | 'bleacher' | 'hoop' | 'hoserack';
+  | 'schooldesk' | 'blackboard' | 'lockers' | 'lunchtable' | 'campcot' | 'bleacher' | 'hoop' | 'hoserack'
+  | 'trolley' | 'planter' | 'mallbench' | 'kiosk' | 'mannequin' | 'arcade' | 'treadmill' | 'screen';
 export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number; hp: number; mat: Mat; /** how it takes being pushed, see furniture.ts; loose if left out */ hold?: 'fixed' | 'slow'; /** on wheels: how little it grips the floor */ roll?: number }> = {
   crate: { h: [0.36, 0.36, 0.36], mass: 38, hp: 90, mat: 'wood' },
   barrel: { h: [0.29, 0.44, 0.29], mass: 45, hp: 45, mat: 'metal' },
@@ -69,6 +70,8 @@ export const PROPS: Record<PropKind, { h: [number, number, number]; mass: number
   campcot: { h: [0.36, 0.23, 0.96], mass: 8, hp: 40, mat: 'fabric' },
   bleacher: { h: [1.45, 0.62, 0.6], mass: 160, hp: 240, mat: 'wood', hold: 'fixed' },
   hoop: { h: [0.42, 1.24, 0.5], mass: 140, hp: 220, mat: 'metal', hold: 'fixed' },
+  trolley: { h: [0.27, 0.48, 0.45], mass: 18, hp: 70, mat: 'metal', roll: 0.05 }, planter: { h: [0.6, 0.36, 0.6], mass: 260, hp: 220, mat: 'concrete', hold: 'fixed' }, mallbench: { h: [0.85, 0.24, 0.27], mass: 70, hp: 140, mat: 'wood', hold: 'fixed' },
+  kiosk: { h: [0.95, 0.95, 0.6], mass: 190, hp: 260, mat: 'wood', hold: 'fixed' }, mannequin: { h: [0.2, 0.86, 0.17], mass: 12, hp: 35, mat: 'wood' }, arcade: { h: [0.34, 0.88, 0.4], mass: 120, hp: 160, mat: 'wood', hold: 'fixed' }, treadmill: { h: [0.4, 0.62, 0.85], mass: 95, hp: 160, mat: 'metal', hold: 'slow' }, screen: { h: [3.4, 1.15, 0.08], mass: 120, hp: 120, mat: 'fabric', hold: 'fixed' },
   hoserack: { h: [0.7, 0.9, 0.25], mass: 90, hp: 150, mat: 'metal', hold: 'fixed' },
   pram: { h: [0.26, 0.48, 0.42], mass: 11, hp: 35, mat: 'fabric', roll: 0.08 },
   bike: { h: [0.2, 0.5, 0.82], mass: 13, hp: 60, mat: 'metal' },
@@ -175,7 +178,7 @@ export class Sim {
   pages = new Paged(1);
   /** Build new tiles as players near them. Off on clients (the server says which) and on the co-op server (the room times it). */
   autoTiles = false;
-  private endless = false;
+  endless = false;
 
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;

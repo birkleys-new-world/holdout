@@ -55,6 +55,15 @@ export function riverOf(seed: number, i: number) {
   const side = hash01(seed, i, 0, 2) < 0.5 ? -1 : 1, p1 = hash01(seed, i, 0, 3) * 6.3, p2 = hash01(seed, i, 0, 4) * 6.3, p3 = hash01(seed, i, 0, 5) * 6.3;
   return { side, x: (z: number) => i * TILE + side * 150 + 18 * Math.sin(z / 83 + p1) + 8 * Math.sin(z / 31 + p2), w: (z: number) => 17 + 5 * Math.sin(z / 57 + p3) };
 }
+/** Where this world's one mall is: which tile, two out from the start, where the highways cross there, and on which side of them it stands. */
+export function mallOf(seed: number) {
+  const l: { i: number; j: number; o: number }[] = []; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (Math.max(Math.abs(i), Math.abs(j)) === 2 && !riverOf(seed, i)) l.push({ i, j, o: hash01(seed, i, j, 31) + (['taiga', 'bog'].includes(regionOf(seed, i, j)) ? 0 : 1) });
+  const { i, j } = l.reduce((a, q) => q.o < a.o ? q : a), h = (n: number) => hash01(seed, i, j, n), sx = h(32) < 0.5 ? -1 : 1, sz = h(33) < 0.5 ? -1 : 1, long = h(34) < 0.5, [hx, hz] = long ? [MALL.half[0], MALL.half[1]] : [MALL.half[1], MALL.half[0]];
+  const tx = i * TILE - sx * Math.round(30 + h(35) * 20), tz = j * TILE - sz * Math.round(30 + h(36) * 20), face: 'n' | 's' | 'e' | 'w' = long ? (sz > 0 ? 'n' : 's') : sx > 0 ? 'w' : 'e';
+  return { i, j, tx, tz, face, x: tx + sx * (hx + 6), z: tz + sz * (hz + 6), hx, hz };
+}
+/** half: its land, in metres: across the front and from front to back. */
+export const MALL = { half: [66, 48] as [number, number] };
 export function regionOf(seed: number, i: number, j: number): Region {
   if (!i && !j) return 'home';
   if (riverOf(seed, i)) return 'river';

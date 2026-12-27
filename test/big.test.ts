@@ -13,7 +13,7 @@ import { spawnZombie } from '../src/sim/zombies.ts';
 import { cellAt, cellX, cellZ, idx } from '../src/sim/structures.ts';
 
 await RAPIER.init();
-const KINDS = Object.keys(BIG) as BigKind[], find = (sim: Sim, kind: BigKind) => sim.map.buildings.filter(b => b.kind === kind);
+const KINDS = (Object.keys(BIG) as BigKind[]).filter(k => k !== 'mall') /* test/mall.test.ts */, find = (sim: Sim, kind: BigKind) => sim.map.buildings.filter(b => b.kind === kind);
 const open = (seed = 4) => {
   const sim = new Sim(seed), p = sim.addPlayer(1), quiet = () => { for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); };
   const run = (secs: number, i: Partial<PlayerInput> = {}) => { for (let n = Math.max(1, Math.round(secs * 60)); n > 0; n--) sim.step(new Map([[1, { ...emptyInput(), ...i }]])); }; sim.dev.god = true; quiet(); return { sim, p, run, quiet };
@@ -51,7 +51,7 @@ test('a big building is worth the trip but no gold mine', () => { for (const kin
 } });
 
 for (const kind of KINDS) test(kind === 'firestation' ? 'the tower of the fire station can be climbed from the street to the lookout' : `both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
-  const top = { hospital: 3, apartments: 4, school: 2, firestation: 4 }[kind];
+  const top = { hospital: 3, apartments: 4, school: 2, firestation: 4, mall: 2 }[kind];
   for (const seed of [4, 6]) {
     const { sim, p, run, quiet } = open(seed), b = sim.floors.list.find(q => q.kind === kind)!; assert.equal(b.floors, top); assert.equal(b.top, top); assert.equal(b.stairs.length, kind === 'firestation' ? top : top * 2 - 1);
     const walk = (s: Stairs) => ({ mx: s.axis === 'x' ? -s.dir : 0, mz: s.axis === 'z' ? s.dir : 0 });

@@ -11,7 +11,7 @@ import { layTown } from './towns.ts';
 import { drawBig, frame, isBig, type Big, type BigKind } from './plans.ts';
 import { chooseFields, inside, sow } from './fields.ts';
 import type { Sown } from './plants.ts';
-import { hash01, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
+import { hash01, MALL, mallOf, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
 
 /** Ground types stored per half-metre cell. 4 to 6 are indoors. */
 export const GROUND = { grass: 0, road: 1, dirt: 2, lot: 3, wood: 4, tile: 5, concrete: 6, forest: 7, field: 8, tundra: 9, bog: 10, water: 11, gravel: 12 };
@@ -53,6 +53,7 @@ const BIGS: Record<BigKind, { half: [number, number]; back: number; near: number
   apartments: { half: [23, 20], back: 9.5, near: 70, odds: 0.45, ext: 'concrete', tints: [0xcfc7b4, 0xbfc4bd, 0xc9bba6, 0xb9bfc6], roof: 0x55524c, name: 'Жилой дом [Apartment block]' },
   school: { half: [29, 25], back: -1, near: 80, odds: 0.35, ext: 'brick', tints: [0xd8c9b4, 0xc9a48c, 0xcfc3a8], roof: 0x5a564f, name: 'Школа [School]' },
   firestation: { half: [18, 17], back: 7, near: 45, odds: 0.5, ext: 'brick', tints: [0xd2a08c, 0xcdb39a, 0xc48f7c], roof: 0x55534e, name: 'Пожарная часть [Fire station]' },
+  mall: { half: MALL.half, back: 22, near: 0, odds: 0, ext: 'concrete', tints: [0xd6cfc0, 0xcfd2d0, 0xd8c8b0], roof: 0x5d5f5e, name: 'Торговый центр [Northern Lights Mall]' }, // there is one, and mallOf says where
 };
 const ROOFS = { gable: [0x4a3b34, 0x3e4347, 0x5a3a30, 0x45483c], flat: [0x4d4f4e, 0x5a5751, 0x3f4448] };
 const CARS = [0x7d2f2a, 0x4a5a63, 0x8a8468, 0x35523f, 0x55606e, 0x9a9a94, 0x2d2f33];
@@ -278,6 +279,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     sim.st.build(s.spec, r.pick(B.tints), roof); for (const w of s.wins) sim.st.boarded(sim.st.addWindow(w.cells, w.axis), w.nails); for (const d of s.doors) sim.st.addDoor(d.cells, d.axis, d.mat, d.lock, d.nails, d.roll, d.up); fill(roof.x0, roof.z0, roof.x1, roof.z1, kind === 'hospital' ? GROUND.tile : kind === 'firestation' ? GROUND.concrete : GROUND.wood);
     const b: Building = { kind, x0: roof.x0, z0: roof.z0, x1: roof.x1, z1: roof.z1, plan }; W.buildings.push(b); claim((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.x1 - b.x0) / 2 + 1, (b.z1 - b.z0) / 2 + 1);
     let rich = false; const F = new Furnisher({ r, tile: q => fill(q.x0 / 2, q.z0 / 2, q.x1 / 2 + 0.5, q.z1 / 2 + 0.5, GROUND.tile), keep: s.keep, ways: s.ways, prop, box: (c, x, z, yaw) => { const o = box(c, x, z, yaw); if (c === 'bench') o.searched = true; if (plan.taken && r.next() < plan.taken && !rich) o.items.length = 0; } });
+    for (const p of plan.sheets[0].hold ?? []) for (let v = p.z0; v <= p.z1; v++) for (let u = p.x0; u <= p.x1; u++) F.used.add(idx(u, v));
+    for (const m of plan.sheets[0].marks) if (m.tag === 'fountain' || m.tag === 'tree') { const h = m.tag === 'tree' ? 1.35 : 1.9; thing(m.tag === 'tree' ? 'malltree' : 'fountain', (m.x0 + m.x1 + 1) / 4, (m.z0 + m.z1 + 1) / 4, 0, [[h, 0.28, h, 0.28]], 'concrete'); }
     for (const m of plan.sheets[0].marks) if (m.tag === 'truck' || m.tag === 'pole') { // stood here before anything else
       const x = (m.x0 + m.x1 + 1) / 4, z = (m.z0 + m.z1 + 1) / 4, yaw = face === 's' ? 0 : face === 'n' ? Math.PI : face === 'e' ? Math.PI / 2 : -Math.PI / 2; for (let v = m.z0 - 2; v <= m.z1 + 2; v++) for (let u = m.x0 - 2; u <= m.x1 + 2; u++) { s.keep.add(idx(u, v)); if (u >= m.x0 && u <= m.x1 && v >= m.z0 && v <= m.z1) F.used.add(idx(u, v)); }
       if (m.tag === 'pole') thing('pole', x, z, 0, [[0.05, 1.3, 0.05, 1.3]]); else {
@@ -310,8 +313,9 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   };
 
   // --- layout ----------------------------------------------------------------------------------------------
-  let tx = OX + Math.round(r.range(-70, 70)); const tz = OZ + Math.round(r.range(-70, 70));
+  let tx = OX + Math.round(r.range(-70, 70)), tz = OZ + Math.round(r.range(-70, 70));
   if (rv) tx = OX - rv.side * Math.round(25 + Math.abs(tx - OX) * 0.4); // the town keeps to its own bank
+  const mall = home0 ? null : mallOf(seed), malled = !!mall && mall.i === ti && mall.j === tj; if (malled) { tx = mall!.tx; tz = mall!.tz; } // in place of a town
   if (rv) { // a braided river with gravel bars, and an oxbow lake or two
     for (let z = OZ - 256; z < OZ + 256; z += 0.5) {
       const c = rv.x(z), w = rv.w(z), bank = 3 + 3 * Math.sin(z / 23) ** 2;
@@ -340,11 +344,11 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     for (let u = -256; u <= 256; u += 6) { const t = u + (s ? OZ : OX), d = clamp((Math.abs(t - along) - flat) / 90, 0, 1), o = d * d * (3 - 2 * d) * (A * Math.sin(t / 62 + p1) + 12 * Math.sin(t / 27 + p2)); pts.push(s ? { x: c + o, z: t } : { x: t, z: c + o }); }
     return pts;
   };
-  const hwX = home0 ? wander(tz, tx, 0, 78) : link(cross(true, ti, tj), cross(true, ti + 1, tj), tz, tx, 0, 78);
-  const hwZ = home0 ? wander(tx, tz, 1, 70) : link(cross(false, tj, ti), cross(false, tj + 1, ti), tx, tz, 1, 70);
+  const hwX = home0 ? wander(tz, tx, 0, 78) : link(cross(true, ti, tj), cross(true, ti + 1, tj), tz, tx, 0, malled ? 160 : 78);
+  const hwZ = home0 ? wander(tx, tz, 1, 70) : link(cross(false, tj, ti), cross(false, tj + 1, ti), tx, tz, 1, malled ? 160 : 70);
   road(hwX, 8, true); road(hwZ, 8, true);
   const highway = [...hwX, ...hwZ];
-  const town = !RG || RG.town;
+  const town = !malled && (!RG || RG.town);
 
   if (town) poi('town', r.pick(TOWNS), tx, tz, 80);
   if (town) layTown({
@@ -370,6 +374,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     }
     return null;
   };
+  if (malled) claim(mall!.x, mall!.z, mall!.hx + 4, mall!.hz + 4);
   if (!RG) {
     seek('military', 27, 23, { min: 150 }) ?? seek('military', 27, 23, { min: 110 });
     for (let i = 0; i < 2; i++) seek('gas', 14, 11, { near: 34 });
@@ -381,7 +386,9 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
   } else for (const [k, n, hx, hz, o] of RG.places) for (let i = 0; i < n; i++) if (k !== 'military' || r.next() < 0.6) seek(k, hx, hz, o);
   // The big buildings look for room once everything else has some, with dice of their own.
   const big1: { kind: BigKind; hx: number; hz: number; x: number; z: number; face: Side; r: Rng }[] = [];
+  if (malled) big1.push({ kind: 'mall', hx: mall!.hx, hz: mall!.hz, x: mall!.x, z: mall!.z, face: mall!.face, r: new Rng(tileSeed(rs, 7, 977)) });
   if (town) for (const kind of Object.keys(BIGS) as BigKind[]) {
+    if (kind === 'mall') continue;
     const B = BIGS[kind], was = r, own = new Rng(tileSeed(rs, 7, kind.length * 31 + kind.charCodeAt(0))); r = own; if (home0 || r.next() < B.odds) for (const near of [B.near, 130, undefined]) {
       const face = r.pick(['n', 's', 'e', 'w'] as Side[]), side = face === 'e' || face === 'w', [a, b] = B.half, p = seek(kind, side ? b : a, side ? a : b, { near }); if (!p) continue; places.pop(); big1.push({ ...p, kind, face, r: own }); break;
     }
@@ -535,7 +542,7 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     const lot = (u0: number, v0: number, u1: number, v1: number, t: number, over = true) => { const a = at(u0, v0), b = at(u1, v1); fill(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), t, over); }, [HU, HV] = B.half, top = at(0, HV - 1), t = highway.reduce((a, b) => Math.hypot(a.x - top.x, a.z - top.z) < Math.hypot(b.x - top.x, b.z - top.z) ? a : b), L = Math.hypot(t.x - top.x, t.z - top.z), n = Math.ceil(L / 1.5);
     for (let i = 0; i <= n; i++) disc(top.x + (t.x - top.x) * i / Math.max(1, n), top.z + (t.z - top.z) * i / Math.max(1, n), 3, GROUND.lot, false); W.roads.push({ pts: [top, { x: t.x, z: t.z }], width: 6, paved: false });
     const c = at(0, -B.back), h = big(p.kind, c.x, c.z, face), wall = Math.abs((h.b.plan!.door.x - x) * f[0] + (h.b.plan!.door.z - z) * f[1]); lot(-HU + 0.5, p.kind === 'school' ? wall - 21 : -HV + 0.5, HU - 0.5, wall, GROUND.dirt, false); if (p.kind !== 'apartments') lot(-HU + 1, wall, HU - 1, HV - 1, GROUND.lot); else { lot(-HU + 1, wall, HU - 1, wall + 7, GROUND.lot); lot(-3, wall, 3, HV - 1, GROUND.lot); }
-    poi(p.kind, B.name, c.x, c.z, 34, true); for (const u of p.kind === 'hospital' ? [-16, 0, 16] : [-15, 15]) { const l = at(u, HV - 1.5); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw: yaw + Math.PI }); }
+    poi(p.kind, B.name, c.x, c.z, p.kind === 'mall' ? 46 : 34, true); for (const u of p.kind === 'mall' ? [-52, -26, 0, 26, 52] : p.kind === 'hospital' ? [-16, 0, 16] : [-15, 15]) { const l = at(u, HV - 1.5); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw: yaw + Math.PI }); }
     if (p.kind === 'hospital') {
       // Which end the ambulances use depends on which way round the plan came out: beside the pair of doors furthest from the middle.
       const er = h.b.plan!.sheets[0].cuts.filter(q => q.kind === 'mdoor').map(q => { const m = q.axis === 'x' ? { x: q.a / 2 + 0.5, z: q.at / 2 } : { x: q.at / 2, z: q.a / 2 + 0.5 }; return { u: (m.x - x) * f[1] - (m.z - z) * f[0], v: (m.x - x) * f[0] + (m.z - z) * f[1] }; }).filter(q => Math.abs(q.v - wall) < 1).reduce((a, q) => Math.abs(q.u) > Math.abs(a.u) ? q : a), e = Math.sign(er.u);
@@ -550,6 +557,13 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
       const f0 = -HV + 1.5, f1 = wall - 22, q0 = at(-HU + 1, f0), q1 = at(HU - 1, f1), c = (f0 + f1) / 2; lawns.push({ x0: Math.min(q0.x, q1.x), z0: Math.min(q0.z, q1.z), x1: Math.max(q0.x, q1.x), z1: Math.max(q0.z, q1.z) }); for (let u = -22; u <= 22; u += 0.5) for (const v of [f0 + 1, f1 - 1]) { const a = at(u, v); disc(a.x, a.z, 1, GROUND.dirt, true); } for (let v = f0 + 1; v <= f1 - 1; v += 0.5) for (const u of [-23, 23]) { const a = at(u, v); disc(a.x, a.z, 1, GROUND.dirt, true); } // the running track
       for (const s of [-1, 1]) put('goal', s * 19.5, c, -s * Math.PI / 2, [[1.8, 0.95, 0.4, 0.95]]); { const m = at(0, c); pop(m.x, m.z, 5, 6, { crawler: 0.2 }); const y = at(0, HV - 7); pop(y.x, y.z, 6, 10, { crawler: 0.15 }); }
       rail(-HU + 0.5, HV - 0.5, HU - 0.5, HV - 0.5, 0); rail(-HU + 0.5, -HV + 0.5, HU - 0.5, -HV + 0.5, e * 12); for (const s of [-1, 1]) rail(s * (HU - 0.5), -HV + 1, s * (HU - 0.5), HV - 1);
+    } else if (p.kind === 'mall') { // rows and rows of parking, most of it as people left it
+      const put = (look: string, u: number, v: number, t: number, boxes: number[][], mat: Mat = 'metal') => { const a = at(u, v); thing(look, a.x, a.z, yaw + t, boxes, mat); };
+      for (const [i, v] of [14, 19.4, 32, 37.4].entries()) for (let n = -5; n <= 5; n++) { if (!n && i % 2 === 0) continue; put('parking', n * 11.2, wall + v, 0, []); for (let q = -2; q < 2; q++) if (r.next() < (i < 2 ? 0.34 : 0.2)) { const a = at(n * 11.2 + (q + 0.5) * 2.8, wall + v); car(a.x, a.z, yaw + r.range(-0.06, 0.06) + (r.next() < 0.5 ? Math.PI : 0), undefined, 2.6); } }
+      for (const u of [-52, -26, 26, 52]) { const l = at(u, wall + 16.7); W.lamps.push({ x: l.x, y: 6, z: l.z, kind: 'street', yaw }); } for (const u of [-39, 39]) put('trolleybay', u, wall + 16.7, 0, [[1.3, 0.55, 0.05, 0.55, -0.9], [1.3, 0.55, 0.05, 0.55, 0.9]]);
+      for (let i = 0; i < 16; i++) { const a = at(r.range(-HU + 6, HU - 6), wall + r.range(2, 42)); if (!sim.st.solid.has(cellAt(a.x, a.z))) prop('trolley', a.x, a.z, r.range(0, 6)); } const e = r.sign();
+      put('mallsign', e * 9, HV - 3, 0, [[1.5, 3, 0.25, 3]]); put('bus', -e * 20, wall + 5.5, Math.PI / 2 + 0.05, [[1.22, 1.4, 4.1, 1.4]]); for (const u of [-16, -9, 9, 16]) put('parkbench', u, wall + 1, 0, [[0.9, 0.42, 0.28, 0.42]], 'wood'); for (const s of [-1, 1]) for (const v of [-34, -30]) put('dumpster', s * (HU - 3), v, Math.PI / 2, [[0.95, 0.65, 0.6, 0.65]]);
+      for (const s of [-1, 1]) lot(s * 60, -HV + 1, s * (HU - 1), wall, GROUND.lot); for (const u of [-42, -14, 14, 42]) { const m = at(u, wall + 20); pop(m.x, m.z, 9, 15, { crawler: 0.15, runner: 0.05 }); }
     } else if (p.kind === 'firestation') { // the apron, kept clear for the engines
       const e = r.sign(), put = (look: string, u: number, v: number, t: number, boxes: number[][], mat: Mat = 'metal') => { const a = at(u, v); thing(look, a.x, a.z, yaw + t, boxes, mat); };
       put('flagpole', e * 16, wall + 3, 0, [[0.1, 3, 0.1, 3]]); put('hydrant', -e * 16.5, HV - 2, 0, [[0.16, 0.4, 0.16, 0.4]]); put('parkbench', e * 13, wall + 1, 0, [[0.9, 0.42, 0.28, 0.42]], 'wood'); put('dumpster', -e * 16, wall + 2, Math.PI / 2, [[0.95, 0.65, 0.6, 0.65]]);

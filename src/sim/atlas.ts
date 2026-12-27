@@ -5,7 +5,7 @@ import { flat } from './levels.ts';
 import { Rng } from './rng.ts';
 import type { Sim } from './sim.ts';
 import { cellAt } from './structures.ts';
-import { TILE, tileKey, tileOf, tileSeed } from './tiles.ts';
+import { mallOf, TILE, tileKey, tileOf, tileSeed } from './tiles.ts';
 import { GROUND, type Poi } from './worldgen.ts';
 
 export const MARKS = { home: 'Home', stash: 'Stash', bench: 'Workbench', power: 'Generator', garage: 'Garage', meet: 'Meeting point', loot: 'Loot', danger: 'Danger', pin: 'Marker' } as const;
@@ -16,7 +16,7 @@ export interface Mark { id: number; kind: MarkKind; name: string; x: number; z: 
 /** A road sign, and the places it names. */
 export interface Sign { id: number; x: number; z: number; places: number[] }
 export interface AtlasWire { marks: Mark[]; cross: [building: number, on: 0 | 1][]; hints: number[]; maps: number[] }
-export const ATLAS = { marks: 40, name: 20, /** one in this many boxes indoors has a paper map in it */ maps: 130, /** metres a sign can be read from */ read: 4.5, signs: 7 };
+export const ATLAS = { marks: 40, name: 20, /** one in this many boxes indoors has a paper map in it */ maps: 130, /** boxes on each tile with a flyer for the mall in them */ flyers: 4, /** metres a sign can be read from */ read: 4.5, signs: 7 };
 export const markName = (s: unknown) => String(s ?? '').replace(/[^\p{L}\p{N} _.,!?'-]/gu, '').trim().slice(0, ATLAS.name);
 const WINDS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const windOf = (dx: number, dz: number) => WINDS[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
@@ -30,7 +30,7 @@ export class Atlas {
   /** Goes up with every change, so the server knows to send it. */
   ver = 0;
   /** The boxes in each building, by its number in sim.map.buildings, and the boxes with a paper map in them. */
-  private inside: number[][] = []; private holding = new Set<number>();
+  private inside: number[][] = []; private holding = new Set<number>(); /** boxes with a flyer in them */ private flyers = new Set<number>();
   private sim: Sim; private nextId = 1;
   constructor(sim: Sim) { this.sim = sim; }
 
@@ -40,6 +40,7 @@ export class Atlas {
     for (let id = t.c; id < t.c1; id++) { const c = sim.containers[id], x = flat(c.x); for (let k = from; k < B.length; k++) { const b = B[k]; if (x > b.x0 && x < b.x1 && c.z > b.z0 && c.z < b.z1) { if (c.kind !== 'bench') this.inside[k].push(id); break; } } }
     const r = new Rng(tileSeed(sim.seed, t.i, t.j) ^ 0x51f15e), boxes = this.inside.slice(from).flat(), left = boxes.slice();
     for (let n = Math.ceil(boxes.length / ATLAS.maps); n > 0 && left.length; n--) this.holding.add(left.splice(r.int(left.length), 1)[0]);
+    const f = new Rng(tileSeed(sim.seed, t.i, t.j) ^ 0x3a11f1), m = mallOf(sim.seed); if (m.i !== t.i || m.j !== t.j) for (let n = 0; n < ATLAS.flyers && left.length; n++) this.flyers.add(left.splice(f.int(left.length), 1)[0]);
     this.post(t, pois, r);
   }
   /** Signs stand beside roads, well apart, and name what is within walking distance. Not camps, and nothing worth keeping quiet about. */
@@ -68,7 +69,13 @@ export class Atlas {
   }
   /** The auth copy only: a box was searched. Was there a paper map in it? Of this area, or the nearest one we have none of. */
   searched(id: number) {
-    if (!this.holding.delete(id)) return false; const c = this.sim.containers[id]; return this.paper(flat(c.x), c.z);
+    if (this.flyers.delete(id)) this.flyer(this.sim.containers[id]); if (!this.holding.delete(id)) return false; const c = this.sim.containers[id]; return this.paper(flat(c.x), c.z);
+  }
+  /** A flyer that says where the mall is. It may be so far off that the land there is not built yet, so it goes on the map as a marker. */
+  flyer(c: { x: number; z: number }) {
+    const m = mallOf(this.sim.seed), P = this.sim.map.pois.find(q => q.kind === 'mall'), name = 'Northern Lights Mall'; if (P?.known || this.marks.some(q => q.name === name)) return;
+    const room = this.marks.length < ATLAS.marks; if (room) this.marks.push({ id: this.nextId++, kind: 'loot', name, x: m.x, z: m.z, p: 0 }); this.ver++;
+    const dx = m.x - flat(c.x), dz = m.z - c.z; for (const p of this.sim.players.values()) this.sim.emit({ t: 'msg', p: p.id, text: `Flyer: ${name}, ${Math.round(Math.hypot(dx, dz) / 50) * 50} m ${windOf(dx, dz)}.${room ? ' Marked on the map (M)' : ''}` });
   }
   paper(x: number, z: number) {
     const far = (t: { i: number; j: number }) => Math.max(Math.abs(t.i - tileOf(x)), Math.abs(t.j - tileOf(z))) * 1e4 + Math.hypot(t.i * TILE - x, t.j * TILE - z);

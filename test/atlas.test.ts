@@ -113,7 +113,7 @@ test('bad map commands from a client are dropped', () => {
 test('friends share markers, Xs and hints, late joiners too', () => {
   const { net } = game(2), [a, b] = net.bots, A = net.sim.atlas, l = A.boxesIn(0);
   a.input = { cmds: [{ c: 'mark', id: 0, kind: 'home', name: 'Base', x: 5, z: 6 }, { c: 'cross', b: 2, on: true }] }; for (const i of l) search(net.sim, i); A.paper(0, 0); net.run(1);
-  const same = (s: Sim) => { assert.deepEqual(s.atlas.wire(), A.wire()); assert.ok(s.atlas.hasX(0) && s.atlas.hasX(2)); assert.equal(s.atlas.marks[0]?.name, 'Base'); assert.ok(s.map.pois.some(q => s.atlas.hinted(q))); }; same(a.rep.sim); same(b.rep.sim);
+  const same = (s: Sim) => { assert.deepEqual(s.atlas.wire(), A.wire()); assert.ok(s.atlas.hasX(0) && s.atlas.hasX(2)); assert.ok(s.atlas.marks.some(m => m.name === 'Base')); assert.ok(s.map.pois.some(q => s.atlas.hinted(q))); }; same(a.rep.sim); same(b.rep.sim);
   b.input = { cmds: [{ c: 'cross', b: 0, on: false }] }; net.run(1); assert.ok(!a.rep.sim.atlas.hasX(0) && !A.hasX(0)); b.input = { cmds: [{ c: 'cross', b: 0, on: true }] }; net.run(1);
   const c = net.join('P3'); net.run(2); same(c.rep.sim); assert.equal(fingerprint(c.rep.sim), fingerprint(net.sim)); assert.deepEqual(c.rep.sim.atlas.signs, A.signs);
 });

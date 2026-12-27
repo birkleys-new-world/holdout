@@ -66,14 +66,14 @@ export const FROM_PROPS: Record<PropKind, Bill> = {
   sofa: { cloth: 3, plank: 1, nails: 2 }, bed: { cloth: 3, scrap: 1, plank: 1 }, barrel: { scrap: 3 }, wreck: { scrap: 6 },
   dbed: { cloth: 4, scrap: 1, plank: 2 }, toilet: { scrap: 1 }, basin: { scrap: 1 }, bath: { scrap: 3 }, coffee: { plank: 2, nails: 2 }, armchair: { cloth: 2, plank: 1, nails: 2 }, plant: { plank: 1 }, hay: { cloth: 1 },
   hbed: { scrap: 3, cloth: 2 }, gurney: { scrap: 2, cloth: 1 }, wheelchair: { scrap: 2, cloth: 1 }, ivstand: { scrap: 1 }, divider: { cloth: 2, scrap: 1 }, optable: { scrap: 4 }, scanner: { scrap: 8 }, counter: { plank: 4, nails: 4 }, seats: { scrap: 2 }, labbench: { plank: 3, scrap: 1 }, coldroom: { scrap: 6 }, vent: { scrap: 5 }, pram: { scrap: 1, cloth: 1 }, bike: { scrap: 2 }, piano: { plank: 5, nails: 6 }, cot: { plank: 2, cloth: 1 }, mattress: { cloth: 3 },
-  schooldesk: { plank: 1, scrap: 1 }, blackboard: { plank: 3, nails: 2 }, lockers: { scrap: 4 }, lunchtable: { plank: 4, nails: 4 }, campcot: { cloth: 2, scrap: 1 }, bleacher: { plank: 6, nails: 8 }, hoop: { scrap: 4 }, hoserack: { cloth: 4, scrap: 2 },
+  schooldesk: { plank: 1, scrap: 1 }, blackboard: { plank: 3, nails: 2 }, lockers: { scrap: 4 }, lunchtable: { plank: 4, nails: 4 }, campcot: { cloth: 2, scrap: 1 }, bleacher: { plank: 6, nails: 8 }, hoop: { scrap: 4 }, hoserack: { cloth: 4, scrap: 2 }, trolley: { scrap: 2 }, planter: { scrap: 1 }, mallbench: { plank: 3, nails: 2 }, kiosk: { plank: 4, nails: 4, scrap: 1 }, mannequin: { cloth: 1 }, arcade: { plank: 2, scrap: 3 }, treadmill: { scrap: 4 }, screen: { cloth: 6, plank: 2 },
 };
 const FROM_BOXES: Partial<Record<ContainerKind, Bill>> = {
   cabinet: { plank: 3, nails: 5 }, cupboard: { plank: 3, nails: 5 }, dresser: { plank: 3, nails: 5 }, wardrobe: { plank: 5, nails: 6 }, crate: { plank: 3, nails: 4 },
   fridge: { scrap: 4 }, medcab: { scrap: 2 }, locker: { scrap: 3 }, toolbox: { scrap: 3, nails: 6 }, goods: { scrap: 3 }, gunlocker: { scrap: 5 }, ammobox: { scrap: 2 },
   duffel: { cloth: 2 }, airdrop: { scrap: 5, cloth: 3 }, bench: { plank: 4, nails: 4 },
   nightstand: { plank: 2, nails: 2 }, desk: { plank: 3, nails: 4 }, bookcase: { plank: 4, nails: 4 }, tvstand: { plank: 2, scrap: 1 }, filing: { scrap: 3 }, stove: { scrap: 4 }, sink: { scrap: 2, plank: 1 }, washer: { scrap: 4 },
-  bin: { scrap: 1 }, register: { plank: 2, scrap: 1 }, cooler: { scrap: 4 }, vending: { scrap: 5 }, mailbox: { scrap: 1 }, medcart: { scrap: 2 }, postboxes: { scrap: 3 }, backpack: { cloth: 1 }, reliefbox: { plank: 2, nails: 3 }, gearrack: { plank: 2, cloth: 2 }, medshelf: { scrap: 3 },
+  bin: { scrap: 1 }, register: { plank: 2, scrap: 1 }, cooler: { scrap: 4 }, vending: { scrap: 5 }, mailbox: { scrap: 1 }, medcart: { scrap: 2 }, postboxes: { scrap: 3 }, backpack: { cloth: 1 }, reliefbox: { plank: 2, nails: 3 }, gearrack: { plank: 2, cloth: 2 }, clothesrack: { cloth: 3, scrap: 1 }, display: { scrap: 1, plank: 1 }, toolshelf: { plank: 3, nails: 2 }, sportrack: { plank: 3, nails: 2 }, medshelf: { scrap: 3 },
 };
 /** What an emptied container can be broken down into, if anything. */
 export const strippable = (c: Container): Bill | undefined => c.searched && !c.gone && !c.items.length ? FROM_BOXES[c.kind] : undefined;

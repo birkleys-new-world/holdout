@@ -20,7 +20,7 @@ import { DOOR_H, WINDOW_Y, type Door, type Window } from './structs.ts';
 import { blockTexture, noiseNormal, roofTexture } from './textures.ts';
 
 const MATS = Object.keys(MATERIALS).filter(m => m !== 'glass') as Mat[];
-const IN = 42, OUT = 60; // metres from the camera focus to a chunk's edge
+const REACH = { in: 42, out: 60, n: 2 }, WIDE = { in: 84, out: 100, n: 4 }; // metres from the camera focus to a chunk's edge, and how many chunks that is; the second for the view from above
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface RoofView { r: Roof; m: THREE.Mesh; mat: THREE.MeshStandardMaterial; k: number }
@@ -42,6 +42,11 @@ const LOOKS: Record<string, () => THREE.BufferGeometry> = {
     for (let z = -3.3; z < 2; z += 0.36) k.cyl(0.02, 0.02, 0.74, 0, 2.33, z, C, 0, 0, Math.PI / 2, 6); k.cyl(0.32, 0.32, 0.5, 0.75, 2.3, -2.9, 0x8a3a2e, 0, 0, Math.PI / 2, 14); for (let i = 0; i < 6; i++) k.box(0.34, 0.09, 0.02, -0.85 + i * 0.34, 0.86, -3.62, i % 2 ? W : R);
     return k.box(1.9, 0.95, 0.03, 0, 1.55, -3.61, 0x8d938f).cyl(0.08, 0.08, 0.14, -0.4, 1.1, -3.66, 0xb0893f, Math.PI / 2).cyl(0.08, 0.08, 0.14, 0.4, 1.1, -3.66, 0xb0893f, Math.PI / 2).build(); },
   pole: () => new Kit().cyl(0.045, 0.045, 4.75, 0, 2.375, 0, 0xb0893f, 0, 0, 0, 12).cyl(0.42, 0.46, 0.07, 0, 0.035, 0, 0x2b2e30, 0, 0, 0, 16).cyl(0.09, 0.09, 0.05, 0, 0.09, 0, 0x8a6a30).build(),
+  parking: () => { const k = new Kit().box(11.2, 0.008, 0.09, 0, 0.01, -2.55, 0x9a978a); for (let i = -2; i <= 2; i++) k.box(0.1, 0.008, 5, i * 2.8, 0.01, 0, 0xa5a294); return k.build(); },
+  trolleybay: () => { const k = new Kit(); for (const a of [-1, 1]) { k.cyl(0.03, 0.03, 2.6, 0, 1, a * 0.9, 0x9aa09e, 0, 0, Math.PI / 2, 8).cyl(0.03, 0.03, 2.6, 0, 0.5, a * 0.9, 0x9aa09e, 0, 0, Math.PI / 2, 8); for (const b of [-1.28, 0, 1.28]) k.cyl(0.03, 0.03, 1, b, 0.5, a * 0.9, 0x9aa09e, 0, 0, 0, 8); } return k.box(0.5, 0.4, 0.03, -1.28, 1.5, -0.9, 0x3f6a86, 0, Math.PI / 2).cyl(0.025, 0.025, 1.6, -1.28, 0.8, -0.9, 0x9aa09e).build(); },
+  mallsign: () => { const k = new Kit(); for (const a of [-1, 1]) k.box(0.28, 6.4, 0.28, a * 1.3, 3.2, 0, 0x5d656a); k.box(3.4, 1.5, 0.4, 0, 5.4, 0, 0x2f5560).box(3.5, 0.12, 0.46, 0, 6.2, 0, 0xc4bba4).box(3.5, 0.12, 0.46, 0, 4.6, 0, 0xc4bba4); for (const s of [-1, 1]) { for (let i = 0; i < 5; i++) k.box(0.16, 0.5 + (i % 3) * 0.22, 0.03, -0.9 + i * 0.32, 5.35, s * 0.215, [0x8fbf9f, 0x7fb0b0, 0xa8c890][i % 3], 0, 0, 0.12); k.box(0.7, 0.12, 0.03, 0.95, 5.6, s * 0.215, 0xd8d3bf).box(0.7, 0.08, 0.03, 0.95, 5.3, s * 0.215, 0xd8d3bf); for (let i = 0; i < 3; i++) k.box(2.3, 0.42, 0.16, 0, 3.9 - i * 0.55, 0, [0x8a3a30, 0xb09a4e, 0x3f5a6a][i]).box(1.4, 0.12, 0.02, -0.2, 3.9 - i * 0.55, s * 0.09, 0xc9c0a8); } return k.build(); },
+  fountain: () => { const k = new Kit().cyl(1.85, 1.95, 0.5, 0, 0.25, 0, 0x8f8c80, 0, 0, 0, 28).cyl(1.6, 1.6, 0.03, 0, 0.5, 0, 0x2c3a35, 0, 0, 0, 28).cyl(0.22, 0.34, 0.9, 0, 0.7, 0, 0x9c998c).cyl(0.75, 0.3, 0.16, 0, 1.18, 0, 0x9c998c, 0, 0, 0, 20).cyl(0.66, 0.66, 0.02, 0, 1.265, 0, 0x3a463c, 0, 0, 0, 20).cyl(0.08, 0.13, 0.4, 0, 1.45, 0, 0x9c998c), r = new Rng(47); k.ring(1.75, 0.07, 0, 0.52, 0, 0xa5a294, Math.PI / 2); for (let i = 0; i < 16; i++) { const a = r.range(0, 6.28), d = r.range(0.45, 1.5); k.box(r.range(0.05, 0.16), 0.01, r.range(0.05, 0.14), Math.sin(a) * d, 0.522, Math.cos(a) * d, r.pick([0xb09a55, 0x6b5a34, 0xc4c0b0]), 0, a); } return k.build(); },
+  malltree: () => { const k = new Kit().cyl(1.35, 1.35, 0.5, 0, 0.25, 0, 0x8f8c80, 0, 0, 0, 20).cyl(1.2, 1.2, 0.03, 0, 0.5, 0, 0x33291e, 0, 0, 0, 20).cyl(0.07, 0.12, 2.6, 0, 1.75, 0, 0x5a4632, 0.04, 0, 0.05), r = new Rng(53); for (let i = 0; i < 9; i++) { const a = i * 0.7, l = r.range(0.5, 1.1); k.box(0.035, l, 0.035, Math.sin(a) * l * 0.4, 2.5 + (i % 4) * 0.2, Math.cos(a) * l * 0.4, 0x5a4632, 0.9, a); } for (let i = 0; i < 46; i++) { const a = r.range(0, 6.28), d = r.range(0.2, 1.05); k.box(0.16, 0.012, 0.09, Math.sin(a) * d, r.range(2.3, 3.4), Math.cos(a) * d, r.pick([0x7d6f42, 0x8a6a35, 0x5f6a38]), r.range(-1, 1), a, r.range(-1, 1)); } for (let i = 0; i < 18; i++) { const a = r.range(0, 6.28), d = r.range(0.2, 1.7); k.box(0.12, 0.008, 0.08, Math.sin(a) * d, d < 1.2 ? 0.525 : 0.012, Math.cos(a) * d, r.pick([0x7d6f42, 0x8a6a35]), 0, a); } return k.build(); },
   hydrant: () => new Kit().cyl(0.15, 0.17, 0.08, 0, 0.04, 0, 0x7a2a20).cyl(0.11, 0.12, 0.55, 0, 0.34, 0, 0xa0372a).cyl(0.03, 0.13, 0.14, 0, 0.68, 0, 0xa0372a).cyl(0.055, 0.055, 0.36, 0, 0.45, 0, 0xc4bfae, 0, 0, Math.PI / 2).cyl(0.07, 0.07, 0.14, 0, 0.42, 0.14, 0xc4bfae, Math.PI / 2).build(),
   bus: () => { // a short old one: white over orange, front at +z, its door open on the right
     const k = new Kit().round(2.36, 1.1, 8, 0.16, 0, 1.1, 0, 0xb8742e).round(2.3, 1.1, 7.9, 0.2, 0, 2.05, 0, 0xc4bfae).box(2.4, 0.07, 7.9, 0, 1.55, 0, 0xc4bfae).box(2.2, 0.2, 7.8, 0, 0.5, 0, 0x33383a).box(2, 0.8, 0.04, 0, 2.05, 3.96, 0x1c282d).box(1.9, 0.6, 0.04, 0, 2.1, -3.96, 0x1c282d).box(1.2, 0.2, 0.05, 0, 2.52, 3.92, 0x2b2320).box(2.3, 0.2, 0.12, 0, 0.62, 4.02, 0x55585a).box(2.3, 0.2, 0.12, 0, 0.62, -4.02, 0x55585a).box(1.1, 0.4, 0.04, 0, 1.05, 4.01, 0x2b2e30);
@@ -320,11 +325,11 @@ export class WorldView {
   update(time: number, dt: number, fx: number, fz: number, dark: number, all = false) {
     const { sim } = this;
     // Chunks: build the nearest missing one, drop those left behind.
-    let best = IN, next: Chunk | null = null;
+    const { in: IN, out: OUT, n: N } = eye.cut < 0 ? REACH : WIDE; let best = IN, next: Chunk | null = null;
     const edge = (c: Chunk) => Math.hypot(Math.max(0, Math.abs(flat(c.x) - fx) - 16), Math.max(0, Math.abs(c.z - fz) - 16));
     this.outer.position.x = fx; this.outer.position.z = fz;
     this.tiles();
-    for (let k = 0; k <= TOP; k++) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) {
+    for (let k = 0; k <= TOP; k++) for (let b = -N; b <= N; b++) for (let a = -N; a <= N; a++) {
       const i = chunkAt(fx + a * 32 + k * OFF, fz + b * 32), c = k ? sim.stream.chunks.get(i) : sim.stream.get(i); if (!c || this.views.has(c.i)) continue;
       const d = edge(c); if (all && d < IN) this.build(c); else if (d < best) { best = d; next = c; }
     }
@@ -340,7 +345,7 @@ export class WorldView {
       for (const o of v.lamps) o.m.visible = sim.floors.floorAt(o.l.x, o.l.z);
     }
     for (const v of this.views.values()) for (const r of v.roofs) { // Roofs lift away as you get close, except from upstairs: from there you look down on your neighbours'.
-      const o = { x0: flat(r.r.x0), x1: flat(r.r.x1), z0: r.r.z0, z1: r.r.z1 }, mine = !!eye.own && Math.abs(eye.own.x0 - o.x0) < 1 && Math.abs(eye.own.z0 - o.z0) < 1, want = r.r.gone || (near(o) && (!eye.level || mine)) ? 0 : 1;
+      const o = { x0: flat(r.r.x0), x1: flat(r.r.x1), z0: r.r.z0, z1: r.r.z1 }, mine = !!eye.own && Math.abs(eye.own.x0 - o.x0) < 1 && Math.abs(eye.own.z0 - o.z0) < 1, want = r.r.gone || (eye.cut < 0 ? near(o) && (!eye.level || mine) : eye.cut < TOP) ? 0 : 1;
       if (r.k === want && r.m.visible === want > 0) continue;
       r.k = all ? want : want > r.k ? Math.min(1, r.k + dt * 3) : Math.max(0, r.k - dt * 4);
       r.m.visible = r.k > 0.01; r.mat.opacity = r.k; r.m.castShadow = r.k > 0.5;

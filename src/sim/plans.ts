@@ -13,12 +13,12 @@ export type Cut = 'door' | 'mdoor' | 'shutter' | 'window' | 'gap' | 'open';
 export interface PlanRoom extends Space { role: Role; /** the dead shut in here, besides those wandering about */ pack?: number; /** nobody has been through it: full loot, where the rest of the building was picked over */ rich?: boolean }
 /** Of a door: locked, or planks across it. Of a window: planks across it. */
 export interface Shut { lock?: boolean; nails?: number; /** a shutter that was left up */ up?: boolean }
-/** Where a staircase stands: against the wall on `side`, the first step at a0. at: that wall, if it is not the outside one. */
-export interface Flight { side: Side; a0: number; dir: 1 | -1; at?: number }
+/** Where a staircase stands: against the wall on `side`, the first step at a0. at: that wall, if it is not the outside one. free: no wall there at all, so it has a rail on both sides (an escalator). */
+export interface Flight { side: Side; a0: number; dir: 1 | -1; at?: number; free?: boolean }
 export interface Sheet {
   walls: { axis: Axis; at: number; a0: number; a1: number; mat: Mat; ext: boolean; /** a parapet: knee high */ low?: boolean }[]; cuts: { axis: Axis; at: number; a: number; n: number; kind: Cut; shut?: Shut }[]; /** spots the dev tools know by name */ marks: (Space & { tag: string })[];
   rooms: PlanRoom[]; /** where corridors meet: nothing stands here */ clear: Space[]; /** stairs from here to the next storey */ up: Flight[]; /** how many of the dead are in here */ zeds: [number, number];
-  /** A tower: the only part of this storey with a floor. */ floor?: Space; /** openings left in the floor, with a pole to slide down */ poles?: Space[]; /** out in the open, on the roof of what is below */ deck?: boolean;
+  /** A tower: the only part of this storey with a floor. */ floor?: Space; /** openings left in the floor, with a pole to slide down */ poles?: Space[]; /** openings you can fall through, over an open hall */ voids?: Space[]; /** where no furniture goes: pillars, openings, round escalators */ hold?: Space[]; /** out in the open, on the roof of what is below */ deck?: boolean;
 }
 /** All of it in cells on the ground, the ground floor first. door: just outside the main entrance, in metres. */
 export interface Big { x0: number; z0: number; x1: number; z1: number; sheets: Sheet[]; door: { x: number; z: number }; /** how much of what there was to find has been taken already, 0 to 1 */ taken: number }
@@ -57,10 +57,10 @@ function turn(s: Sheet, W: number, D: number, X0: number, Z0: number, face: Side
   const line = (axis: Axis, l: number, a0: number, a1: number) => { const q = space(axis === 'x' ? { x0: a0, x1: a1, z0: l, z1: l } : { x0: l, x1: l, z0: a0, z1: a1 }), x = q.z0 === q.z1; return x ? { axis: 'x' as Axis, at: q.z0, a0: q.x0, a1: q.x1 } : { axis: 'z' as Axis, at: q.x0, a0: q.z0, a1: q.z1 }; };
   const flight = (f: Flight): Flight => {
     const wall = f.at ?? (f.side === 'w' || f.side === 'n' ? 0 : f.side === 'e' ? W - 1 : D - 1), cell = (i: number, d: number) => { const a = f.a0 + f.dir * i, w = wall + (f.side === 'w' || f.side === 'n' ? d : -d); return f.side === 'w' || f.side === 'e' ? at(w, a) : at(a, w); };
-    const [x, z] = cell(0, 0), [ix, iz] = cell(0, 1), [nx, nz] = cell(1, 0); return { side: ix > x ? 'w' : ix < x ? 'e' : iz > z ? 'n' : 's', a0: ix === x ? x : z, dir: nx + nz > x + z ? 1 : -1, at: ix === x ? z : x };
+    const [x, z] = cell(0, 0), [ix, iz] = cell(0, 1), [nx, nz] = cell(1, 0); return { side: ix > x ? 'w' : ix < x ? 'e' : iz > z ? 'n' : 's', a0: ix === x ? x : z, dir: nx + nz > x + z ? 1 : -1, at: ix === x ? z : x, ...(f.free ? { free: true } : {}) };
   };
   return {
-    floor: s.floor && space(s.floor), poles: s.poles?.map(space), deck: s.deck,
+    floor: s.floor && space(s.floor), poles: s.poles?.map(space), voids: s.voids?.map(space), hold: s.hold?.map(space), deck: s.deck,
     walls: s.walls.map(w => ({ ...line(w.axis, w.at, w.a0, w.a1), mat: w.mat, ext: w.ext, low: w.low })), cuts: s.cuts.map(c => { const l = line(c.axis, c.at, c.a, c.a + c.n - 1); return { axis: l.axis, at: l.at, a: l.a0, n: c.n, kind: c.kind, shut: c.shut }; }),
     rooms: s.rooms.map(space), clear: s.clear.map(space), marks: s.marks.map(space), up: s.up.map(flight), zeds: s.zeds,
   };
@@ -199,7 +199,62 @@ function firestation(r: Rng): Draft[] {
     return d;
   });
 }
-export const BIG = { hospital: { size: [90, 51], draw: hospital, taken: 0 }, apartments: { size: [84, 38], draw: apartments, taken: 0.42 }, school: { size: [108, 40], draw: school, taken: 0 }, firestation: { size: [60, 36], draw: firestation, taken: 0 } } as const;
+/** One shop: how it is found. up, down: its shutter. open: it has none. shut: nailed up. staff: an ordinary doorway. */
+type Shop = [role: Role, share: number, how?: 'up' | 'down' | 'open' | 'shut' | 'staff'];
+/** Shops side by side, each with a shutter and shop windows on the hall. v: the wall on the hall. */
+function shops(d: Draft, u0: number, u1: number, v0: number, v1: number, v: number, list: Shop[]) {
+  const { r } = d, free = u1 - u0 + 1 - (list.length - 1), w = list.map(q => q[1] * r.range(0.9, 1.1)), sum = w.reduce((a, b) => a + b, 0), out: { u: number; e: number }[] = []; let u = u0, left = free;
+  list.forEach(([role, , how = r.next() < 0.58 ? 'up' : 'down'], i) => {
+    const len = i === list.length - 1 ? left : Math.round(w[i] / sum * free), e = u + len - 1, m = (u + e + 1) >> 1, wide = Math.min(8, len - 6); left -= len; d.room(role, u, v0, e, v1); out.push({ u, e });
+    if (how === 'staff') d.cut('x', v, m - 1, 2, 'mdoor'); else if (how === 'open') d.cut('x', v, m - 4, 8, 'open'); else {
+      d.cut('x', v, m - (wide >> 1), wide, 'shutter', { up: how === 'up', nails: how === 'shut' ? 3 : 0 }); if (how !== 'shut' && len >= 19) for (const a of [u + 1, e - 4]) d.cut('x', v, a, 4, 'window'); // glass to look through, and to break
+    }
+    if (how === 'shut') { const q = d.s.rooms[d.s.rooms.length - 1], o = v > v0 ? 3 : -3; q.rich = true; if (role !== 'holdout') q.pack = 9; d.s.marks.push({ tag: role === 'holdout' ? 'heldshop' : 'nailed', x0: m, x1: m, z0: v + o, z1: v + o }); }
+    if (i < list.length - 1) d.down(e + 1, v0, v1); u = e + 2;
+  });
+  return out;
+}
+/** Two floors of shops along an open hall, with openings in the upper floor, a pair of escalators at each side of the middle, and something
+ *  big at both ends. There is a stairwell too, one of them going on to the roof. */
+function mall(r: Rng): Draft[] {
+  const W = 240, D = 88, N = 30, S = 57, L = 44, R = 195, back = D - 1, A = 107, B = 132; // the walls of the hall, of the big shops, and of the way in
+  const small = r.shuffle<Role>(['clothes', 'clothes', 'electronics', 'bookshop', 'jeweller', 'chemist', 'cafe', 'toyshop', 'furnish', 'sports', 'clothes', 'gym', 'arcade']), next = (): Shop => [small.pop() ?? 'clothes', r.range(20, 30)];
+  return [0, 1].map(k => {
+    const d = new Draft(r, W, D, 'concrete', 'drywall'), { s } = d; s.hold = []; const pillar = (u: number, v: number) => { for (const o of [0, 1]) { d.down(u + o, v, v + 1, 'concrete'); d.across(v + o, u, u + 1, 'concrete'); } s.hold!.push({ x0: u, z0: v, x1: u + 1, z1: v + 1 }); };
+    for (const u of [L, R]) d.down(u, 1, back - 1, 'concrete'); for (const v of [N, S]) d.across(v, L + 1, R - 1); d.room('mallhall', L + 1, N + 1, R - 1, S - 1);
+    // Stairwells: one at the back that goes on to the roof, one at the front, and a storeroom behind each.
+    d.down(55, 1, N - 1, 'concrete'); d.across(14, L + 1, 54); d.room('stairs', L + 1, 15, 54, N - 1); d.cut('x', N, 49, 2, 'mdoor'); d.down(184, S + 1, back - 1, 'concrete'); d.across(73, 185, R - 1); d.room('stairs', 185, S + 1, R - 1, 72); d.cut('x', S, 189, 2, 'mdoor');
+    d.room('stock', L + 1, 1, 54, 13); d.cut('z', 55, 6, 2, 'door'); d.room('stock', 185, 74, R - 1, back - 1); d.cut('z', 184, 79, 2, 'door');
+    s.up.push(k ? { side: 'e', at: 55, a0: 17, dir: 1 } : { side: 'w', at: L, a0: 27, dir: -1 });
+    const run = (side: Side, at: number, a0: number, dir: 1 | -1) => { if (!k) s.up.push({ side, at, a0, dir, free: true }); s.hold!.push({ x0: Math.min(a0 - dir * 3, a0 + dir * 10), x1: Math.max(a0 - dir * 3, a0 + dir * 10), z0: at - 1, z1: at + 4 }); };
+    if (!k) s.up.push({ side: 'w', at: 184, a0: 70, dir: -1 }); for (const v of [37, 45]) { run('n', v, 91, 1); run('n', v, 148, -1); }
+    s.marks.push({ tag: 'escalator', x0: k ? 101 : 87, x1: k ? 101 : 87, z0: 44, z1: 44 });
+    for (const [u0, u1] of [[1, 43], [196, 238]]) for (const u of [u0 + 13, u0 + 28]) for (const v of k ? u0 > 1 ? [] : [44, 60, 74] : [38, 54, 70]) pillar(u, v);
+    if (!k) {
+      for (const u of [52, 64, 76, 88, 150, 162, 174, 186]) for (const v of [35, 51]) pillar(u, v); // what holds the walkways up
+      s.marks.push({ tag: 'fountain', x0: 66, z0: 40, x1: 73, z1: 47 }, { tag: 'tree', x0: 167, z0: 41, x1: 172, z1: 46 }); for (const m of s.marks) if (m.tag !== 'escalator') s.hold!.push({ x0: m.x0 - 1, z0: m.z0 - 1, x1: m.x1 + 1, z1: m.z1 + 1 });
+      d.down(A, S + 1, back - 1); d.down(B, S + 1, back - 1); d.room('mallentry', A + 1, S + 1, B - 1, back - 1); d.cut('x', S, A + 2, B - A - 3, 'open'); for (const u of [111, 115, 123, 127]) d.cut('x', back, u, 2, 'mdoor'); d.cut('x', back, 118, 4, 'window');
+      shops(d, 56, R - 1, 1, N - 1, N, r.shuffle<Shop>([next(), next(), next(), next(), ['wc', 14, 'open'], ['security', 17, 'staff']])).forEach((q, i) => { if (i === 1 || i === 4) d.cut('x', 0, (q.u + q.e) >> 1, 2, 'mdoor'); });
+      for (const q of [...shops(d, L + 1, A - 1, S + 1, back - 1, S, [next(), next()]), ...shops(d, B + 1, 183, S + 1, back - 1, S, [next(), next()])]) d.windows('x', back, q.u, q.e, 5, 11);
+      for (const [u, sale] of [[1, 'market'], [196, 'diy']] as [number, Role][]) { // the two big shops, with their own doors to the street, and a loading bay behind
+        d.across(21, u, u + 42, 'concrete'); d.room('warehouse', u, 1, u + 42, 20); d.room(sale, u, 22, u + 42, back - 1); d.cut('x', 21, u + 8, 3, 'gap'); d.cut('x', 21, u + 32, 2, 'door'); d.cut('z', u > 1 ? R : L, 38, 12, 'open'); s.marks.push({ tag: 'loading', x0: u + 20, x1: u + 20, z0: 6, z1: 6 });
+        for (const v of [4, 13]) d.cut('z', u > 1 ? W - 1 : 0, v, 6, 'shutter', { up: r.next() < 0.25 }); for (const a of [16, 21]) d.cut('x', back, u + a, 2, 'mdoor'); for (const a of [3, 9, 27, 34]) d.cut('x', back, u + a, 5, 'window'); d.windows('z', u > 1 ? W - 1 : 0, 26, back - 2, 4, 16);
+      }
+      s.zeds = [46, 58];
+    } else {
+      s.voids = [[52, 88], [151, 187]].map(([a, b]) => ({ x0: a, z0: 37, x1: b, z1: 50 })); for (const q of s.voids) { s.hold.push({ x0: q.x0 - 1, z0: q.z0 - 1, x1: q.x1 + 1, z1: q.z1 + 1 }); for (const v of [q.z0 - 1, q.z1 + 1]) s.walls.push({ axis: 'x', at: v, a0: q.x0 - 1, a1: q.x1 + 1, mat: 'metal', ext: false, low: true }); for (const u of [q.x0 - 1, q.x1 + 1]) s.walls.push({ axis: 'z', at: u, a0: q.z0 - 1, a1: q.z1 + 1, mat: 'metal', ext: false, low: true }); }
+      s.marks.push({ tag: 'railing', x0: 60, x1: 60, z0: 34, z1: 34 }); const list: Shop[] = r.shuffle<Shop>([['hunting', 22], ['holdout', 18, 'shut'], [small.pop()!, 22, 'shut'], next(), next(), next()]);
+      shops(d, 56, R - 1, 1, N - 1, N, list); for (const q of shops(d, L + 1, 90, S + 1, back - 1, S, [next(), next()])) d.windows('x', back, q.u, q.e, 5, 11);
+      for (const u of [91, 148]) d.down(u, S + 1, back - 1); d.room('foodcourt', 92, S + 1, 147, back - 1); d.cut('x', S, 94, 52, 'open'); d.windows('x', back, 92, 147, 6, 11); for (const u of [105, 133]) pillar(u, 70);
+      const [q] = shops(d, 149, 183, S + 1, back - 1, S, [['bigkitchen', 14, 'staff'], next()]); d.cut('z', 148, 66, 3, 'gap'); d.windows('x', back, q.u, q.e, 3, 9);
+      d.across(29, 1, L - 1, 'concrete'); d.room('furnish', 1, 1, L - 1, 28); d.room('depart', 1, N, L - 1, back - 1); d.cut('x', 29, 8, 8, 'open'); d.cut('x', 29, 32, 3, 'gap'); d.windows('z', 0, N + 2, back - 2, 4, 14); d.windows('x', back, 1, L - 1, 5, 11);
+      for (const v of [N, S]) d.across(v, R + 1, W - 2, 'concrete'); d.room('cinema', R + 1, 1, W - 2, N - 1); d.room('cinemahall', R + 1, N + 1, W - 2, S - 1); d.room('cinema', R + 1, S + 1, W - 2, back - 1); for (const v of [N, S]) for (const u of [R + 5, W - 10]) d.cut('x', v, u, 3, 'gap'); d.windows('z', W - 1, N + 2, S - 2, 4, 9);
+      for (const u of [L, R]) d.cut('z', u, 38, 12, 'open'); s.zeds = [32, 42];
+    }
+    return d;
+  });
+}
+export const BIG = { hospital: { size: [90, 51], draw: hospital, taken: 0 }, apartments: { size: [84, 38], draw: apartments, taken: 0.42 }, school: { size: [108, 40], draw: school, taken: 0 }, firestation: { size: [60, 36], draw: firestation, taken: 0 }, mall: { size: [240, 88], draw: mall, taken: 0.4 } } as const;
 export type BigKind = keyof typeof BIG;
 export const isBig = (k: string): k is BigKind => Object.hasOwn(BIG, k);
 

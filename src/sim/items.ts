@@ -155,7 +155,7 @@ export function consume(inv: Item[], id: ItemId, n = 1): boolean {
 
 // --- loot ---
 export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench' | 'trunk' | 'body'
-  | 'nightstand' | 'desk' | 'bookcase' | 'tvstand' | 'filing' | 'stove' | 'sink' | 'washer' | 'bin' | 'register' | 'cooler' | 'vending' | 'mailbox' | 'medcart' | 'medshelf' | 'postboxes' | 'backpack' | 'reliefbox' | 'gearrack' | 'hatch';
+  | 'nightstand' | 'desk' | 'bookcase' | 'tvstand' | 'filing' | 'stove' | 'sink' | 'washer' | 'bin' | 'register' | 'cooler' | 'vending' | 'mailbox' | 'medcart' | 'medshelf' | 'postboxes' | 'backpack' | 'reliefbox' | 'gearrack' | 'hatch' | 'clothesrack' | 'display' | 'toolshelf' | 'sportrack';
 /** h: half extents. time: seconds to search. */
 export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, number, number]; time: number }> = {
   cabinet: { name: 'Cabinet', h: [0.5, 0.42, 0.24], time: 0.9 }, cupboard: { name: 'Kitchen unit', h: [0.6, 0.45, 0.27], time: 0.9 },
@@ -172,6 +172,7 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   sink: { name: 'Kitchen sink', h: [0.45, 0.44, 0.28], time: 0.7 }, washer: { name: 'Washing machine', h: [0.3, 0.43, 0.29], time: 0.7 }, bin: { name: 'Trash can', h: [0.18, 0.3, 0.18], time: 0.7 },
   register: { name: 'Checkout counter', h: [0.75, 0.48, 0.3], time: 0.9 }, cooler: { name: 'Drinks cooler', h: [0.38, 0.95, 0.32], time: 0.8 }, vending: { name: 'Vending machine', h: [0.45, 0.93, 0.36], time: 1.6 },
   mailbox: { name: 'Mailbox', h: [0.14, 0.55, 0.2], time: 0.5 },
+  clothesrack: { name: 'Clothes rack', h: [0.6, 0.72, 0.27], time: 0.8 }, display: { name: 'Glass counter', h: [0.6, 0.48, 0.3], time: 0.9 }, toolshelf: { name: 'Tool shelf', h: [0.75, 0.88, 0.22], time: 1 }, sportrack: { name: 'Sports shelf', h: [0.6, 0.85, 0.22], time: 0.9 },
   gearrack: { name: 'Turnout gear', h: [0.45, 0.95, 0.24], time: 1 }, hatch: { name: 'Fire truck hatch', h: [0.52, 0.7, 0.07], time: 1.2 },
   backpack: { name: 'School bag', h: [0.17, 0.2, 0.13], time: 0.6 }, reliefbox: { name: 'Relief crate', h: [0.45, 0.34, 0.3], time: 1.2 },
   postboxes: { name: 'Mailboxes', h: [0.7, 0.8, 0.14], time: 0.9 },
@@ -207,6 +208,10 @@ const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empt
   register: { empty: 0.45, rolls: [1, 1], t: [['pistolMag', 4], ['shells', 4, 2, 6], ['bandage', 5], ['bat', 2.5], ['gun:pistol', 0.8], ['gun:shotgun', 0.5]] },
   cooler: { empty: 0.7, rolls: [1, 1], t: [['bottle', 10, 1, 3], ['bandage', 1]] },
   vending: { empty: 0.45, rolls: [1, 1], t: [['bottle', 8, 1, 3], ['scrap', 5, 2, 4], ['bandage', 2]] },
+  clothesrack: { empty: 0.68, rolls: [1, 1], t: [['cloth', 12, 1, 3], ['pack1', 3], ['pack2', 0.7], ['vest1', 0.5]] },
+  display: { empty: 0.66, rolls: [1, 1], t: [['scrap', 7, 1, 3], ['knife', 3], ['battery', 2], ['cloth', 2], ['pistolMag', 2], ['pills', 2]] },
+  toolshelf: { empty: 0.45, rolls: [1, 2], t: [['nails', 10, 10, 24], ['plank', 9, 3, 7], ['scrap', 9, 2, 4], ['axe', 1.6], ['rope', 2], ['fuel', 2], ['wire', 1.2], ['battery', 1], ['machete', 1]] },
+  sportrack: { empty: 0.5, rolls: [1, 1], t: [['bat', 6], ['rope', 4], ['pack1', 3], ['pack2', 1.5], ['splint', 3], ['bandage', 4, 1, 2], ['knife', 2], ['shells', 2, 3, 6]] },
   gearrack: { empty: 0.35, rolls: [1, 2], t: [['axe', 5], ['cloth', 6, 1, 3], ['vest1', 3], ['bandage', 5, 1, 2], ['battery', 1.5], ['pack1', 2], ['rope', 3], ['splint', 2]] },
   hatch: { empty: 0, rolls: [1, 2], t: [['axe', 5], ['fuel', 6], ['rope', 5], ['medkit', 3], ['splint', 4], ['bandage', 5, 2, 3], ['scrap', 6, 3, 6], ['battery', 3], ['tire', 2], ['benchkit', 1]] },
   backpack: { empty: 0.62, rolls: [1, 1], t: [['cloth', 5, 1, 2], ['bottle', 6], ['bandage', 4], ['pills', 2], ['knife', 0.8], ['pack1', 0.5]] },

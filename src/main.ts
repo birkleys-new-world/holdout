@@ -226,6 +226,7 @@ class Game {
   }
   /** Line of sight plus field of view, or lit by a floodlight: matches the darkness drawn on screen. */
   visible = (x: number, z: number, low = false) => {
+    if (viewer.cut >= 0) return true;
     const p = this.eye; if (!p.alive || this.inFlood(x, z, low)) return true;
     const h = headOf(p), d = apart(x, z, h.x, h.z);
     if (this.weather.fog > 0.5 && d > FOG.far) return false;
@@ -233,6 +234,11 @@ class Game {
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z) && (d < 1.4 || this.sim.plants.veil(h.x, h.y, h.z, x, low ? 0.35 : 1.55, z) < 1); // corn hides them as it hides you
   };
 
+  /** A dev tool: look down on everything from high up. Each press shows one floor more, then the roofs, then it is off again. */
+  above() {
+    const l = [0, 1, TOP, -1], n = viewer.cut = l[(l.indexOf(viewer.cut) + 1) % l.length]; this.setScope(false); this.cam.far = n < 0 ? 90 : 420; this.cam.updateProjectionMatrix(); zoom = n < 0 ? 22 : 29;
+    this.hud.message(n < 0 ? 'View from above: off' : `View from above: ${n === 0 ? 'ground floors' : n === 1 ? 'first two floors' : 'roofs'}`);
+  }
   /** Quarter turn of whatever is being placed, where it would go, and what stops it. */
   turn = 0; spot = { x: 0, z: 0, why: null as string | null };
   private place(i: PlayerInput, ray: THREE.Ray) {
@@ -335,7 +341,7 @@ class Game {
     const lead = own && p.alive && !p.down ? wheel ? p.ads * 0.3 : 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
     if (ride) { const f = 1 - Math.exp(-dt * 18); this.focus.x += (x + lx * 0.6 + this.ahead.x - this.focus.x) * f; this.focus.z += (z + lz * 0.6 + this.ahead.z - this.focus.z) * f; } else { this.focus.x += (x + lx + this.ahead.x - this.focus.x) * k; this.focus.z += (z + lz + this.ahead.z - this.focus.z) * k; } this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
-    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, dist = this.dist = Math.min(zoom, farthest()) + this.pull;
+    const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = 1.07, above = viewer.cut >= 0, dist = this.dist = above ? zoom * 6 : Math.min(zoom, farthest()) + this.pull;
     this.cam.position.set(this.focus.x, fy + Math.sin(el) * dist + 0.8, this.focus.z + Math.cos(el) * dist); this.cam.rotation.set(-el + 0.02, 0, 0); this.cam.updateMatrixWorld(); this.steady.copy(this.cam);
     const q = this.punch, zs = dist / 22, kick = zs * opt('kick') / 100, sway = zs * opt('sway') / 100; q.t += dt; // same size on screen at any zoom
     const jx = (q.x + Math.sin(q.t * 97) * q.jitter) * kick, jz = (q.z + Math.cos(q.t * 83) * q.jitter) * kick, roll = Math.sin(q.t * 71) * q.jitter * 0.045 * opt('kick') / 100;
@@ -351,7 +357,7 @@ class Game {
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } /* it comes in waves: sight blurs as the dark closes in, then clears */ gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
     this.pipe.shock(this.fx.blast.waves, this.fx.glare * opt('flash') / 100, this.cam);
-    this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
+    this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : viewer.cut >= 0 ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; { const t = kind === 'rope' ? this.tie : null; this.world.builds.preview(p.action ? null : kind, t?.x ?? this.spot.x, t?.z ?? this.spot.z, t?.turn ?? this.turn, !this.spot.why); }
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.sheet.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
@@ -401,7 +407,7 @@ $('setbtn').addEventListener('click', () => { audio.start(); menu.show(); });
 // Dev tools for the settings: these only touch this computer, so they skip the simulation.
 $('devpanel').addEventListener('click', e => {
   const a = (e.target as HTMLElement).closest<HTMLElement>('[data-local]')?.dataset.local, g = game; if (!a || !g) return;
-  if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
+  if (a === 'above') g.above(); else if (a === 'shake') g.fx.shake = 1.3; else if (a === 'kick') { g.punch.z = 0.5; g.punch.jitter = 0.25; } else if (a === 'flash') g.fx.glare = 1;
   else if (a === 'sounds') (['guns', 'zombies', 'steps', 'world', 'alerts'] as const).forEach((k, i) => setTimeout(() => { g.hud.message(SETTINGS[k].name); audio.sample(k); }, i * 1400));
   else if (a.startsWith('plant')) settings.set('plants', a.slice(5) as 'few'); else if (a in LEVELS) settings.set('quality', a); else if (a === 'mapat' || a === 'mapsee') { if (a === 'mapat') settings.set('mapat', opt('mapat') === 'side' ? 'middle' : 'side'); else settings.set('mapsee', !opt('mapsee')); g.panels.map = true; } else if (a === 'fps') settings.set('fps', !opt('fps'));
   else if (a === 'reset') { for (const [t] of TABS) settings.reset(t); g.hud.message('Every setting and key is back to how it started'); }

@@ -42,7 +42,7 @@ const BURNT = 44;
 /** Ground types of a flat roof and of iron grating: both outdoors. */
 export const ROOFING = 12, GRATE = 3;
 /** Wooden boards underfoot, except where a room is tiled; under them it can still be concrete. */
-export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments' || b.kind === 'school' || b.kind === 'firestation';
+export const boarded = (b: { kind: Building['kind'] }) => b.kind === 'house' || b.kind === 'store' || b.kind === 'apartments' || b.kind === 'school' || b.kind === 'firestation' || b.kind === 'mall';
 export const timber = (b: Tall) => b.kind === 'house' || b.kind === 'store';
 /** Ways a rope can hang, as steps from cell to cell. */
 const HANG = [1, -1, STRIDE, -STRIDE];
@@ -308,8 +308,8 @@ export class Floors {
     for (const c of s.ends) this.gates.delete(c); for (const c of s.solid) sim.st.solid.delete(c); for (const c of s.cols) sim.untag(c); s.cols = [];
     sim.nav.touch(s.solid); sim.nav.price(price); for (const p of sim.props) p.body.wakeUp(); for (const d of sim.debris) d.body.wakeUp();
     const at = (a: number) => { const u = s.at + s.dir * a, v = (s.lo + s.hi) / 2; return s.axis === 'x' ? [u + s.k * OFF, v] : [v + s.k * OFF, u]; }, [mx, mz] = at(RUN / 2);
-    if (sim.auth) { sim.emit({ t: 'break', x: mx, y: 1.2, z: mz, mat: s.metal ? 'metal' : 'wood', size: 2.4 }); sim.noise(mx, mz, 22); }
-    if (!sim.headless && !old) for (let i = 1; i < 11; i++) { const [x, z] = at(RUN * i / 12), w = s.axis === 'x' ? [0.13, 0.48] : [0.48, 0.13]; sim.spawnDebris(x, Math.max(0.15, STOREY * i / 12), z, w[0], 0.03, w[1], s.metal ? 'metal' : 'wood', sim.rng.range(-0.7, 0.7), 0, sim.rng.range(-0.7, 0.7)); }
+    if (sim.auth) { sim.emit({ t: 'break', x: mx, y: 1.2, z: mz, mat: s.metal || s.plan.free ? 'metal' : 'wood', size: 2.4 }); sim.noise(mx, mz, 22); }
+    if (!sim.headless && !old) for (let i = 1; i < 11; i++) { const [x, z] = at(RUN * i / 12), w = s.axis === 'x' ? [0.13, 0.48] : [0.48, 0.13]; sim.spawnDebris(x, Math.max(0.15, STOREY * i / 12), z, w[0], 0.03, w[1], s.metal || s.plan.free ? 'metal' : 'wood', sim.rng.range(-0.7, 0.7), 0, sim.rng.range(-0.7, 0.7)); }
   }
 
   /** A fire escape's landing has nothing left to hang on. */
@@ -375,7 +375,7 @@ export class Floors {
     const P = q.plan?.sheets, first = P ? P[0].up[0] : this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
     for (const c of this.cells(b, 0)) this.over.set(c, b);
     if (!P) this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); for (const p of P?.[0].up ?? [first]) this.lay(b, p, 0);
-    P?.forEach((s, k) => { if (s.deck) b.decks.add(k); if (!s.floor && !s.poles) return; const f = s.floor, out = new Set<number>(); for (const c of this.cells(b, k)) { const x = c % STRIDE - STRIDE / 2 - k * LC, z = Math.floor(c / STRIDE) - STRIDE / 2, on = (p: { x0: number; z0: number; x1: number; z1: number }) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1; if ((f && !on(f)) || s.poles?.some(on)) out.add(c); } b.bare[k] = out; if (f && k === floors - 1) b.bare[k + 1] = new Set([...out].map(c => c + LC));
+    P?.forEach((s, k) => { if (s.deck) b.decks.add(k); if (!s.floor && !s.poles && !s.voids) return; const f = s.floor, out = new Set<number>(); for (const c of this.cells(b, k)) { const x = c % STRIDE - STRIDE / 2 - k * LC, z = Math.floor(c / STRIDE) - STRIDE / 2, on = (p: { x0: number; z0: number; x1: number; z1: number }) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1; if ((f && !on(f)) || s.poles?.some(on) || s.voids?.some(on)) out.add(c); } b.bare[k] = out; if (f && k === floors - 1) b.bare[k + 1] = new Set([...out].map(c => c + LC));
       for (const p of s.poles ?? []) { const m = { x: (p.x0 + p.x1 + 1) / 4 + k * OFF, z: (p.z0 + p.z1 + 1) / 4 }; this.poles.push(m); for (let z = p.z0; z <= p.z1; z++) for (let x = p.x0; x <= p.x1; x++) this.poleAt.set(idx(x, z) + k * LC, m); } });
     let below = first; const flatTop = low.roof!.kind === 'flat', esc = floors > 2 && !P ? this.outside(b, r, first) : [];
     /** Inside the doors onto the fire escape: kept clear on every storey. */
@@ -429,7 +429,7 @@ export class Floors {
     if (on) return this.perch(b, r, below, on); const stay = this.taken(b, below, k, true), used: { x: number; z: number }[] = [];
     const pad = b.kind === 'hospital', mx = (b.x0 + b.x1) / 2 + k * OFF, mz = (b.z0 + b.z1) / 2; if (pad) used.push({ x: mx, z: mz }); // nothing on the helipad
     const spot = () => { for (let t = 0; t < 30; t++) { const x = r.range(b.x0 + 1.4, b.x1 - 1.4) + k * OFF, z = r.range(b.z0 + 1.4, b.z1 - 1.4); let ok = !used.some((q, i) => Math.hypot(q.x - x, q.z - z) < (pad && !i ? HELIPAD + 1 : 2.2)); for (let j = -3; ok && j <= 3; j++) for (let i = -3; i <= 3; i++) if (stay.has(cellAt(x + i / 2, z + j / 2))) ok = false; if (ok) { const p = { x, z }; used.push(p); return p; } } return null; };
-    if (isBig(b.kind)) for (let i = 5 + r.int(4); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('vent', p.x, p.z, r.int(4) * Math.PI / 2); }
+    if (isBig(b.kind)) for (let i = b.kind === 'mall' ? 26 : 5 + r.int(4); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('vent', p.x, p.z, r.int(4) * Math.PI / 2); }
     if (pad) { // the ones who were carried up here to be flown out
       const e = r.sign(); for (let i = 0; i < 4; i++) sim.stream.addProp(i < 3 ? 'gurney' : 'wheelchair', mx + e * (HELIPAD + 0.8), mz - 2.6 + i * 1.6, Math.PI / 2 + r.range(-0.25, 0.25)); const x = mx - e * (HELIPAD + 0.7); used.push({ x: mx + e * (HELIPAD + 0.8), z: mz });
       for (const [c, z] of [['medcart', mz - 1], ['duffel', mz + 0.8]] as [ContainerKind, number][]) sim.addContainer(c, x, z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); for (let i = 2 + r.int(3); i > 0; i--) sim.stream.addPop(mx + r.range(-3, 3), mz + r.range(-3, 3), r.next() < 0.3 ? 'crawler' : 'walker');
@@ -505,7 +505,7 @@ export class Floors {
   }
   /** Cells next to the steps that nobody can cross. */
   private shut(b: Tall, p: Plan, k: number, up = false) {
-    const l: number[] = []; for (let i = 0; i < STEPS; i++) { l.push(this.cell(b, p, k, i, 3)); if (up && i < STEPS - 1) l.push(this.cell(b, p, k, i, 1), this.cell(b, p, k, i, 2)); }
+    const l: number[] = []; for (let i = 0; i < STEPS; i++) { l.push(this.cell(b, p, k, i, 3)); if (p.free) l.push(this.cell(b, p, k, i, 0)); if (up && i < STEPS - 1) l.push(this.cell(b, p, k, i, 1), this.cell(b, p, k, i, 2)); }
     if (!up) l.push(this.cell(b, p, k, STEPS, 1), this.cell(b, p, k, STEPS, 2)); return l;
   }
   /** Everywhere indoors you can walk to from a cell. */
@@ -532,7 +532,7 @@ export class Floors {
   }
   /** Put the steps themselves in: new, or rebuilt. */
   private fit(s: Stairs) {
-    const { sim } = this, { st } = sim, { b, k, plan: p, axis: ax } = s, deck = s.frame.length ? 0 : s.deck.length / 2; s.gone = false; s.hp = s.metal ? IRON : TIMBER; s.solid = []; s.rest = []; s.ends = [];
+    const { sim } = this, { st } = sim, { b, k, plan: p, axis: ax } = s, deck = s.frame.length ? 0 : s.deck.length / 2; s.gone = false; s.hp = s.metal || p.free ? IRON : TIMBER; s.solid = []; s.rest = []; s.ends = [];
     const floor = s.metal ? GRATE : b.roof && k + 1 === b.top ? ROOFING : timber(b) ? 4 : 5; for (const c of this.steps(s)) if (levelOf(c) > (s.metal ? 0 : k)) this.ground.set(c, floor);
     for (let i = 0; i <= STEPS; i++) for (const d of [1, 2]) { if (i === STEPS) s.rest.push(this.cell(b, p, k + 1, i, d)); if (k) s.rest.push(this.cell(b, p, k, Math.min(i, STEPS - 1), d)); }
     for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) { this.lane.set(this.cell(b, p, k, i, d), s); const c = this.cell(b, p, k + 1, i, d); this.lane.set(c, s); this.hole.add(c); }
@@ -542,11 +542,12 @@ export class Floors {
     // Banisters on both storeys, a wall behind the top step, and a ramp only loose things feel.
     const mid = s.at + s.dir * RUN / 2, side = s.open === 'hi' ? s.hi : s.lo, w = (s.lo + s.hi) / 2;
     const put = (a: number, c: number, y: number, ha: number, hc: number, hy: number, lv: number, g = GROUPS.world, to = s.cols) => {
-      const d = RAPIER.ColliderDesc.cuboid(ax === 'x' ? ha : hc, hy, ax === 'x' ? hc : ha).setTranslation((ax === 'x' ? a : c) + lv * OFF, y, ax === 'x' ? c : a).setCollisionGroups(g).setFriction(0.5), col = sim.world.createCollider(d); sim.tag(col, { kind: 'static', mat: s.metal ? 'metal' : 'wood' }); to.push(col);
+      const d = RAPIER.ColliderDesc.cuboid(ax === 'x' ? ha : hc, hy, ax === 'x' ? hc : ha).setTranslation((ax === 'x' ? a : c) + lv * OFF, y, ax === 'x' ? c : a).setCollisionGroups(g).setFriction(0.5), col = sim.world.createCollider(d); sim.tag(col, { kind: 'static', mat: s.metal || s.plan.free ? 'metal' : 'wood' }); to.push(col);
     };
     if (deck) { // the landing, with a rail round it
       const n = deck * CELL, m = s.at + s.dir * (RUN + n / 2); put(m, w, -0.05, n / 2, 0.5, 0.05, k + 1, GROUPS.world, s.frame); put(m, side, 0.48, n / 2, 0.04, 0.48, k + 1, GROUPS.world, s.frame); if (k) put(s.at + s.dir * (RUN + n), w, 0.48, 0.04, 0.5, 0.48, k + 1, GROUPS.world, s.frame);
     }
+    if (p.free) for (const lv of [k, k + 1]) put(mid, s.open === 'hi' ? s.lo : s.hi, 0.48, RUN / 2, 0.04, 0.48, lv); // nothing beside it to lean on
     put(mid, side, 0.48, RUN / 2, 0.04, 0.48, k); put(s.at + s.dir * (RUN + 0.05), w, 1.2, 0.05, 0.54, 1.2, k, GROUPS.wall);
     put(mid, side, 0.48, RUN / 2, 0.04, 0.48, k + 1); put(s.at - s.dir * 0.04, w, 0.48, 0.04, 0.54, 0.48, k + 1);
     const tilt = Math.atan2(STOREY, RUN), len = Math.hypot(STOREY, RUN), sg = ax === 'x' ? s.dir : -s.dir, ry = Math.sin(sg * tilt / 2), rc = Math.cos(tilt / 2), nx = -Math.sin(tilt) * 0.1, ny = -Math.cos(tilt) * 0.1;
@@ -558,7 +559,8 @@ export class Floors {
     let rich = false;
     const { sim } = this, { st } = sim, s = frame(sheet, k * LC), w = st.build(s.spec, st.structures[b.sids[0]].tint); b.sids[k] = w.id; this.sids.set(w.id, b);
     for (const q of s.wins) st.boarded(st.addWindow(q.cells, q.axis), q.nails); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat, q.lock, q.nails, q.roll, q.up); for (const c of this.cells(b, k)) this.ground.set(c, sheet.deck ? ROOFING : boarded(b) ? 4 : 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
-    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (c === 'bench') o.searched = true; if (taken && r.next() < taken && !rich) o.items.length = 0; } });
+    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) if (this.ground.has(idx(x, z))) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (c === 'bench') o.searched = true; if (taken && r.next() < taken && !rich) o.items.length = 0; } });
+    for (const p of sheet.hold ?? []) for (let z = p.z0; z <= p.z1; z++) for (let x = p.x0; x <= p.x1; x++) F.used.add(idx(x, z) + k * LC);
     for (const p of sheet.poles ?? []) for (let z = p.z0 - 2; z <= p.z1 + 2; z++) for (let x = p.x0 - 2; x <= p.x1 + 2; x++) { s.keep.add(idx(x, z) + k * LC); if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) F.used.add(idx(x, z) + k * LC); }
     for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14 && q.role !== 'rooftop') sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
     for (const q of s.rooms) for (let i = q.pack ?? 0, t = 0; i > 0 && t < 60; t++) { const c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), r.next() < 0.15 ? 'runner' : 'walker'); i--; }
