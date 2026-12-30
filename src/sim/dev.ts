@@ -1,6 +1,7 @@
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
 import { CAR, SEATS, spot } from './cars.ts';
-import { mallOf, tileOf } from './tiles.ts';
+import { isWater } from './water.ts';
+import { mallOf, riverOf, tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
@@ -22,7 +23,7 @@ import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -224,7 +225,28 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       else if (a === 'win') M.finish(); else if (a === 'fail') M.fail(); else if (a === 'last') { m.due = sim.day; if (sim.phase === 'night') sim.startDay(); sim.phaseT = Math.min(sim.phaseT, 6); M.ver++; } else if (a === 'none') M.drop(); break;
     }
     case 'drop': sim.drop = null; sim.callDrop(); break;
+    case 'water': toWater(sim, p, String(a)); break;
+    case 'wild': { // 'birds' or 'deer' ahead of you; 'goto' one that is already about
+      if (a === 'goto') { const w = sim.wild.list.find(q => q.state === 0 && Math.hypot(q.x - flat(p.x), q.z - p.z) > 20); if (w) sim.teleport(p, w.x + 20, w.z); else sim.emit({ t: 'msg', p: p.id, text: 'No animals about. Spawn some' }); break; }
+      const kind = a === 'deer' ? 'deer' : 'birds', far = kind === 'deer' ? 22 : 12;
+      for (let k = 0, n = 0; k < 16 && n < (b ?? 1); k++) { const t = p.yaw + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.35, x = flat(p.x) + Math.sin(t) * far, z = p.z + Math.cos(t) * far; if (sim.nav.isOpen(x, z) && !sim.indoors(x, z)) { sim.wild.add(kind, x, z); n++; } }
+      break;
+    }
   }
+}
+
+/** To the nearest river: its shallows, the deep middle, or the bank. */
+function toWater(sim: Sim, p: Player, where: string) {
+  const here = tileOf(flat(p.x)), j = tileOf(p.z);
+  for (let d = 0; d < 40 && sim.endless; d++) for (const i of [here + d, here - d]) {
+    const rv = riverOf(sim.seed, i); if (!rv) continue;
+    if (!sim.pages.has(i, j)) { if (sim.headless) continue; sim.addTile(i, j); }
+    for (let k = 0; k < 40; k++) { // skip past bridges
+      const z = p.z + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 6, mid = rv.x(z); if (tileOf(z) !== j || !isWater(sim, mid, z)) continue;
+      sim.teleport(p, where === 'deep' ? mid : mid - rv.w(z) / 2 + (where === 'bank' ? -4 : 1.5), z); return;
+    }
+  }
+  sim.emit({ t: 'msg', p: p.id, text: 'No river found near here' });
 }
 
 /** The vehicle buttons. False for one it doesn't know. */

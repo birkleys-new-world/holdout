@@ -16,6 +16,7 @@ import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
 import { Missions, MISSION } from './missions.ts';
 import { Plants } from './plants.ts';
+import { Wildlife } from './wildlife.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
@@ -120,7 +121,7 @@ export type SimEvent =
   | { t: 'wrecked'; id: number } | { t: 'floor'; x: number; z: number }
   | { t: 'explosion'; x: number; y: number; z: number; r: number; /** petrol went up */ fuel?: boolean }
   | { t: 'sound'; id: string; x: number; z: number; p?: number }
-  | { t: 'step'; x: number; z: number; loud: number; p: number }
+  | { t: 'step'; x: number; z: number; loud: number; p: number; /** wading: how deep */ wet?: number }
   | { t: 'groan'; x: number; z: number; kind: ZType; mood: 'idle' | 'alert' | 'attack' }
   | { t: 'casing'; x: number; y: number; z: number; yaw: number; shell: boolean }
   | { t: 'hurt'; p: number; dmg: number; dx: number; dz: number } | { t: 'died'; p: number } | { t: 'down'; p: number } | { t: 'up'; p: number; by: number } | { t: 'over' }
@@ -129,6 +130,7 @@ export type SimEvent =
   | { t: 'msg'; p: number; text: string }
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
   | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
+  | { t: 'flush'; x: number; z: number; n: number } | { t: 'crashing'; x: number; z: number }
   | { t: 'plane'; x: number; z: number; yaw: number } | { t: 'bolt'; x: number; z: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
@@ -201,7 +203,7 @@ export class Sim {
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
-  missions = new Missions(this); plants = new Plants(this);
+  missions = new Missions(this); plants = new Plants(this); wild!: Wildlife;
   /** Markers, Xs and hints on the squad's map. */
   atlas = new Atlas(this);
   /** Containers whose contents changed since the server last told its clients. */
@@ -214,7 +216,7 @@ export class Sim {
   /** RAPIER.init() must have resolved before constructing. */
   constructor(seed = 1, build = generate, role: Role = 'solo') {
     this.auth = role !== 'client'; this.headless = role === 'server'; this.autoTiles = role === 'solo';
-    this.rng = new Rng(seed); this.seed = seed;
+    this.rng = new Rng(seed); this.seed = seed; this.wild = new Wildlife(this, seed);
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = TICK;
     this.kcc = this.world.createCharacterController(0.02);
@@ -368,6 +370,7 @@ export class Sim {
   noise(x: number, z: number, radius: number) {
     if (!this.auth) return;
     radius *= 1 - (1 - STORM.noise) * this.force('storm'); // rain drowns it out
+    this.wild.heard(x, z, radius);
     let heard = false;
     for (const zb of this.zombies) if (this.floors.gap(zb.x, zb.z, x, z) < radius) {
       heard = true;
@@ -731,7 +734,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt);
+    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) this.wild.update(dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];

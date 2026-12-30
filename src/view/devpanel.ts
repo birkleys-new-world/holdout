@@ -27,6 +27,9 @@ const SECTIONS: Section[] = [
   { name: 'Time and nights', note: 'By day, a special night is set for the coming night. After dark it starts the night over.', groups: [
     ['', [T('+1 minute', 'addTime', 60), T('Start horde now', 'horde')]],
     ['Special night', [T('Ordinary', 'special', 'none'), T('Fog', 'special', 'fog'), T('Storm', 'special', 'storm'), T('Blackout', 'special', 'blackout'), T('Brute siege', 'special', 'siege')]]] },
+  { name: 'Water and wildlife', words: 'river lake wade birds crows deer animals', note: 'Rivers run through some map columns: the buttons build the land if need be.', groups: [
+    ['Go to the river', [T('Bank', 'water', 'bank'), T('Shallows', 'water', 'shallow'), T('Deep middle', 'water', 'deep')]],
+    ['Animals', [T('Crows ahead', 'wild', 'birds'), T('Deer ahead', 'wild', 'deer'), T('3 deer ahead', 'wild', 'deer', 3), T('Go to an animal', 'wild', 'goto')]]] },
   { name: 'Zombies', words: 'spawn', groups: [
     ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
     ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },

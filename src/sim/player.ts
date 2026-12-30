@@ -12,6 +12,7 @@ import { flat, level, OFF, onto, STOREY } from './levels.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
+import { depthAt, speedIn, splashNoise, WADE } from './water.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
@@ -626,10 +627,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   const fwd = moving ? (inp.mx * Math.sin(p.yaw) + inp.mz * Math.cos(p.yaw)) / Math.hypot(inp.mx, inp.mz) : 0;
   if (p.stamina <= 0) p.winded = true;
   if (p.stamina > 30) p.winded = false;
-  const wantProne = fallen || (inp.prone && !p.climb && !p.carry && !laden);
+  const wet = depthAt(sim, p.x, p.z);
+  const wantProne = fallen || (inp.prone && wet < WADE.prone && !p.climb && !p.carry && !laden);
   p.prone = approach(p.prone, wantProne ? 1 : 0, dt * (fallen ? 5 : wantProne ? LIE.down : LIE.up));
   const shifting = p.prone > 0.02 && p.prone < 0.98, upright = p.prone < 0.02, busy = shifting || fallen || p.stumble > 0;
-  const sprinting = inp.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy && !p.carry && !laden && ill.leg < INJURY.noSprint;
+  const sprinting = inp.sprint && wet < WADE.sprint && moving && upright && !inp.slow && !p.winded && fwd > 0.25 && !inp.ads && !p.action && p.grabbed <= 0 && !p.climb && !busy && !p.carry && !laden && ill.leg < INJURY.noSprint;
   p.crouch = approach(p.crouch, sat || (inp.crouch && !sprinting && !wantProne) ? 1 : 0, dt * 5);
   p.ads = approach(p.ads, inp.ads && !oneArm && !laden && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim * (1 - INJURY.arm.aim * ill.arm));
   p.ready = approach(p.ready, sprinting || p.climb || busy || hauling ? 0 : 1, dt * (sprinting || busy ? 8 : 4));
@@ -669,6 +671,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.action) max *= p.action.kind in CARE ? 0.4 : 0;
     if (p.reload) max *= 0.82;
     max *= Math.max(0.45, sim.builds.slow(p.x, p.z)); // picking your way through your own wire
+    max *= speedIn(wet); // wading
     max *= sim.dev.speed;
     const go = shifting && !fallen && p.carry === 0 ? LIE.far * (wantProne ? LIE.down : -LIE.up) : 0; // down onto your hands, or back up onto your feet
     const tx = inp.mx * max + Math.sin(p.yaw) * go, tz = inp.mz * max + Math.cos(p.yaw) * go;
@@ -686,8 +689,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.stepDist > (sprinting ? 1.5 : p.prone > 0.5 ? 0.7 : 0.95)) {
       p.stepDist = 0;
       const loud = (sprinting ? 11 : p.prone > 0.5 ? 0.6 : inp.slow ? 0.9 : p.crouch > 0.5 ? 1.2 : p.speed < 2 ? 2.5 : 6) * (1 + heavy * 0.4);
-      sim.noise(p.x, p.z, sim.plants.step(p.x, p.z, loud));
-      sim.emit({ t: 'step', x: p.x, z: p.z, loud, p: p.id });
+      const heard = wet ? splashNoise(wet, sprinting, inp.slow || p.crouch > 0.5) * (1 + heavy * 0.4) : loud;
+      sim.noise(p.x, p.z, sim.plants.step(p.x, p.z, heard));
+      sim.emit({ t: 'step', x: p.x, z: p.z, loud: heard, p: p.id, wet: wet || undefined });
     }
   }
   p.body.setNextKinematicTranslation({ x: p.x, y: 0.9, z: p.z });

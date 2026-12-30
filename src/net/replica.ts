@@ -113,6 +113,7 @@ export class Replica {
     if (o.m) sim.atlas.sync(o.m); if (o.mi) sim.missions.sync(o.mi); if (o.pl) sim.plants.sync(o.pl); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
+    if (o.an) sim.wild.sync(o.an);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
       let c = sim.containers[b.id];

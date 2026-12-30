@@ -6,6 +6,7 @@ import type { Prop, Sim } from './sim.ts';
 import { BOARD_HP, cellAt, cellX, cellZ, type Door, type Window } from './structures.ts';
 import { GROUND } from './worldgen.ts';
 import { burnZombie, type Zombie } from './zombies.ts';
+import { isWater } from './water.ts';
 
 /** Seconds a cell of each kind burns, and how readily it catches from the cell beside it (per try, five tries a second over four sides). */
 export const FIRE = {
@@ -78,6 +79,7 @@ export class Fire {
       const c = c0 + a + b * STRIDE, u = cellX(c), v = cellZ(c), d = Math.hypot(u - x, v - z);
       if (d > r || (d > r * 0.7 && this.r.next() < 0.35)) continue;
       const open = sim.st.obstacle(c) === 'free';
+      if (open && sim.groundAt(c) === GROUND.water) continue;
       if (open ? !sim.canSee(x, 0.5, z, u, 0.5, v) : !this.fuel(c)) continue;
       if (!open) this.catch(c, owner); else if (this.flames.size < FIRE.most * 1.25) this.light(c, BURN.pool, this.r.range(...FIRE.pool), owner, FIRE.creep);
     }
@@ -166,7 +168,7 @@ export class Fire {
   private bodies(dt: number) {
     const { sim } = this, pulse = sim.tick % HALF_STEP === 0, storm = sim.force('storm') > 0.3;
     for (const p of sim.players.values()) {
-      if (!p.alive || p.air > 0 || p.away || p.car >= 0) { p.fire = 0; continue; }
+      if (!p.alive || p.air > 0 || p.away || p.car >= 0 || isWater(sim, p.x, p.z)) { p.fire = 0; continue; }
       const f = this.flames.size ? this.flames.get(cellAt(p.x, p.z)) : undefined;
       if (f) { if (p.fire <= 0) sim.emit({ t: 'msg', p: p.id, text: 'You’re on fire! Get out of it and lie down (Z) to put it out' }); p.fire = Math.min(FIRE.clothes, Math.max(0.6, p.fire) + dt * 4); }
       else if (p.fire > 0) p.fire = Math.max(0, p.fire - dt * (p.prone > 0.6 ? FIRE.roll : 1) * (storm && !sim.indoors(p.x, p.z) ? 2 : 1));
@@ -175,6 +177,7 @@ export class Fire {
     for (const z of [...sim.zombies]) {
       if (!z.alive) continue;
       const f = this.flames.size ? this.flames.get(cellAt(z.x, z.z)) : undefined;
+      if (isWater(sim, z.x, z.z)) { z.fire = 0; continue; }
       if (f) { z.fire = FIRE.body; z.lit = f.owner; } else if (z.fire > 0) z.fire = Math.max(0, z.fire - dt * (storm && !sim.indoors(z.x, z.z) ? FIRE.rain : 1)); else continue;
       if (z.fire > 0 && (sim.tick + z.id) % HALF_STEP === 0) this.burning(z);
     }

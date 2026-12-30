@@ -113,6 +113,13 @@ export class Audio {
     g.connect(o.node); s.start(o.t); s.stop(o.t + dur); this.nz(o, dur, 'bandpass', 900, 500, 0.09, 1.5, 0, dur * 0.3);
   }
   /** Heel, then toe. Every step gets its own weight, tone and timing, so a few recordings don't turn into a loop. */
+  /** A step in water: a slosh that gets fuller the deeper it is. Made here, no recording. */
+  splash(x: number, z: number, loud: number, depth: number) {
+    const o = this.at(x, z, (0.05 + loud * 0.02) * rnd(0.8, 1.15), 0.15); if (!o) return;
+    this.nz(o, 0.16 + depth * 0.14, 'bandpass', rnd(1500, 2600) - depth * 800, 350, 0.9, 0.8, 0, 0.012);
+    this.nz(o, 0.22, 'lowpass', 700, 180, 0.6 * depth + 0.1, 0.7, 0.03, 0.02);
+    for (let i = 0; i < 3; i++) this.tone(o, 0.05, 'sine', rnd(500, 1100), rnd(1200, 1900), 0.08, rnd(0.06, 0.24));
+  }
   private footstep(x: number, z: number, loud: number) {
     const o = this.at(x, z, (0.018 + loud * 0.0065) * rnd(0.7, 1.15), 0.08); if (!o) return;
     const c = this.ctx!, f = STEPS[this.surface(x, z)] ?? 'step_dirt', wood = f === 'step_wood', soft = Math.min(1, loud / 8); this.foot = !this.foot;
@@ -124,6 +131,14 @@ export class Audio {
     this.nz(to, rnd(0.05, 0.08), 'lowpass', rnd(240, 380), 100, rnd(0.3, 0.55)); // the weight landing
     if (Math.random() < 0.45) this.nz(to, rnd(0.05, 0.13), 'bandpass', rnd(1400, 3600), rnd(900, 1800), rnd(0.06, 0.16), 0.8, gap * rnd(0.4, 1), 0.02); // a scuff now and then
     if (Math.random() < 0.3 && !wood) this.play(to, 'step_dirt', rnd(0.1, 0.25), rnd(1.1, 1.4), gap * 0.6); // loose grit
+  }
+  /** A small bird somewhere near: two or three thin notes. */
+  chirp(x: number, z: number) { const o = this.at(x, z, 0.09, 0.3), f = rnd(2600, 4200); for (let i = 0, n = 2 + (Math.random() * 3 | 0); i < n; i++) this.tone(o, 0.06, 'sine', f * rnd(0.9, 1.15), f * rnd(1.05, 1.35), 0.35, i * rnd(0.09, 0.13), 0.01); }
+  /** Something calling far off: a raven by day, something longer and lower by night. */
+  farCall(x: number, z: number, night: boolean) {
+    const o = this.at(x, z, night ? 0.22 : 0.16, 1);
+    if (night) { const f = rnd(290, 370); this.tone(o, 1.1, 'triangle', f, f * 1.5, 0.3, 0, 0.5); this.tone(o, 1.7, 'triangle', f * 1.5, f * 0.8, 0.35, 0.95, 0.2); return; }
+    for (let i = 0; i < 3; i++) { this.tone(o, 0.2, 'sawtooth', rnd(620, 700), 430, 0.14, i * 0.4, 0.02); this.nz(o, 0.18, 'bandpass', 1100, 800, 0.2, 3, i * 0.4); }
   }
   /** Stalks brushing past something: dry leaves, hardly there when it creeps. */
   rustle(x: number, z: number, speed: number) {
@@ -263,7 +278,9 @@ export class Audio {
       case 'door': { const o = this.at(e.x, e.z, 0.4, e.roll ? 0.5 : 0.3); if (e.roll) { for (let i = 0; i < 11; i++) this.click(o, 700 + (i % 3) * 420, 0.4 + (i % 2) * 0.15, i * 0.075); this.tone(o, 0.85, 'sawtooth', e.open ? 70 : 105, e.open ? 110 : 60, 0.05); if (!e.open) this.click(o, 260, 1, 0.86); break; } if (this.play(o, e.open ? 'dooropen' : 'doorclose', 0.8)) break; this.tone(o, 0.28, 'sawtooth', e.open ? 170 : 240, e.open ? 250 : 150, 0.07, 0, 0.1); this.click(o, 900, 0.8, e.open ? 0 : 0.28); break; }
       case 'blockFix': break;
       case 'cans': { const o = this.at(e.x, e.z, 1, 0.3); for (let i = 0; i < 9; i++) { const t = i * 0.085 + rnd(0, 0.06), f = rnd(1500, 2900); this.tone(o, 0.13, 'triangle', f, f * 0.93, 0.34, t); this.tone(o, 0.06, 'square', f * 1.52, f * 1.4, 0.07, t); if (i % 2) this.play(o, 'hitmetal', 0.45, rnd(1.7, 2.3), t); } break; }
-      case 'step': { const now = performance.now(); if (now - this.lastStep < 120) break; this.lastStep = now; this.footstep(e.x, e.z, e.loud); break; }
+      case 'step': { if (e.wet) { this.splash(e.x, e.z, e.loud, e.wet); break; } const now = performance.now(); if (now - this.lastStep < 120) break; this.lastStep = now; this.footstep(e.x, e.z, e.loud); break; }
+      case 'flush': { const o = this.at(e.x, e.z, 0.7, 0.3); for (let i = 0; i < e.n * 3; i++) this.nz(o, 0.06, 'bandpass', rnd(500, 1100), 300, 0.7, 1.2, i * 0.055 + rnd(0, 0.03)); for (let i = 0; i < 3; i++) this.tone(o, 0.16, 'sawtooth', rnd(820, 980), 520, 0.16, 0.05 + i * 0.24); break; }
+      case 'crashing': { const o = this.at(e.x, e.z, 0.8, 0.25); for (let i = 0; i < 7; i++) { this.nz(o, 0.11, 'bandpass', rnd(1800, 4200), 900, 0.6 - i * 0.06, 0.6, i * 0.13 + rnd(0, 0.04)); if (i % 2 === 0) this.nz(o, 0.05, 'lowpass', 500, 120, 0.9, 0.7, i * 0.13); } break; }
       case 'ping': { const o = this.at(this.px, this.pz, 0.5, 0.3); this.tone(o, 0.12, 'sine', e.kind === 'danger' ? 520 : 780, e.kind === 'danger' ? 500 : 780, 0.35); this.tone(o, 0.18, 'sine', e.kind === 'danger' ? 520 : 1040, e.kind === 'danger' ? 480 : 1040, 0.3, 0.11); break; }
       case 'down': { const o = this.at(this.px, this.pz, 0.6, 0.6); for (let i = 0; i < 2; i++) { this.tone(o, 0.5, 'triangle', 311, 300, 0.5, i * 0.34); this.tone(o, 0.5, 'triangle', 233, 225, 0.4, i * 0.34 + 0.16); } break; }
       case 'up': { const o = this.at(this.px, this.pz, 0.5, 0.4); this.tone(o, 0.25, 'triangle', 294, 294, 0.4); this.tone(o, 0.4, 'triangle', 440, 440, 0.4, 0.16); break; }

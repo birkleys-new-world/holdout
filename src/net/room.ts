@@ -18,7 +18,7 @@ class Seat {
   /** Camp lobby: what they wear, and whether they have readied up. */
   look = sanitizeLook(null); rdy = false;
   queue: { i: PlayerInput; shown: number }[] = []; ack = 0; idle = 0; low = 1e9; extra = 0; watch = 0; last = emptyInput();
-  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0;
+  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]';
   constructor(id: number, token: string, name: string, host: boolean) { this.id = id; this.token = token; this.name = name; this.host = host; }
   tell(m: ToClient) { this.link?.send(brief(m)); }
 }
@@ -225,6 +225,7 @@ export class Room {
     if (s.hurt.size) { o.bh = [...s.hurt]; s.hurt.clear(); }
     const gear = JSON.stringify(packGear(p)); if (gear !== s.gear) { s.gear = gear; o.gear = JSON.parse(gear); }
     o.busy = packBusy(p);
+    const an = sim.wild.wire(eye.x, eye.z, NEAR), ak = brief(an); if (ak !== s.animals) { s.animals = ak; o.an = an; }
     const h = this.head(), hk = brief({ ...h, T: 0, drop: !!h.drop, call: h.call && h.call.r }); if (hk !== s.head || sim.tick - s.headT >= 30) { s.head = hk; s.headT = sim.tick; o.h = h; }
     const { busy, ...rest } = o, tail = brief(rest); // the player's own timers keep full precision
     w.text(tail); w.text(busy ? JSON.stringify(busy) : '');

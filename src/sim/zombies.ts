@@ -1,3 +1,4 @@
+import { depthAt, wadeSpeed } from './water.ts';
 import { stride } from './walks.ts';
 import { FOG, STORM } from './nights.ts';
 import { gunOf, headOf, type Player } from './player.ts';
@@ -267,7 +268,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         else if (z.sus > 0.45) { z.hx = p.x; z.hz = p.z; z.ht = Math.max(z.ht, 3); z.alert = Math.max(z.alert, 4); } // something moved over there
       } else z.sus = Math.max(0, z.sus - 0.05);
       // Blood: a bleeding or badly hurt player can be smelled through walls.
-      const scent = p.bleed > 0 || p.hp < 35 ? 3 + 3 * p.bleed + (p.hp < 35 ? 3 : 0) : 0;
+      const scent = (p.bleed > 0 || p.hp < 35) && !depthAt(sim, p.x, p.z) /* water washes the smell away */ ? 3 + 3 * p.bleed + (p.hp < 35 ? 3 : 0) : 0;
       if (!z.aware && d < scent) {
         z.hx = p.x; z.hz = p.z; z.ht = Math.max(z.ht, 4); z.alert = Math.max(z.alert, 6);
         if (d < scent * 0.35) z.sees = z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z) || d < 1.5;
@@ -406,6 +407,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (z.rage > 0) speed *= SCREAM.speed;
   if (z.type !== 'crawler') speed *= sim.builds.slow(z.x, z.z); // it slips under the wire
   if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
+  speed *= wadeSpeed(sim, z.x, z.z);
 
   const yaw = Math.atan2(gx, gz);
   turn(yaw, fast ? 7 : 3.6);

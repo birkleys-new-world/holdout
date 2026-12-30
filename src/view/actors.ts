@@ -16,6 +16,7 @@ import { Kit, mesh, vmat } from './geo.ts';
 import { strike, SWINGS, type Strike } from './swing.ts';
 import { dress as dressGun, gunModels, meleeGeo, type GunModel, chuteGeo } from './models.ts';
 import { B } from './body.ts';
+import { sinkAt } from './water.ts';
 import { Crowd, Figure, opts, type Gear, type Rags } from './people.ts';
 import { blade, carried, ease, fromHand, GRIP, HOLDS, onFore, onGrip, planted, shouldered, sightHead, LAID, type Swing } from './hold.ts';
 import { grasp, leg, pointed, reach, round } from './limbs.ts';
@@ -60,7 +61,7 @@ export class HordeView {
   pose = new Pose(); fade = new Map<number, number>();
   constructor(scene: THREE.Scene) { this.crowd = new Crowd(scene); }
   private put(pose: Pose, mask: number, scale: number, seed: number, type: ZType, fade: number, extraBlood = 0, solid = false) {
-    const hip = pose.p[P.pelvis], ox = ground(hip.x) - hip.x, oy = solid ? level(hip.x) * STOREY : floorY(hip.x, hip.z);
+    const hip = pose.p[P.pelvis], ox = ground(hip.x) - hip.x, oy = (solid ? level(hip.x) * STOREY : floorY(hip.x, hip.z)) - sinkAt(hip.x, hip.z);
     this.crowd.put(pose, mask, scale, type === 'brute' || type === 'butcher' ? 1.08 : type === 'screamer' ? 0.92 : 1, ragsOf(seed, type), fade, extraBlood, ox, oy, solid);
   }
   /** visible(x, z) decides whether the local player can see a spot right now. */
@@ -135,7 +136,7 @@ export class PlayerView {
   /** Set while they sit in a car: where the seat is drawn, which one, and how the car stands. */ out = 0; ride: { x: number; z: number; yaw: number; steer: number; seat: number } | null = null;
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
     const car = p.alive ? this.ride : null, wheel = car?.seat === 0, o = this.out = car ? this.out + (p.ads - this.out) * Math.min(1, dt * 16) : 0, half = car ? Math.sign(SEATS[car.seat][0]) * LEAN.far * 0.8 * o : 0, gx = car ? car.x + Math.cos(car.yaw) * half : p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = car ? car.z - Math.sin(car.yaw) * half : p.pz + (p.z - p.pz) * alpha + off.z, yaw = wheel ? car!.yaw + wrap(p.yaw - car!.yaw) * o : p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
-    const rise = floorY(gx, z0) + p.high; this.group.position.y = p.air * 1.5 + rise; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
+    const rise = floorY(gx, z0) + p.high - (car ? 0 : sinkAt(gx, z0)); this.group.position.y = p.air * 1.5 + rise; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
     if ((p.vest?.id ?? null) !== this.gear.vest || (p.pack?.id ?? null) !== this.gear.pack) { this.gear = { vest: p.vest?.id ?? null, pack: p.pack?.id ?? null }; this.dress(); } // what you find, you wear
     const { pose } = this, sn = Math.sin(p.phase), cs = Math.cos(p.phase), g = clamp(p.speed / 3, 0, 1.5), cr = p.crouch, run = 1 - p.ready, pr = flat ? 0 : p.prone;
     const up = p.climb ? Math.sin(Math.min(1, p.climb.t / p.climb.dur) * Math.PI) : 0;
