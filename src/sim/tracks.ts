@@ -23,7 +23,7 @@ export const WIRE = { player: 700, zombie: 200, blood: 400 };
 /** Snow this deep takes a print; roads and lots need much more. Deeper snow, stronger print. */
 export const SNOW = { min: 0.2, road: 0.6 };
 /** Metres between marks. run: faster than this (m/s) takes long strides. near: zombie prints are only laid this close to a player. */
-export const STRIDE = { walk: 0.75, sprint: 1.25, zombie: 0.65, drag: 0.45, run: 4, near: 28, apart: 0.11 };
+export const STRIDE = { walk: 0.75, sprint: 1.25, zombie: 0.65, drag: 0.45, run: 4, near: 28, apart: 0.14 };
 /** A drip every so many seconds standing, or metres walked; more often the worse the bleeding. zombie: metres between a wounded one's, and the odds of each. */
 export const DRIP = { secs: 1.8, metres: 1.3, zombie: 2, odds: 0.5 };
 /** Fading, per second of strength. life: seconds a mark lasts in still dry weather. bury: in falling snow; drift: in wind above calm; wash: blood in rain; melt: prints where the snow is gone. under: how much of burial reaches blood. */
