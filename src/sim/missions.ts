@@ -10,6 +10,7 @@ import { flat, level } from './levels.ts';
 import type { Player } from './player.ts';
 import type { Radio } from './rescue.ts';
 import { Rng } from './rng.ts';
+import { intact, mount, sirens } from './sirens.ts';
 import type { Sim } from './sim.ts';
 import type { PoiKind } from './worldgen.ts';
 import { spawnZombie, type Zombie } from './zombies.ts';
@@ -32,7 +33,7 @@ export const MISSIONS: Record<MissionKind, Def> = {
     from: 2, hard: false, at: ['weather', 'ranger', 'radar', 'cabin', 'logging', 'herders', 'hamlet', 'fishing'], far: [110, 420], need: 75, debt: 'more' },
   nest: { name: 'The Nest', call: 'They are gathering in one place, standing there in the dark, packed in. Clear it before they all wake at once', goal: 'Clear out the nest', map: 'Nest', done: 'The nest is clear', lost: 'The nest has woken', pay: 'what its victims were carrying',
     from: 3, hard: true, at: ['farm', 'hamlet', 'store', 'warehouse', 'cabin', 'mine', 'gulag', 'town'], far: [120, 440], indoors: true, need: 16, debt: 'more' },
-  siren: { name: 'The Siren', call: 'An air raid siren has started by itself. Every one of them for miles is walking to it. Shut it off before night, or they walk on to you', goal: 'Shut off the siren', map: 'Siren', done: 'Silence', lost: 'The siren brought them all', pay: 'the crew’s gun locker',
+  siren: { name: 'The Siren', call: 'An air raid siren has started by itself. Every one of them for miles is walking to it. Shut it off before night, or they walk on to you', goal: 'Shut off the siren at its control box', map: 'Siren', done: 'Silence', lost: 'The siren brought them all', pay: 'the crew’s gun locker',
     from: 3, hard: true, at: ['hamlet', 'town', 'compressor', 'gas', 'military', 'airstrip', 'radar', 'warehouse'], far: [120, 440], need: 8, debt: 'siege' },
   butcher: { name: 'The Butcher', call: 'We lost nine people to one of them. Big, fast, and it does not go down. Kill it in daylight, or it will come looking for you', goal: 'Hunt down the Butcher', map: 'The Butcher', done: 'The Butcher is dead', lost: 'The Butcher has your scent', pay: 'what it took from nine people',
     from: 4, hard: true, at: ['logging', 'farm', 'herders', 'gulag', 'camp', 'cabin', 'hamlet', 'mine'], far: [140, 460], need: 1, debt: 'butcher' },
@@ -47,9 +48,10 @@ export interface Mission {
   /** the radio it came from */ r: number; /** the day whose nightfall is the deadline */ due: number; /** work done, or kills */ t: number; need: number;
   /** the relay is running, the strongbox alarm has been set off */ on: boolean; /** seconds left unguarded */ alone: number;
   /** who carries the crate, and the car it is in */ by: number; car: number; /** the Butcher's health */ hp: number;
+  /** a siren on a building: what you work is a box against its wall, facing out along yaw */ wall?: boolean;
 }
-/** What an old mission left standing: the relay, the siren's pole, the heap of the nest. */
-export type Husk = Pick<Mission, 'id' | 'kind' | 'x' | 'z' | 'yaw'>;
+/** What an old mission left standing: the relay, the siren's pole or box, the heap of the nest. */
+export type Husk = Pick<Mission, 'id' | 'kind' | 'x' | 'z' | 'yaw' | 'wall'>;
 export interface MissionWire { cur: Mission | null; offer: Mission | null; next: number; debt: Debt | null; left: Husk[] }
 /** What E does for a mission here. */
 export interface Task { act: 'work' | 'lift' | 'share' | 'put' | 'load' | 'unload'; x: number; z: number }
@@ -90,10 +92,21 @@ export class Missions {
       const d = MISSIONS[k], P = sim.map.pois, off = (q: { x: number; z: number }) => Math.hypot(q.x - r.x, q.z - r.z);
       const near = (q: { x: number; z: number }, m: number) => [...sim.players.values()].some(p => Math.hypot(flat(p.x) - q.x, p.z - q.z) < m) || [...sim.builds.list.values()].some(b => Math.hypot(flat(b.x) - q.x, b.z - q.z) < 50) || sim.containers.some(c => c.kind === 'bench' && !c.gone /* one somebody built, not the fire station's */ && !sim.tiles.some(t => c.id >= t.c && c.id < t.c1) && Math.hypot(flat(c.x) - q.x, c.z - q.z) < 50);
       const fits = P.filter(q => q.id !== r.poi && off(q) >= d.far[0] && off(q) <= d.far[1] && !near(q, 75)), best = g.shuffle(fits.filter(q => d.at.includes(q.kind))), rest = g.shuffle(fits.filter(q => !d.at.includes(q.kind) && q.kind !== 'camp'));
+      if (k === 'siren') { const m = this.mounted(g, r, q => near(q, 75)); if (m) return m; } // no building to hang it on: a pole in the open
       for (const strict of d.indoors ? [true, false] : [true]) for (const q of [...best, ...rest]) { // a nest under a roof if there is one anywhere
         const s = this.spot(g, q, !!d.indoors); if (!s || (strict && d.indoors && !sim.indoors(s.x, s.z))) continue; const need = k === 'nest' ? Math.round(Math.min(34, d.need + sim.day * 1.5) * this.crew()) : d.need;
         return { id: this.count, kind: k, x: s.x, z: s.z, yaw: g.range(0, 6.283), poi: q.id, r: r.id, due: sim.day + 1, t: 0, need, on: false, alone: 0, by: 0, car: -1, hp: ZOMBIES.butcher.hp };
       }
+    }
+    return null;
+  }
+  /** The siren on a building some way off, the best kind there is: the box you shut it off at goes against the wall. */
+  private mounted(g: Rng, r: Radio, taken: (q: { x: number; z: number }) => boolean): Mission | null {
+    const { sim } = this, [min, max] = MISSIONS.siren.far, off = (q: { x: number; z: number }) => Math.hypot(q.x - r.x, q.z - r.z);
+    for (const s of g.shuffle(sirens(sim).filter(s => off(s) >= min - 20 && off(s) <= max + 20 && intact(sim, s) && !taken(s))).sort((a, b) => a.rank - b.rank)) {
+      const at = mount(sim, s); if (!at || off(at) < min || off(at) > max) continue;
+      const q = sim.map.pois.reduce((a, q) => Math.hypot(q.x - at.x, q.z - at.z) < Math.hypot(a.x - at.x, a.z - at.z) ? q : a); if (q.id === r.poi) continue;
+      return { id: this.count, kind: 'siren', ...at, poi: q.id, r: r.id, due: sim.day + 1, t: 0, need: MISSIONS.siren.need, on: false, alone: 0, by: 0, car: -1, hp: ZOMBIES.butcher.hp, wall: true };
     }
     return null;
   }
@@ -119,7 +132,7 @@ export class Missions {
   }
   /** Who is waiting there. Nobody is close enough to see them appear. */
   private fill(m: Mission) {
-    const { sim } = this, g = this.rng(7), put = (n: number, r: number, type: () => ZType, inside = false) => { for (let i = 0, k = 0; i < n * 12 && k < n; i++) { const a = g.range(0, 6.283), d = Math.sqrt(g.next()) * r, x = m.x + Math.sin(a) * d, z = m.z + Math.cos(a) * d; if (d > 1 && sim.nav.isOpen(x, z) && (!inside || sim.indoors(x, z))) { sim.stream.addPop(x, z, type()); k++; } } };
+    const { sim } = this, g = this.rng(7), put = (n: number, r: number, type: () => ZType, inside = false) => { for (let i = 0, k = 0; i < n * 12 && k < n; i++) { const a = g.range(0, 6.283), d = Math.sqrt(g.next()) * r, x = m.x + Math.sin(a) * d, z = m.z + Math.cos(a) * d; if (d > 1 && sim.nav.isOpen(x, z) && (!inside || sim.indoors(x, z)) && !(m.wall && sim.indoors(x, z))) { sim.stream.addPop(x, z, type()); k++; } } };
     if (m.kind === 'nest') { put(Math.round(m.need * 0.65), 9, () => this.foe(g), true); put(Math.round(m.need * 0.45), 15, () => this.foe(g)); } else if (m.kind === 'siren') put(Math.round((12 + sim.day * 2) * this.crew()), 20, () => this.foe(g));
     else if (m.kind === 'butcher') { put(6, 14, () => 'walker'); sim.stream.addPop(m.x, m.z, 'butcher'); } else put(4 + sim.day, 18, () => this.foe(g));
   }
@@ -129,7 +142,7 @@ export class Missions {
   private stand() {
     const { sim } = this, all: Husk[] = this.cur ? [...this.left, this.cur] : this.left;
     for (const [id, { x, z }] of this.solid) if (!all.some(h => h.id === id)) { sim.stream.take(x, z, s => s.look === 'mission' && s.ref === id); this.solid.delete(id); }
-    for (const want of all) if (!this.solid.has(want.id) && (want.kind === 'strongbox' || want.kind === 'relay' || want.kind === 'siren')) { const h = want.kind === 'strongbox' ? [0.62, 0.42, 0.4] : want.kind === 'relay' ? [0.45, 0.7, 0.4] : [0.42, 1.2, 0.42]; sim.stream.addSolid({ x: want.x, z: want.z, yaw: want.yaw, mat: 'metal', kind: 'static', ref: want.id, look: 'mission', boxes: [[h[0], h[1], h[2], h[1]]] }); this.solid.set(want.id, { x: want.x, z: want.z }); }
+    for (const want of all) if (!this.solid.has(want.id) && (want.kind === 'strongbox' || want.kind === 'relay' || want.kind === 'siren')) { const h = want.kind === 'strongbox' ? [0.62, 0.42, 0.4] : want.kind === 'relay' ? [0.45, 0.7, 0.4] : want.wall ? [0.31, 0.8, 0.18] : [0.42, 1.2, 0.42]; sim.stream.addSolid({ x: want.x, z: want.z, yaw: want.yaw, mat: 'metal', kind: 'static', ref: want.id, look: 'mission', boxes: [[h[0], h[1], h[2], h[1]]] }); this.solid.set(want.id, { x: want.x, z: want.z }); }
   }
 
   // --- doing it ---
@@ -149,6 +162,7 @@ export class Missions {
     const m = this.cur; if (!m) return null;
     if (this.helping(p)) return null; if (this.hauling(p)) { const c = this.loadable(p); return { act: c ? 'load' : 'put', x: p.x + Math.sin(p.yaw) * 0.6, z: p.z + Math.cos(p.yaw) * 0.6 }; }
     if (p.carry) return null;
+    if (m.wall && (p.x - m.x) * Math.sin(m.yaw) + (p.z - m.z) * Math.cos(m.yaw) < -0.25) return null; // not from the far side of the wall
     if (m.kind === 'haul' && m.by) { const q = this.sim.players.get(m.by); return q && canShare(q, p) ? { act: 'share', x: q.x + Math.sin(q.yaw) * 0.6, z: q.z + Math.cos(q.yaw) * 0.6 } : null; }
     if (m.kind === 'nest' || m.kind === 'butcher' || m.by || (m.kind === 'relay' && m.on)) return null;
     const c = this.cargo(); if (c) { const w = this.where(m); return this.sim.garage.fault(c) && this.sim.garage.side(c, p.x, p.z) < 1.4 ? { act: 'unload', x: p.x + (w.x - p.x) * 0.3, z: p.z + (w.z - p.z) * 0.3 } : null; }
@@ -232,7 +246,7 @@ export class Missions {
     take(GOOD, 4); take(BETTER, hard || g.next() < 0.65 ? 1 : 2); if (hard || g.next() < 0.2) take(BEST, 1); return out;
   }
   /** It is over, but what it was about doesn't vanish into thin air. */
-  private close(m: Mission, won: boolean) { this.cur = null; if (m.kind === 'relay' || m.kind === 'siren' || m.kind === 'nest' || (m.kind === 'strongbox' && !won)) this.left.push({ id: m.id, kind: m.kind, x: m.x, z: m.z, yaw: m.yaw }); this.stand(); }
+  private close(m: Mission, won: boolean) { this.cur = null; if (m.kind === 'relay' || m.kind === 'siren' || m.kind === 'nest' || (m.kind === 'strongbox' && !won)) this.left.push({ id: m.id, kind: m.kind, x: m.x, z: m.z, yaw: m.yaw, wall: m.wall }); this.stand(); }
   private win() {
     const { sim } = this, m = this.cur!, d = MISSIONS[m.kind], loot = this.loot(m); this.close(m, true); this.ver++;
     const box = (kind: ContainerKind, x: number, z: number) => { const c = sim.addContainer(kind, x, z, m.yaw, loot); sim.emit({ t: 'container', c }); };
@@ -242,7 +256,7 @@ export class Missions {
     else { const s = m.kind === 'siren' ? this.beside(m) : sim.openNear(m.x, m.z); box(m.kind === 'siren' ? 'gunlocker' : 'duffel', s.x, s.z); where = m.kind === 'siren' ? 'The crew left a gun locker beside it' : m.kind === 'nest' ? 'There is a bag in the middle of it' : 'It was dragging a bag with it'; }
     sim.banner(d.done, where);
   }
-  private beside(m: Mission) { const { sim } = this; for (const r of [1.5, 2, 2.5]) for (let i = 0; i < 8; i++) { const a = m.yaw + i * 0.785, x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r; if ([[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([u, v]) => sim.nav.isOpen(x + u, z + v))) return { x, z }; } return sim.openNear(m.x + 2, m.z); }
+  private beside(m: Mission) { const { sim } = this; for (const r of [1.5, 2, 2.5]) for (let i = 0; i < 8; i++) { const a = m.yaw + i * 0.785, x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r; if (!(m.wall && sim.indoors(x, z)) && [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([u, v]) => sim.nav.isOpen(x + u, z + v))) return { x, z }; } return sim.openNear(m.x + 2, m.z); }
   /** Too late, or lost for good. */
   fail() {
     const m = this.cur; if (!m) return; const d = MISSIONS[m.kind]; this.close(m, false); this.ver++;

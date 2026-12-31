@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
 import { WRECK } from './sim/wrecks.ts';
 import { cellAt, cellX, cellZ } from './sim/structures.ts';
+import { nearestSiren } from './sim/sirens.ts';
 import { emptyInput, eyeY, gunOf, gunY, headOf, type Player, type PlayerInput } from './sim/player.ts';
 import { Connection, invite, isCoop, readSeed } from './net/lobby.ts';
 import { playIntro, type IntroRun } from './view/intro.ts';
@@ -183,6 +184,7 @@ class Game {
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
     audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
+    audio.horn = (x, z) => nearestSiren(sim, x, z);
   }
   get p() { return this.sim.players.get(this.id)!; }
   /** Whose eyes we see through: our own, or a friend's when we are out. */

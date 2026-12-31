@@ -3,6 +3,7 @@
 import { flat, level, onto, STOREY } from '../sim/levels.ts';
 import { opt } from '../settings.ts';
 import type { SimEvent } from '../sim/sim.ts';
+import { carries } from '../sim/sirens.ts';
 
 /** Footsteps for each GROUND type. */
 const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt', 'step_leaf', 'step_dirt', 'step_dirt', 'step_stone'];
@@ -132,6 +133,16 @@ export class Audio {
     if (Math.random() < 0.3 * soft) this.nz(o, 0.03, 'bandpass', rnd(1500, 2400), 1100, 0.6, 2, rnd(0.02, 0.15)); // a stalk snaps
   }
   private foot = false;
+  /** The nearest siren that still has its horn. Set by the game. */
+  horn: (x: number, z: number) => { x: number; z: number } | null = () => null;
+  /** The dusk siren comes from its building, and carries: it fades far more slowly than other sounds and never quite goes. */
+  private fromHorn(): Out | null {
+    const c = this.ctx; if (!c || c.state !== 'running') return null;
+    const h = this.horn(this.px, this.pz), dx = h ? flat(h.x) - flat(this.px) : 0, d = h ? Math.hypot(dx, h.z - this.pz) : null, k = carries(d);
+    const node = c.createGain(), lp = c.createBiquadFilter(), pan = c.createStereoPanner(), wet = c.createGain(); node.gain.value = k.vol * (opt('alerts') / 100) ** 1.6; lp.type = 'lowpass'; lp.frequency.value = k.cut;
+    pan.pan.value = k.distant ? 0 : Math.max(-0.85, Math.min(0.85, dx / Math.max(12, d!))); node.connect(lp); lp.connect(pan); pan.connect(this.master); pan.connect(wet); wet.connect(this.verb);
+    return { node, t: c.currentTime, far: d ?? 1e9 };
+  }
   /** Dusk: a hand-cranked air-raid siren winds up once across town and dies away, over a deep drone, with the dead answering it. */
   private siren(o: Out | null) {
     if (!o) return; const c = this.ctx!, t = o.t, len = 8.5, out = c.createGain(), lp = c.createBiquadFilter(), horn = c.createBiquadFilter();
@@ -286,7 +297,7 @@ export class Audio {
           case 'rack': if (this.play(o, 'rack', 0.8)) break; this.nz(o, 0.1, 'bandpass', 1500, 2700, 0.8, 2.2); this.click(o, 1900, 1.4, 0.14); this.click(o, 1000, 0.9, 0.16); break;
           case 'pump': if (this.play(o, 'pump', 0.6)) break; this.nz(o, 0.09, 'bandpass', 1100, 700, 1.1, 1.7); this.click(o, 900, 1.2, 0.07); this.nz(o, 0.09, 'bandpass', 800, 1500, 1.1, 1.7, 0.15); this.click(o, 1300, 1.5, 0.22); break;
           case 'shell': if (this.play(o, 'shell', 0.8)) break; this.nz(o, 0.06, 'bandpass', 1300, 800, 0.7, 2); this.click(o, 1700, 1.1, 0.07); break;
-          case 'dusk': this.siren(o); break;
+          case 'dusk': this.siren(this.fromHorn()); break;
           case 'howl': if (this.play(o, 'idle', 0.35, 0.5)) { for (let i = 1; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.15, 0.3), rnd(0.45, 0.65), i * 0.3); break; } for (let i = 0; i < 3; i++) this.tone(o, 2.6, 'sawtooth', rnd(85, 130), rnd(60, 80), 0.1, i * 0.35, 0.9); this.nz(o, 2.8, 'bandpass', 700, 380, 0.5, 3, 0, 0.9); break;
           case 'creak': for (let i = 0; i < 4; i++) this.nz(o, rnd(0.12, 0.26), 'bandpass', rnd(260, 420), rnd(480, 760), 0.9, 9, i * 0.17 + rnd(0, 0.06), 0.04); this.nz(o, 0.9, 'lowpass', 160, 60, 0.8, 0.8, 0.1, 0.2); break;
           case 'thud': this.tone(o, 0.5, 'sine', 70, 28, 2); this.nz(o, 0.5, 'lowpass', 800, 90, 1.6); break;
