@@ -33,9 +33,9 @@ test('falling snow and wind bury prints, rain washes blood, and blood outlasts p
 });
 
 test('the trail leads to newer marks only, never to stale, buried or zombie ones', () => {
-  const t = new Tracks(), a = t.lay(PRINT, 0, 0, 0, 10, 1), b = t.lay(PRINT, 1, 0, 0, 11, 1), c = t.lay(DRAG, 2.5, 0, 0, 12, 1); t.lay(PRINT, 8, 0, 0, 13, 1); t.lay(PRINT, 1, 1, 0, 20, 1, true);
+  const t = new Tracks(), a = t.lay(PRINT, 0, 0, 0, 10, 1), b = t.lay(PRINT, 1, 0, 0, 11, 1), c = t.lay(DRAG, 3, 0, 0, 12, 1); t.lay(PRINT, 8, 0, 0, 13, 1); t.lay(PRINT, 1, 1, 0, 20, 1, true);
   assert.equal(t.next(0, 0, 0, 14, TRAIL.pick), b, 'the newest within reach; drags are noticed like prints');
-  assert.equal(t.next(1, 0, b.born, 14, TRAIL.step), c); assert.equal(t.next(2.5, 0, c.born, 14, TRAIL.step), null, 'the next is out of reach');
+  assert.equal(t.next(1, 0, b.born, 14, TRAIL.step), c); assert.equal(t.next(3, 0, c.born, 14, TRAIL.step), null, 'the next is out of reach');
   assert.equal(t.next(0, 0, c.born, 14, TRAIL.step), null, 'never back to older marks');
   assert.equal(t.next(0, 0, 0, 14, TRAIL.pick, m => m === a), a, 'only what can be got at');
   assert.equal(t.next(0, 0, 0, 12 + TRAIL.fresh[PRINT] + 1, TRAIL.pick), null, 'stale'); b.str = c.str = a.str = TRAIL.faint / 2; assert.ok(!fresh(b, 14)); assert.equal(t.next(0, 0, 0, 14, TRAIL.pick), null, 'buried');
