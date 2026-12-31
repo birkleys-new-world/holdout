@@ -689,7 +689,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.stepDist > (sprinting ? 1.5 : p.prone > 0.5 ? 0.7 : 0.95)) {
       p.stepDist = 0;
       const loud = (sprinting ? 11 : p.prone > 0.5 ? 0.6 : inp.slow ? 0.9 : p.crouch > 0.5 ? 1.2 : p.speed < 2 ? 2.5 : 6) * (1 + heavy * 0.4);
-      const heard = wet ? splashNoise(wet, sprinting, inp.slow || p.crouch > 0.5) * (1 + heavy * 0.4) : loud;
+      const heard = wet ? splashNoise(wet, sprinting, inp.slow || p.crouch > 0.5, sim.air(p.x, p.z).rain) * (1 + heavy * 0.4) : loud;
       sim.noise(p.x, p.z, sim.plants.step(p.x, p.z, heard));
       sim.emit({ t: 'step', x: p.x, z: p.z, loud: heard, p: p.id, wet: wet || undefined });
     }

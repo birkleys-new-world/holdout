@@ -9,6 +9,7 @@ import type { Sim } from './sim.ts';
 export const WADE = {
   deepAt: 3.5,          // metres from the bank where it is as deep as it gets
   edge: 0.1, mid: 0.5,  // speed lost: depth * edge + depth^2 * mid (0.4 of dry speed at the deepest)
+  rain: 0.4,            // share of a splash that the hardest rain covers
   sprint: 0.5,          // no sprinting at this depth or deeper
   prone: 0.25,          // no lying down at this depth or deeper
 };
@@ -25,6 +26,6 @@ export function depthAt(sim: Sim, x: number, z: number) {
 export const speedIn = (depth: number) => 1 - depth * WADE.edge - depth * depth * WADE.mid;
 export const wadeSpeed = (sim: Sim, x: number, z: number) => speedIn(depthAt(sim, x, z));
 /** How far a footfall in water carries: going carefully is far quieter than splashing through. */
-export function splashNoise(depth: number, sprinting: boolean, careful: boolean) {
-  return sprinting ? 14 : careful ? 1.5 + depth * 1.5 : 7 + depth * 4;
+export function splashNoise(depth: number, sprinting: boolean, careful: boolean, rain = 0) {
+  return (sprinting ? 14 : careful ? 1.5 + depth * 1.5 : 7 + depth * 4) * (1 - rain * WADE.rain);
 }

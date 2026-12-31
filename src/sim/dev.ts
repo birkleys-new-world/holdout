@@ -13,6 +13,7 @@ import { canCarry, canShare, share, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
 import { canJam, JAM } from './upkeep.ts';
 import { SPECIALS, specialOf } from './nights.ts';
+import { FORCED } from './weather.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
 import { PLANT, type PlantName } from './plants.ts';
 import { openNotes } from './story.ts';
@@ -23,7 +24,7 @@ import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -75,6 +76,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       const k = SPECIALS.find(s => s === a) ?? null;
       if (sim.phase === 'night') { sim.special = k; devCommand(sim, p, 'horde'); } else sim.forecast(k); break;
     }
+    case 'weather': sim.setWeather(FORCED.find(k => k === a) ?? 'none'); break;
     case 'wear': { // nothing, then each size in turn
       if (a === 'gun') { const l = WEAPONS.map(w => w.id), id = l[(l.indexOf(gunOf(p).def.id) + 1) % l.length], g = makeGun(id), s = g.def.side ? 2 : 0; p.guns[s] = g; p.cur = s; p.reload = null; p.pump = 0; stash(p.inv, makeItem(g.def.ammo, ITEMS[g.def.ammo].mag ? 1 : 12)); break; }
       if (a === 'vest') { const l = [null, 'vest1', 'vest2'] as const, id = l[(l.findIndex(x => x === (p.vest?.id ?? null)) + 1) % 3]; p.vest = id && makeItem(id); }

@@ -5,6 +5,7 @@ import type { Sim } from '../sim/sim.ts';
 import { flat } from '../sim/levels.ts';
 import { Rng } from '../sim/rng.ts';
 import type { PlayerView } from './actors.ts';
+import { SirenView } from './sirens.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { up } from './storeys.ts';
 
@@ -15,7 +16,13 @@ function crateGeo() {
   for (const z of [-0.275, 0.275]) k.box(0.24, 0.075, 0.012, 0, 0.27, z, 0xa8281d).box(0.075, 0.24, 0.012, 0, 0.27, z, 0xa8281d); k.box(0.3, 0.012, 0.095, 0, 0.5, 0, 0xa8281d).box(0.095, 0.012, 0.3, 0, 0.5, 0, 0xa8281d);
   for (const x of [-0.4, 0.4]) k.box(0.03, 0.035, 0.2, x * 1.03, 0.33, 0, DARK); return k.build();
 }
-const MODELS: Partial<Record<MissionKind, () => THREE.BufferGeometry>> = {
+/** A siren's control box against a wall, facing +z, with its cable running up the brickwork. */
+function boxGeo() {
+  const k = new Kit().box(0.62, 1, 0.36, 0, 1.05, 0, RUST).box(0.66, 0.05, 0.4, 0, 1.57, 0, DARK).box(0.5, 0.72, 0.02, 0, 1.05, 0.185, 0x7c5a40).box(0.05, 0.22, 0.05, 0.17, 1.05, 0.21, DARK).box(0.24, 0.15, 0.01, -0.08, 1.3, 0.197, 0xc9b23a);
+  for (const x of [-0.24, 0.24]) k.box(0.07, 0.56, 0.07, x, 0.28, 0, DARK); return k.box(0.66, 0.05, 0.4, 0, 0.03, 0, 0x7a7a72).box(0.06, 0.9, 0.05, -0.2, 2.02, -0.16, DARK).build();
+}
+const MODELS: Partial<Record<MissionKind | 'sirenbox', () => THREE.BufferGeometry>> = {
+  sirenbox: boxGeo,
   haul: crateGeo,
   strongbox: () => { const k = new Kit().round(1.2, 0.74, 0.76, 0.04, 0, 0.4, 0, OLIVE).box(1.24, 0.06, 0.8, 0, 0.62, 0, 0x3a4130).box(1.24, 0.07, 0.8, 0, 0.05, 0, 0x3a4130); for (const x of [-0.42, 0.42]) k.box(0.09, 0.8, 0.82, x, 0.41, 0, DARK).box(0.12, 0.13, 0.05, x, 0.6, 0.41, STEEL); return k.box(0.24, 0.2, 0.06, 0, 0.5, 0.4, DARK).box(0.17, 0.05, 0.02, 0, 0.54, 0.435, 0x7f8c80).box(0.62, 0.02, 0.12, 0, 0.78, 0.1, 0xc9b23a).cyl(0.05, 0.06, 0.06, 0.45, 0.8, -0.24, DARK).build(); },
   relay: () => {
@@ -34,27 +41,28 @@ const MODELS: Partial<Record<MissionKind, () => THREE.BufferGeometry>> = {
   },
 };
 /** Where its little lamp sits, and how big it is. */
-const LAMP: Partial<Record<MissionKind, [number, number, number, number]>> = { strongbox: [0.45, 0.86, -0.24, 0.05], relay: [0.3, 1.39, 0.1, 0.06], siren: [0, 1.66, 0.2, 0.07] };
+const LAMP: Partial<Record<MissionKind | 'sirenbox', [number, number, number, number]>> = { sirenbox: [0, 1.66, 0, 0.07], strongbox: [0.45, 0.86, -0.24, 0.05], relay: [0.3, 1.39, 0.1, 0.06], siren: [0, 1.66, 0.2, 0.07] };
 
 /** One of them as it stands there. */
 class Thing {
   group = new THREE.Group(); private glow = new THREE.MeshStandardMaterial({ color: 0x220a08, emissive: 0xff2a12, emissiveIntensity: 0 });
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, kind: MissionKind) { this.group.add(mesh(geo, mat)); const l = LAMP[kind]; if (l) { const b = new THREE.Mesh(BULB, this.glow); b.position.set(l[0], l[1], l[2]); b.scale.setScalar(l[3]); this.group.add(b); } }
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, kind: MissionKind | 'sirenbox') { this.group.add(mesh(geo, mat)); const l = LAMP[kind]; if (l) { const b = new THREE.Mesh(BULB, this.glow); b.position.set(l[0], l[1], l[2]); b.scale.setScalar(l[3]); this.group.add(b); } }
   light(on: number, green = false) { this.glow.emissive.setHex(green ? 0x35ff5a : 0xff2a12); this.glow.emissiveIntensity = on * 5; }
   free() { this.glow.dispose(); this.group.removeFromParent(); }
 }
 const BULB = new THREE.SphereGeometry(1, 10, 8);
 
 export class MissionView {
-  private things = new Map<number, Thing>(); private geos = new Map<MissionKind, THREE.BufferGeometry>(); private mat = vmat({ roughness: 0.7, metalness: 0.1 }); private scene: THREE.Scene;
-  constructor(scene: THREE.Scene) { this.scene = scene; }
+  private things = new Map<number, Thing>(); private geos = new Map<MissionKind | 'sirenbox', THREE.BufferGeometry>(); private horns: SirenView; private mat = vmat({ roughness: 0.7, metalness: 0.1 }); private scene: THREE.Scene;
+  constructor(scene: THREE.Scene) { this.scene = scene; this.horns = new SirenView(scene); }
   /** view: how a player is drawn, for the crate in their arms. */
   update(sim: Sim, time: number, view: (id: number) => PlayerView | undefined) {
+    this.horns.update(sim);
     const { cur: m, left } = sim.missions, all: Husk[] = m ? [...left, m] : left;
     for (const [id, t] of this.things) if (!all.some(h => h.id === id)) { t.free(); this.things.delete(id); }
     for (const h of all) {
-      const make = MODELS[h.kind]; if (!make) continue; let t = this.things.get(h.id);
-      if (!t) { let g = this.geos.get(h.kind); if (!g) this.geos.set(h.kind, g = make()); this.things.set(h.id, t = new Thing(g, this.mat, h.kind)); this.scene.add(t.group); }
+      const key = h.wall ? 'sirenbox' : h.kind, make = MODELS[key]; if (!make) continue; let t = this.things.get(h.id);
+      if (!t) { let g = this.geos.get(key); if (!g) this.geos.set(key, g = make()); this.things.set(h.id, t = new Thing(g, this.mat, key)); this.scene.add(t.group); }
       const by = h === m && m.by ? view(m.by) : undefined; t.group.visible = !(h === m && m.car >= 0);
       if (by) { t.group.position.copy(by.load); t.group.rotation.y = by.loadYaw; } else { t.group.position.set(flat(h.x), up(h.x, h.z), h.z); t.group.rotation.y = h.yaw; }
       if (h !== m) { t.light(0); continue; } // dark now

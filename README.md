@@ -46,7 +46,7 @@ Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-o
 
 ## Water and wildlife
 
-Rivers and lakes can be waded, never swum, and nobody drowns. The deeper it is, the slower players and zombies move; you can't sprint or lie down out in the middle. Splashing is heard further than footsteps (creep or walk slowly to keep it down), water puts out fire and hides the smell of blood, and roads over rivers stay dry. Numbers are in `WADE` in `src/sim/water.ts`.
+Rivers and lakes can be waded, never swum, and nobody drowns. The deeper it is, the slower players and zombies move; you can't sprint or lie down out in the middle. Splashing is heard further than footsteps (creep or walk slowly to keep it down; rain covers some of it), water puts out fire and hides the smell of blood, and roads over rivers stay dry. Numbers are in `WADE` in `src/sim/water.ts`.
 
 Crows and deer are there for atmosphere and stealth only: there is no hunting, meat or loot. Crows burst up if you get close and the racket brings zombies; deer freeze, watch you, then crash away. Gunshots clear the area. Far calls, small birds that go quiet when the dead are near, rustles and eyes in the dark are sound and picture only. Numbers are in `WILD` in `src/sim/wildlife.ts`; the dev tools have a "Water and wildlife" section.
 
