@@ -8,6 +8,7 @@ import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.t
 import { NIGHT_INFO, SIEGE, SPECIAL, specialOf, STORM, type SpecialNight } from './nights.ts';
 import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
+import { clockAt, extremes, forcedAir, forcedSoil, newAir, outlook, OUTLOOK, storminessOf, Weather, WEATHER, type Air, type Forced, type Soil } from './weather.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
 import { generate, type WorldMap } from './worldgen.ts';
@@ -184,7 +185,7 @@ export class Sim {
   toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
-  dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false };
+  dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false, /** forced weather, and the weather clock when it was set */ weather: 'none' as Forced, weatherAt: 0 };
   /** What tonight is (or what this night is, once it is dark), and whether the radio has said so yet. */
   special: SpecialNight | null = null; told = false; private boltT = 0;
   kills = 0; over = false;
@@ -215,6 +216,7 @@ export class Sim {
   constructor(seed = 1, build = generate, role: Role = 'solo') {
     this.auth = role !== 'client'; this.headless = role === 'server'; this.autoTiles = role === 'solo';
     this.rng = new Rng(seed); this.seed = seed;
+    this.skies = new Weather(seed); this.skyDice = new Rng((seed ^ 0x57a7e2) >>> 0); // their own dice, so the weather shifts nothing else
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = TICK;
     this.kcc = this.world.createCharacterController(0.02);
@@ -555,6 +557,47 @@ export class Sim {
     this.banner(`${p.name} is gone`, 'Call for help on a radio to bring them back');
   }
 
+  // --- weather ---
+  private skies: Weather; private skyDice: Rng; private skyBolt = 5; private told_ = { day: 0, n: 0, at: -99, next: 0 };
+  private airOut = newAir(); private gale = newAir(); private soilOut: Soil = { wet: 0, depth: 0 };
+  get weatherClock() { return clockAt(this.day, this.phase === 'night', this.phaseT); }
+  /** Set the weather for everyone, or 'none' to let it be. */
+  setWeather(k: Forced) { this.dev.weather = k; this.dev.weatherAt = this.weatherClock; }
+  private airInto(x: number, z: number, out: Air) {
+    this.skies.air(this.weatherClock, x, z, out);
+    return this.dev.weather !== 'none' ? forcedAir(this.dev.weather, out) : extremes(out, this.force('storm'), this.force('fog'));
+  }
+  /** The weather outdoors at a spot (check indoors yourself). The object is reused: the next call overwrites it. */
+  air(x: number, z: number): Air { return this.airInto(x, z, this.airOut); }
+  /** Wet ground and lying snow outdoors at a spot. The object is reused: the next call overwrites it. */
+  soil(x: number, z: number): Soil {
+    const t = this.weatherClock, s = this.skies.soil(t, x, z, this.soilOut), k = this.dev.weather;
+    if (k === 'none') { s.wet = Math.max(s.wet, 0.7 * this.force('storm')); return s; } // a storm night the schedule did not plan
+    const since = t - this.dev.weatherAt; return forcedSoil(k, s, this.dev.clock && since >= 0 ? Math.min(1, since / WEATHER.ramp) : 1);
+  }
+  /** How stormy it is at a spot, 0 to 1. Leaves air()'s object alone. */
+  storminess(x: number, z: number) { return storminessOf(this.airInto(x, z, this.gale)); }
+  /** Lightning in ordinary storms. Storm nights have their own, and fog has none. */
+  private thunder(dt: number) {
+    if ((this.skyBolt -= dt) > 0) return;
+    this.skyBolt = 2;
+    const ps = [...this.players.values()].filter(p => p.alive && !p.away); if (!ps.length || this.force('storm') && this.phase === 'night' || this.force('fog')) return;
+    const p = this.skyDice.pick(ps), s = this.storminess(p.x, p.z); if (s < WEATHER.bolt) return;
+    const a = this.skyDice.range(0, 6.283), d = this.skyDice.range(30, 120); this.skyBolt = this.skyDice.range(...STORM.bolt) * (1 + 2 * (1 - s));
+    this.emit({ t: 'bolt', x: flat(p.x) + Math.sin(a) * d, z: p.z + Math.cos(a) * d });
+  }
+  /** By day, the radio says when notable weather is a few hours off: twice a day at most. */
+  private weatherReport() {
+    const t = this.weatherClock, f = this.told_, h = t - (this.day - 1) * 24;
+    if (f.day !== this.day) { f.day = this.day; f.n = 0; f.at = -99; f.next = 0; }
+    if (t < f.next || h < 7 || this.phaseT < CYCLE.warn + 10 || f.n >= 2 || t - f.at < 5 || this.dev.weather !== 'none') return;
+    f.next = t + 0.5;
+    // Stay clear of tonight's own warning, and leave the weather of a fog or storm night to it.
+    const k = this.special; if (k && (h > 10.5 && h < 13 || this.told && (k === 'fog' || k === 'storm'))) return;
+    const c = this.centre(), o = c && outlook(this.seed, t, c.x, c.z); if (!o) return;
+    f.n++; f.at = t; this.banner(`Forecast: ${OUTLOOK[o].name}`, OUTLOOK[o].radio); this.emit({ t: 'sound', id: 'radio', x: 0, z: 0, p: 0 });
+  }
+
   // --- day, night and the horde ---
   get phaseLen() { return this.phase === 'day' ? CYCLE.day(this.day) : CYCLE.night(this.day); }
   /** Hour of the day, 0 to 24. */
@@ -626,7 +669,9 @@ export class Sim {
 
   private director(dt: number) {
     if (this.over) return;
+    if (this.auth) this.thunder(dt);
     if (this.phase === 'day') {
+      if (this.auth) this.weatherReport();
       const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
       if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
       if (!this.told && this.special && this.phaseT < this.phaseLen * SPECIAL.warn) this.forecast(this.special);

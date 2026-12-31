@@ -10,7 +10,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 32;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 33;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent

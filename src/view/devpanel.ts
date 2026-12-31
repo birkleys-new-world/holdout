@@ -26,7 +26,8 @@ interface Section { name: string; words?: string; note?: string; groups: [string
 const SECTIONS: Section[] = [
   { name: 'Time and nights', note: 'By day, a special night is set for the coming night. After dark it starts the night over.', groups: [
     ['', [T('+1 minute', 'addTime', 60), T('Start horde now', 'horde')]],
-    ['Special night', [T('Ordinary', 'special', 'none'), T('Fog', 'special', 'fog'), T('Storm', 'special', 'storm'), T('Blackout', 'special', 'blackout'), T('Brute siege', 'special', 'siege')]]] },
+    ['Special night', [T('Ordinary', 'special', 'none'), T('Fog', 'special', 'fog'), T('Storm', 'special', 'storm'), T('Blackout', 'special', 'blackout'), T('Brute siege', 'special', 'siege')]],
+    ['Weather', [T('Automatic', 'weather', 'none'), T('Clear', 'weather', 'clear'), T('Rain', 'weather', 'rain'), T('Storm', 'weather', 'storm'), T('Fog', 'weather', 'fog'), T('Wind', 'weather', 'wind'), T('Snow', 'weather', 'snow'), T('Blizzard', 'weather', 'blizzard')]]] },
   { name: 'Zombies', words: 'spawn', groups: [
     ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
     ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },
@@ -136,6 +137,7 @@ export class DevPanel {
   update() {
     const { sim, el } = this, lit = (sel: string, f: (d: DOMStringMap) => boolean) => el.querySelectorAll<HTMLElement>(sel).forEach(b => b.classList.toggle('on', f(b.dataset)));
     lit('[data-on]', d => !!sim.dev[d.on as 'god']); for (const [, op] of DIALS) lit(`[data-op=${op}]`, d => +d.a! === sim.dev[op]);
+    lit('[data-op=weather]', d => d.a === sim.dev.weather);
     lit('[data-op=special]', d => d.a === (sim.special ?? 'none') && (sim.told || !!sim.special)); lit('[data-local=fps]', () => settings.get('fps')); for (const q of ['low', 'medium', 'high', 'ultra']) lit(`[data-local=${q}]`, () => settings.get('quality') === q);
     const day = (id: string) => el.querySelector<HTMLElement>(id)!; day('#devday').textContent = String(sim.day); day('#dminus').dataset.a = String(sim.day - 1); day('#dplus').dataset.a = String(sim.day + 1);
   }
