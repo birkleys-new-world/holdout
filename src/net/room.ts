@@ -103,7 +103,7 @@ export class Room {
     let p = sim.players.get(seat.id);
     if (!p) { p = sim.addPlayer(seat.id); p.light = sim.phase === 'night'; }
     p.name = seat.name; p.away = false;
-    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear();
+    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]';
     seat.tell({ t: 'full', ...this.full() });
   }
   /** Before the first game: when everyone connected has readied up, count down three seconds and start. */
