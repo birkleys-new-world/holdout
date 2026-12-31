@@ -1,6 +1,7 @@
 // What the weather looks like from the camera: rain, snow, lightning and lamps going out. Fog is drawn in post.ts, the ground in soil.ts.
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim.ts';
+import { opt } from '../settings.ts';
 import { STOREY } from '../sim/levels.ts';
 import { FOG } from '../sim/nights.ts';
 import type { Fx } from './fx.ts';
@@ -12,6 +13,8 @@ const HAZE = 40;
 const wrap = (v: number, o: number, s: number) => o + ((v - o) % s + s) % s;
 const toward = (v: number, t: number, step: number) => v + Math.max(-step, Math.min(step, t - v));
 const WHITE = new THREE.Color(0.86, 0.89, 0.95);
+/** How many drops and flakes, by the graphics quality. */
+const share = () => opt('quality') === 'low' ? 0.5 : opt('quality') === 'medium' ? 0.75 : 1;
 
 export class Weather {
   /** 0 to 1: how much of each is on screen. They follow the weather at the camera smoothly. storm: how overcast it is. */
@@ -63,7 +66,7 @@ export class Weather {
   private roof(x: number, z: number) { return this.sim.indoors(x, z) ? ROOF + (this.sim.floors.tall(x, z) - 1) * STOREY : 0; }
   private pour(dt: number, x: number, z: number, fx: Fx, inside: boolean) {
     this.mat.opacity = Math.min(1, this.rain * 1.6) * 0.34 + this.flash * 0.3;
-    const { at, pos, sim } = this, x0 = x - W / 2, z0 = z - D / 2 - 2, n = Math.round(N * this.rain), blow = 1 + 9 * this.wind * (0.8 + 0.4 * this.gust), vx = this.dx * blow, vz = this.dz * blow, lx = vx / FALL * 0.55, lz = vz / FALL * 0.55;
+    const { at, pos, sim } = this, x0 = x - W / 2, z0 = z - D / 2 - 2, n = Math.round(N * this.rain * share()), blow = 1 + 9 * this.wind * (0.8 + 0.4 * this.gust), vx = this.dx * blow, vz = this.dz * blow, lx = vx / FALL * 0.55, lz = vz / FALL * 0.55;
     for (let i = 0; i < n; i++) {
       const a = i * 3, b = i * 6; let y = at[a + 1] - FALL * dt;
       const px = wrap(at[a] + vx * dt, x0, W), pz = wrap(at[a + 2] + vz * dt, z0, D), floor = this.roof(px, pz);
@@ -80,7 +83,7 @@ export class Weather {
   }
   private drift(dt: number, x: number, z: number, day: number, scale: number, inside: boolean) {
     const u = this.fmat.uniforms; u.uS.value = scale; u.uA.value = Math.min(1, 0.35 + this.snow) * 0.85; (u.uC.value as THREE.Color).setRGB(0.3, 0.34, 0.42).lerp(WHITE, Math.max(day, this.flash));
-    const { fat: at, fpos: pos, seen, sim } = this, x0 = x - W / 2, z0 = z - D / 2 - 2, n = Math.round(FLAKES * this.snow), blow = 0.4 + 8 * this.wind * this.wind * (0.8 + 0.4 * this.gust), vx = this.dx * blow, vz = this.dz * blow, t = this.time, fall = SNOWFALL * (1 + this.wind);
+    const { fat: at, fpos: pos, seen, sim } = this, x0 = x - W / 2, z0 = z - D / 2 - 2, n = Math.round(FLAKES * this.snow * share()), blow = 0.4 + 8 * this.wind * this.wind * (0.8 + 0.4 * this.gust), vx = this.dx * blow, vz = this.dz * blow, t = this.time, fall = SNOWFALL * (1 + this.wind);
     for (let i = 0; i < n; i++) {
       const a = i * 3; let y = at[a + 1] - fall * (0.7 + (i % 7) * 0.09) * dt;
       const px = wrap(at[a] + (vx + Math.sin(t * 1.7 + i) * 0.45) * dt, x0, W), pz = wrap(at[a + 2] + (vz + Math.cos(t * 1.3 + i * 2.3) * 0.45) * dt, z0, D), floor = this.roof(px, pz);
