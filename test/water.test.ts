@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim/sim.ts';
 import { cellAt } from '../src/sim/structures.ts';
 import { riverOf, tileOf, TILE } from '../src/sim/tiles.ts';
-import { depthAt, isWater, speedIn, splashNoise, WADE } from '../src/sim/water.ts';
+import { depthAt, isWater, speedIn, WADE } from '../src/sim/water.ts';
 import { GROUND } from '../src/sim/worldgen.ts';
 import { spawnZombie } from '../src/sim/zombies.ts';
 import { yard } from './yard.ts';
@@ -39,7 +39,6 @@ test('wading slows you, stops sprinting and lying down, but never stops you', ()
 test('splashing carries further than walking, and going carefully is quiet', () => {
   const loudest = (wet: boolean, slow: boolean) => { const y = yard(); y.ground.wet = wet; y.run(3, { mz: 1, slow }); assert.ok(y.log.some(e => e.t === 'step' && !!e.wet === wet)); return Math.max(...y.heard); };
   assert.ok(loudest(true, false) > loudest(false, false)); assert.ok(loudest(true, true) < loudest(true, false) / 2);
-  assert.ok(splashNoise(1, false, false, 1) < splashNoise(1, false, false), 'rain covers it');
 });
 
 test('zombies wade slowly too', () => {

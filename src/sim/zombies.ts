@@ -1,6 +1,6 @@
 import { depthAt, wadeSpeed } from './water.ts';
 import { stride } from './walks.ts';
-import { FOG, STORM } from './nights.ts';
+import { FLASH, mireAt, reach, heardRadius, scentRange, sightBetween, sightRange, soundAt } from './exposure.ts';
 import { gunOf, headOf, type Player } from './player.ts';
 import { hasAtt } from './items.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -18,7 +18,7 @@ export interface Zombie {
   id: number; type: ZType; alive: boolean; horde: boolean;
   x: number; z: number; px: number; pz: number; yaw: number; pyaw: number; scale: number; look: number;
   hp: number; limb: { head: number; armL: number; armR: number; legL: number; legR: number };
-  mask: number; crawl: boolean; speed: number; vel: number;
+  mask: number; crawl: boolean; speed: number; vel: number; /** how much the snow and mud underfoot slow it */ mire: number;
   aware: boolean; sees: boolean; alert: number; lost: number;
   /** sus: how sure an unaware zombie is that it saw someone, 0..1. hx, hz, ht: where it heard or smelled something, and how long it keeps looking. */
   sus: number; hx: number; hz: number; ht: number;
@@ -62,7 +62,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
   const zb: Zombie = {
     id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
-    mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0,
+    mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0, mire: 1,
     aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: type === 'crawler' ? r.range(18, 40) : r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
@@ -252,10 +252,13 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 
   // Perception, spread across ticks: sight, hearing (see sim.noise) and the smell of blood.
   if ((sim.tick + z.id) % 12 === 0) {
+    z.mire = mireAt(sim, z.x, z.z); // snow and mud underfoot: looked up here, not every tick
     z.sees = false; let veiled = false;
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
-      const bright = p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), range = Math.max(bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1) * (1 - (1 - FOG.zombie) * sim.force('fog')) * (1 - (1 - STORM.zombie) * sim.force('storm'));
+      const flash = sim.flash && !sim.indoors(p.x, p.z); // lightning shows you up for a moment
+      const bright = flash || p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), clearRange = Math.max(flash ? FLASH.range : 0, bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1);
+      const range = d < clearRange ? sightRange(clearRange, sightBetween(sim, z.x, z.z, p.x, p.z), p.prone > 0.5, p.crouch > 0.5) : clearRange; // fog, rain and snow in between
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false, veil = false;
       if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p), ey = z.type === 'crawler' ? 0.6 : 1.55; look = sim.canSee(z.x, ey, z.z, h.x, h.y, h.z); if (look && p.car < 0 && d >= feel) { veil = sim.plants.veil(z.x, ey, z.z, h.x, h.y * HIDE.aim, h.z) >= 1; look = !veil; } } // lean out and they can see your head
@@ -269,9 +272,10 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       } else z.sus = Math.max(0, z.sus - 0.05);
       // Blood: a bleeding or badly hurt player can be smelled through walls.
       const scent = (p.bleed > 0 || p.hp < 35) && !depthAt(sim, p.x, p.z) /* water washes the smell away */ ? 3 + 3 * p.bleed + (p.hp < 35 ? 3 : 0) : 0;
-      if (!z.aware && d < scent) {
+      const nose = scent && !z.aware ? scentRange(sim, scent, p.x, p.z, z.x, z.z) : 0; // the wind carries it, the rain washes it out
+      if (d < nose) {
         z.hx = p.x; z.hz = p.z; z.ht = Math.max(z.ht, 4); z.alert = Math.max(z.alert, 6);
-        if (d < scent * 0.35) z.sees = z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z) || d < 1.5;
+        if (d < Math.min(nose, scent) * 0.35) z.sees = z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z) || d < 1.5;
       }
     }
     if (z.sees && p) { z.sx = p.x; z.sz = p.z; z.hunt = 0; z.veiled = 0; }
@@ -406,6 +410,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   else if (z.crawl) speed = Math.min(0.75, speed * 0.5);
   if (z.rage > 0) speed *= SCREAM.speed;
   if (z.type !== 'crawler') speed *= sim.builds.slow(z.x, z.z); // it slips under the wire
+  speed *= z.mire;
   if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
   speed *= wadeSpeed(sim, z.x, z.z);
 
@@ -429,12 +434,12 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
 
 /** Everyone in earshot knows where you are, and the near ones go into a frenzy. Rain muffles it. */
 function scream(sim: Sim, z: Zombie) {
-  const k = 1 - (1 - STORM.noise) * sim.force('storm');
+  const air = soundAt(sim, z.x, z.z), carry = heardRadius(SCREAM.carry, air.bg), frenzy = heardRadius(SCREAM.frenzy, air.bg);
   sim.emit({ t: 'sound', id: 'scream', x: z.x, z: z.z });
   for (const o of sim.zombies) if (o !== z) {
-    const d = sim.floors.gap(o.x, o.z, z.x, z.z);
-    if (d < SCREAM.carry * k) { o.aware = true; o.lost = 0; o.sus = 0; }
-    if (d < SCREAM.frenzy * k) o.rage = SCREAM.time;
+    const d = sim.floors.gap(o.x, o.z, z.x, z.z), ux = flat(o.x) - flat(z.x), uz = o.z - z.z;
+    if (d < reach(air, carry, ux, uz)) { o.aware = true; o.lost = 0; o.sus = 0; }
+    if (d < reach(air, frenzy, ux, uz)) o.rage = SCREAM.time;
   }
 }
 

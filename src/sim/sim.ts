@@ -8,6 +8,7 @@ import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.t
 import { NIGHT_INFO, SIEGE, SPECIAL, specialOf, STORM, type SpecialNight } from './nights.ts';
 import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
+import { carryFactor, FLASH, heardRadius, reach, soundAt } from './exposure.ts';
 import { clockAt, extremes, forcedAir, forcedSoil, newAir, outlook, OUTLOOK, storminessOf, Weather, WEATHER, type Air, type Forced, type Soil } from './weather.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
@@ -371,10 +372,12 @@ export class Sim {
   // --- world interactions ---
   noise(x: number, z: number, radius: number) {
     if (!this.auth) return;
-    radius *= 1 - (1 - STORM.noise) * this.force('storm'); // rain drowns it out
+    const air = soundAt(this, x, z); radius = heardRadius(radius, air.bg); // rain and wind drown the quiet sounds
+    if (radius <= 0) return;
     this.wild.heard(x, z, radius);
-    let heard = false;
-    for (const zb of this.zombies) if (this.floors.gap(zb.x, zb.z, x, z) < radius) {
+    const most = radius * carryFactor(air.wind, 1); let heard = false;
+    for (const zb of this.zombies) {
+      const gap = this.floors.gap(zb.x, zb.z, x, z); if (gap >= most || gap >= reach(air, radius, flat(zb.x) - flat(x), zb.z - z)) continue; // farther downwind than up
       heard = true;
       if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
     }
@@ -587,8 +590,12 @@ export class Sim {
     const ps = [...this.players.values()].filter(p => p.alive && !p.away); if (!ps.length || this.force('storm') && this.phase === 'night' || this.force('fog')) return;
     const p = this.skyDice.pick(ps), s = this.storminess(p.x, p.z); if (s < WEATHER.bolt) return;
     const a = this.skyDice.range(0, 6.283), d = this.skyDice.range(30, 120); this.skyBolt = this.skyDice.range(...STORM.bolt) * (1 + 2 * (1 - s));
-    this.emit({ t: 'bolt', x: flat(p.x) + Math.sin(a) * d, z: p.z + Math.cos(a) * d });
+    this.bolt(flat(p.x) + Math.sin(a) * d, p.z + Math.cos(a) * d);
   }
+  private flashAt = -99;
+  private bolt(x: number, z: number) { this.flashAt = this.time; this.emit({ t: 'bolt', x, z }); }
+  /** Lightning is lighting everything up. Server only: a client is told of bolts and never asks. */
+  get flash() { return this.time - this.flashAt < FLASH.secs; }
   /** By day, the radio says when notable weather is a few hours off: twice a day at most. */
   private weatherReport() {
     const t = this.weatherClock, f = this.told_, h = t - (this.day - 1) * 24;
@@ -691,7 +698,7 @@ export class Sim {
     this.spawnT -= dt;
     if (this.special === 'storm' && this.phaseT > 8 && (this.boltT -= dt) <= 0) {
       const c = this.centre(), a = this.rng.range(0, 6.283), d = this.rng.range(30, 120); this.boltT = this.rng.range(...STORM.bolt);
-      if (c) this.emit({ t: 'bolt', x: c.x + Math.sin(a) * d, z: c.z + Math.cos(a) * d });
+      if (c) this.bolt(c.x + Math.sin(a) * d, c.z + Math.cos(a) * d);
     }
     const ps = [...this.players.values()].filter(p => p.alive);
     const hold = this.pulse >= this.pulses ? 0 : Math.round(CYCLE.horde(this.day) * (this.special === 'siege' ? SIEGE.horde : 1) * (1 - this.pulse / this.pulses)); // kept back for later pulses
