@@ -10,9 +10,9 @@ const EVERY = 0.1, RX = 40, RZ = 34;
 /** The shapes, side by side on one sheet: a boot, a dragging bare foot, a drag mark, drips. */
 const BOOT = 0, FOOT = 1, FURROW = 2, DRIPS = 3, SHAPES = 4, PX = 64;
 /** Per shape: width, length in metres, and how solid it is when new. */
-const SIZE: [number, number, number][] = [[0.23, 0.42, 0.8], [0.3, 0.6, 0.66], [0.5, 0.7, 0.6], [0.34, 0.34, 0.96]];
+const SIZE: [number, number, number][] = [[0.28, 0.48, 0.85], [0.38, 0.68, 0.9], [0.55, 0.72, 0.62], [0.5, 0.5, 0.96]];
 /** Bluish dents in the snow; theirs greyer; blood dark red. */
-const DENT = new THREE.Color(0.1, 0.14, 0.24), THEIRS = new THREE.Color(0.13, 0.15, 0.2), RED = new THREE.Color(0.17, 0.003, 0.004);
+const DENT = new THREE.Color(0.1, 0.14, 0.24), THEIRS = new THREE.Color(0.1, 0.12, 0.17), RED = new THREE.Color(0.19, 0.003, 0.004);
 
 /** White on black: three.js reads the shape from the green channel. Up on the sheet is the way they were heading. */
 function sheet() {
