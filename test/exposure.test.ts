@@ -117,7 +117,7 @@ test('in a real world: a storm swallows a footstep and carries a gunshot', () =>
 
 test('in a real world: lightning shows you up for a moment', () => {
   const seen = (bolt: boolean) => {
-    sky('clear'); sim.startNight(); sim.toSpawn = []; (sim as any).spawnT = 1e9; home(); p.light = false;
+    sky('clear'); sim.startNight(); sim.toSpawn = []; (sim as any).spawnT = 1e9; home(); run(1.2); p.light = false; /* any earlier bolt has faded */
     const o = zombie(p.x, p.z + 18, Math.PI); if (bolt) (sim as any).bolt(p.x + 60, p.z); run(0.5);
     const m = o.aware ? 1 : o.sus; sim.startDay(); sim.phaseT = 1e6; return m;
   };

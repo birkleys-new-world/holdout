@@ -130,6 +130,6 @@ export function feltBy(sim: Sim, p: { x: number; z: number; vx: number; vz: numb
   felt.move = p.car >= 0 ? 1 : underfoot(sim, p.x, p.z, p.vx, p.vz).move;
   const a = sim.air(p.x, p.z), w = over(a.wind, DEAD.wind);
   felt.sight = sightFactor(a.fog, a.rain, a.snow); felt.hearing = heardRadius(HEAR.medium, background(a.rain, a.snow, a.wind)) / HEAR.medium;
-  felt.scentX = a.dx * w; felt.scentZ = a.dz * w;
+  felt.scentX = a.dx * w || 0; felt.scentZ = a.dz * w || 0; // never -0
   return felt;
 }
