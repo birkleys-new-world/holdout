@@ -17,6 +17,7 @@ await RAPIER.init();
 /** Bare paved ground far outside the town, with one car beside you. */
 function lot(how: 'good' | 'broken' | 'dead' = 'good') {
   const sim = new Sim(4), p = sim.addPlayer(1), log: any[] = []; sim.phaseT = 1e6; sim.autoTiles = false; for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z);
+  sim.dev.weather = 'clear'; // the handling itself is under test: it is wet out there on this seed (grip in weather: exposure.test.ts)
   const c = sim.cars[0], G = sim.garage; sim.groundAt = () => 1; G.bring(c, 1.5, 2000, 0); G.mend(c, how); sim.teleport(p, 0, 2000); p.inv = []; p.pack = makeItem('pack3');
   const run = (secs: number, inp: Partial<PlayerInput> = {}, each?: (t: number) => void) => { for (let i = 0; i < Math.round(secs * 60); i++) { sim.step(new Map([[1, { ...emptyInput(), ax: p.x + 5, az: p.z, ...inp, cmds: i ? undefined : inp.cmds }]])); log.push(...sim.events.splice(0)); each?.(i / 60); } };
   const cmd = (...cmds: Cmd[]) => run(1 / 60, { cmds }), v = () => G.speed(c); run(0.2);
