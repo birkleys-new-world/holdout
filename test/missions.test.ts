@@ -65,7 +65,7 @@ test('the nest: only those near it count, and there are always enough', () => {
 });
 
 test('the siren: shut it off for a gun locker, or it brings brutes to your walls', () => {
-  const { sim, M, run, go, force } = world(), m = force('siren'); go(m.x + 1.2, m.z); run(9.5, { use: true, ax: m.x, az: m.z }); assert.ok(!M.cur); const c = sim.containers.find(c => c.kind === 'gunlocker' && Math.hypot(c.x - m.x, c.z - m.z) < 3.5)!; assert.ok(c.items.length > 4);
+  const { sim, M, run, go, force } = world(), m = force('siren'); if (m.wall) go(m.x + Math.sin(m.yaw), m.z + Math.cos(m.yaw)); else go(m.x + 1.2, m.z); run(9.5, { use: true, ax: m.x, az: m.z }); assert.ok(!M.cur); const c = sim.containers.find(c => c.kind === 'gunlocker' && Math.hypot(c.x - m.x, c.z - m.z) < 3.5)!; assert.ok(c.items.length > 4);
   const w = world(4, 6); w.force('siren'); w.sim.special = null; w.sim.startNight(); assert.ok(w.M.cur, 'not due yet'); w.sim.startDay(); w.sim.special = null; w.sim.startNight(); assert.ok(!w.M.cur); assert.equal(w.sim.special, 'siege'); assert.ok(!w.M.debt, 'paid');
 });
 

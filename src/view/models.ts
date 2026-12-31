@@ -307,6 +307,14 @@ export function generatorGeo() {
   k.box(0.2, 0.16, 0.02, 0.2, 0.36, 0.2, 0x202326).box(0.05, 0.05, 0.02, 0.15, 0.37, 0.212, 0xd0c9b0).box(0.05, 0.05, 0.02, 0.25, 0.37, 0.212, 0xd0c9b0).cyl(0.035, 0.035, 0.2, -0.33, 0.34, -0.19, 0x77706a, Math.PI / 2, 0, 0, 8);
   return k.build();
 }
+/** A siren's horns on a roof edge: a plate and struts bolted to the wall, a short mast, and four weathered horns round a drive head.
+ *  Origin at the top of the wall, +z out from the building. */
+export function hornGeo() {
+  const k = new Kit().box(0.46, 0.5, 0.05, 0, -0.34, 0.16, 0x3d4245).box(0.07, 0.07, 0.3, 0, -0.18, 0.06, 0x3d4245).box(0.05, 0.05, 0.55, 0, 0.14, 0.03, 0x5a4236, -0.75).cyl(0.06, 0.07, 1.5, 0, 0.4, 0, 0x6c706c).cyl(0.2, 0.2, 0.42, 0, 1.18, 0, 0x4a4f4e).cyl(0.04, 0.26, 0.14, 0, 1.46, 0, 0x55595a);
+  for (const y of [-0.53, -0.15]) for (const x of [-0.17, 0.17]) k.cyl(0.025, 0.025, 0.04, x, y, 0.2, 0x8a8f8c, Math.PI / 2);
+  for (let i = 0; i < 4; i++) { const a = i / 4 * 6.283; k.cyl(0.25, 0.07, 0.48, Math.sin(a) * 0.4, 1.18, Math.cos(a) * 0.4, i % 2 ? 0x77574a : 0x8b8d84, Math.PI / 2, a).cyl(0.19, 0.19, 0.02, Math.sin(a) * 0.645, 1.18, Math.cos(a) * 0.645, 0x24282a, Math.PI / 2, a); }
+  return k.build();
+}
 /** The melee weapons as they are held: blade along +x, edge towards +z. */
 export const meleeGeo = (id: string) => ITEM[id as Exclude<ItemId, 'gun'>]();
 const itemCache = new Map<string, THREE.BufferGeometry>();
