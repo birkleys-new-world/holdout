@@ -15,7 +15,7 @@ export const SOIL_GLSL = `uniform sampler2D uSoil; uniform vec4 uSoilAt;
   float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(sh1(i), sh1(i+vec2(1,0)), f.x), mix(sh1(i+vec2(0,1)), sh1(i+vec2(1,1)), f.x), f.y); }
   /** How much of a spot the snow covers: it comes in patches and fills in as it deepens. */
   float snowCover(float depth, vec2 w){ float n = sn(w * .35) * .6 + sn(w * 1.9) * .4; return smoothstep(n * .65, n * .65 + .3, depth); }`;
-export const SNOW_RGB = 'vec3(.46, .5, .57)';
+export const SNOW_RGB = 'vec3(.36, .4, .47)';
 
 /** Snow on whatever faces up: roofs. */
 export function snowOnTop(mat: THREE.MeshStandardMaterial) {

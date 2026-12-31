@@ -26,7 +26,7 @@ export class Weather {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.mat = new THREE.LineBasicMaterial({ color: 0x9fb4c8, transparent: true, opacity: 0, depthWrite: false });
     this.lines = new THREE.LineSegments(g, this.mat); this.lines.frustumCulled = false; this.lines.renderOrder = 7; this.lines.visible = false; scene.add(this.lines);
-    const size = new Float32Array(FLAKES); for (let i = 0; i < FLAKES; i++) { this.fat.set([Math.random() * W, Math.random() * TOP, Math.random() * D], i * 3); size[i] = 0.05 + Math.random() * Math.random() * 0.09; }
+    const size = new Float32Array(FLAKES); for (let i = 0; i < FLAKES; i++) { this.fat.set([Math.random() * W, Math.random() * TOP, Math.random() * D], i * 3); size[i] = 0.08 + Math.random() * Math.random() * 0.14; }
     const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.BufferAttribute(this.fpos, 3)); f.setAttribute('aSize', new THREE.BufferAttribute(size, 1)); f.setAttribute('aSeen', new THREE.BufferAttribute(this.seen, 1));
     this.fmat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uS: { value: 800 }, uA: { value: 0 }, uC: { value: new THREE.Color() } },
