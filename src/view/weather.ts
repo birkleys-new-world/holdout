@@ -4,7 +4,7 @@ import type { Sim } from '../sim/sim.ts';
 import { STOREY } from '../sim/levels.ts';
 import { FOG } from '../sim/nights.ts';
 import type { Fx } from './fx.ts';
-import { SoilMap } from './soil.ts';
+import { SOIL, SoilMap } from './soil.ts';
 
 const N = 1300, FLAKES = 1800, W = 46, D = 38, TOP = 11, ROOF = 2.8, FALL = 24, SNOWFALL = 1.5;
 /** Metres you see in the faintest fog; in the thickest it is FOG.far. */
@@ -55,6 +55,7 @@ export class Weather {
     this.soil.update(sim, dt, x, z, now);
     // One strike: a flicker, then a longer glow that dies away.
     const t = this.boltT += dt; this.flash = this.far * (t < 0.07 ? 0.8 : t < 0.15 ? 0.3 : t < 0.9 ? (1 - (t - 0.15) / 0.75) ** 1.5 : 0);
+    SOIL.uWet.value = (0.25 + 0.75 * day) * Math.max(0, 1 - this.flash * 1.25);
     this.lines.visible = this.rain > 0.02; if (this.lines.visible) this.pour(dt, x, z, fx, inside);
     this.flakes.visible = this.snow > 0.02; if (this.flakes.visible) this.drift(dt, x, z, day, fx.soft.mat.uniforms.uS.value, inside);
   }

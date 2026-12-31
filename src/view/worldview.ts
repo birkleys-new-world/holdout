@@ -172,7 +172,7 @@ export class WorldView {
         diffuseColor.rgb *= gcol;
         if (uSoilAt.w > 0. && !inside && wetW < .5) { // rain darkens the ground and snow covers it, roads more thinly
           vec2 s = soilAt(vW); bool road = here == ${GROUND.road}. || here == ${GROUND.lot}.;
-          damp = smoothstep(.1, .85, s.r + (sn(vW * .23) - .5) * .35);
+          damp = smoothstep(.1, .85, s.r + (sn(vW * .23) - .5) * .35) * uWet;
           white = snowCover(s.g * (road ? .65 : 1.), vW) * (road ? .7 : .93);
           diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .3 * damp), ${SNOW_RGB} * (.88 + .24 * sn(vW * .8)), white);
           damp *= 1. - white;
