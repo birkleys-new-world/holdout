@@ -59,19 +59,21 @@ export class PlantView {
   private sim: Sim; private read = 0; private geos = new Map<string, THREE.BufferGeometry>(); private views = new Map<number, Grown>(); private movers = new Map<string, Mover>();
   /** Chunks where something grows that was not there when they were drawn (dev tools). */
   stale = new Set<number>();
-  private char = 0; private time = { value: 0 }; private wind = { value: 1 }; private push = { value: Array.from({ length: PUSHES }, () => new THREE.Vector4()) }; private me = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private char = 0; private time = { value: 0 }; private wind = { value: 1 }; private lean = { value: new THREE.Vector2() }; private push = { value: Array.from({ length: PUSHES }, () => new THREE.Vector4()) }; private me = { value: new THREE.Vector4(0, 0, 0, 0) };
   readonly mat: THREE.MeshStandardMaterial;
+  /** How hard it blows and which way, for whatever else sways: the grass tufts. */
+  get sway() { return { uTime: this.time, uWind: this.wind, uLean: this.lean }; }
   constructor(sim: Sim) {
     this.sim = sim; const mat = this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { uTime: this.time, uWind: this.wind, uPush: this.push, uMe: this.me });
+      Object.assign(sh.uniforms, this.sway, { uPush: this.push, uMe: this.me });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-        uniform float uTime, uWind; uniform vec4 uPush[${PUSHES}]; uniform vec4 uMe;`).replace('#include <project_vertex>', `
+        uniform float uTime, uWind; uniform vec2 uLean; uniform vec4 uPush[${PUSHES}]; uniform vec4 uMe;`).replace('#include <project_vertex>', `
         vec4 mvPosition = instanceMatrix * vec4(transformed, 1.);
         vec2 foot = instanceMatrix[3].xz; float tall = mvPosition.y, bend = tall * tall / (tall + .7);
         // Wind runs over a field in waves, with a small flutter on top.
         float gust = sin(foot.x * .22 + foot.y * .13 - uTime * 1.1) + .5 * sin(foot.x * .09 - foot.y * .31 + uTime * .7);
-        vec2 off = vec2(.055 * gust + .02 * sin(uTime * 3.1 + foot.x * 2.3 + foot.y), .03 * gust + .018 * sin(uTime * 2.7 + foot.y * 2.9)) * uWind;
+        vec2 off = vec2(.055 * gust + .02 * sin(uTime * 3.1 + foot.x * 2.3 + foot.y), .03 * gust + .018 * sin(uTime * 2.7 + foot.y * 2.9)) * uWind + uLean * (1. + .3 * gust);
         for (int i = 0; i < ${PUSHES}; i++) { // whoever pushes through bends the stalks away and shakes them
           vec2 d = foot - uPush[i].xy; float r = uPush[i].w, l = length(d); if (l > r || r <= 0.) continue;
           float k = 1. - l / r; k *= k; off += (d / (l + .12)) * k * .5 + vec2(sin(uTime * 17. + foot.y * 5.), cos(uTime * 15. + foot.x * 5.)) * k * uPush[i].z;
@@ -142,8 +144,8 @@ export class PlantView {
   }
 
   /** eye: whoever the camera follows. rustle: make the sound of something moving here, this fast (m/s). */
-  update(dt: number, time: number, eye: { x: number; z: number }, storm: number, rustle: (x: number, z: number, speed: number) => void) {
-    const { sim } = this, { plants } = sim; this.time.value = time % 3600; this.wind.value = 1 + storm * 1.8;
+  update(dt: number, time: number, eye: { x: number; z: number }, air: { wind: number; gust: number; dx: number; dz: number }, rustle: (x: number, z: number, speed: number) => void) {
+    const { sim } = this, { plants } = sim; this.time.value = time % 3600; const blow = 0.09 * air.wind * air.wind + 0.05 * air.gust; this.wind.value = 0.6 + 2 * air.wind + 0.4 * air.gust; this.lean.value.set(air.dx * blow, air.dz * blow);
     const log = plants.log, dirty = new Set<THREE.InstancedMesh>();
     for (; this.read < log.length; this.read += 2) {
       const c = log[this.read], b = log[this.read + 1], v = this.views.get(sim.stream.at(cellX(c), cellZ(c)).i), k = v?.list.find(l => l.kind === kindOf(b)), i = k?.cells.get(c);
