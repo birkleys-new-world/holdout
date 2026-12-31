@@ -8,6 +8,7 @@ import { letGo } from './carry.ts';
 import { consume, countOf, makeItem, rareFinds, rollLoot, type Item, type ItemId } from './items.ts';
 import type { Bill } from './builds.ts';
 import { flat, level } from './levels.ts';
+import { gripAt } from './exposure.ts';
 import type { Player, PlayerInput } from './player.ts';
 import { P } from './rig.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
@@ -229,7 +230,7 @@ export class Cars {
   }
   /** The tires, the engine and the ground, for a moment. */
   private roll(c: Car, m: Motion, hand: boolean, h: number, boost: number) {
-    const { sim } = this, s = Math.sin(m.yaw), k = Math.cos(m.yaw), g = sim.groundAt(cellAt(m.x, m.z)), wet = 1 - 0.28 * sim.force('storm'), mu = CAR.grip * (HOLD[g] ?? 0.7) * wet, M = CAR.mass + c.plates * 45, W = M * 9.81, L = CAR.front + CAR.rear;
+    const { sim } = this, s = Math.sin(m.yaw), k = Math.cos(m.yaw), g = sim.groundAt(cellAt(m.x, m.z)), mu = CAR.grip * (HOLD[g] ?? 0.7) * gripAt(sim, m.x, m.z), M = CAR.mass + c.plates * 45, W = M * 9.81, L = CAR.front + CAR.rear;
     const u = m.vx * s + m.vz * k, v = m.vx * k - m.vz * s, T = c.tires.map(t => t === GOOD ? 1 : t === FLAT ? 0.5 : 0.3), gf = (T[0] + T[1]) / 2, gr = (T[2] + T[3]) / 2, bad = 4 - (T[0] + T[1] + T[2] + T[3]);
     const shift = clamp(M * m.lon * CAR.cg / L, -W * 0.25, W * 0.25), Nf = W * CAR.rear / L - shift, Nr = W * CAR.front / L + shift, sgn = Math.abs(u) < 0.02 ? 0 : Math.sign(u);
     // Along: the engine drives the front wheels; a tired one has less to give.

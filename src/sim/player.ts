@@ -9,6 +9,7 @@ import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, 
 import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
 import { TIMBER, type Stairs } from './floors.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
+import { underfoot } from './exposure.ts';
 import { Field } from './nav.ts';
 import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
@@ -633,7 +634,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.crouch = approach(p.crouch, sat || (inp.crouch && !sprinting && !wantProne) ? 1 : 0, dt * 5);
   p.ads = approach(p.ads, inp.ads && !oneArm && !laden && !p.reload && p.swap <= 0 && !p.action && !busy ? 1 : 0, dt * 5.5 * ha.aim * (1 - INJURY.arm.aim * ill.arm));
   p.ready = approach(p.ready, sprinting || p.climb || busy || hauling ? 0 : 1, dt * (sprinting || busy ? 8 : 4));
-  p.stamina = sim.dev.stamina ? PLAYER.stamina : clamp(p.stamina + dt * (sprinting ? -11 * (1 + heavy * 0.8) * (1 + INJURY.body.drain * ill.body) : (moving ? 7 : 13) * (1 - 0.35 * heavy) * (1 - INJURY.body.rest * ill.body)), 0, PLAYER.stamina);
+  const foot = underfoot(sim, p.x, p.z, moving ? inp.mx : 0, moving ? inp.mz : 0); // mud, snow and wind, the same on the host and in prediction
+  p.stamina = sim.dev.stamina ? PLAYER.stamina : clamp(p.stamina + dt * (sprinting ? -11 * foot.toil * (1 + heavy * 0.8) * (1 + INJURY.body.drain * ill.body) : (moving ? 7 : 13) * (1 - 0.35 * heavy) * (1 - INJURY.body.rest * ill.body)), 0, PLAYER.stamina);
 
   // Leaning: head and gun move out to the side while the feet stay behind cover. Never through a wall.
   const reachOut = (PLAYER.lean + (PLAYER.leanCrouch - PLAYER.lean) * p.crouch) * (1 - 0.75 * p.prone);
@@ -669,13 +671,14 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.action) max *= p.action.kind in CARE ? 0.4 : 0;
     if (p.reload) max *= 0.82;
     max *= Math.max(0.45, sim.builds.slow(p.x, p.z)); // picking your way through your own wire
+    max *= foot.move;
     max *= sim.dev.speed;
     const go = shifting && !fallen && p.carry === 0 ? LIE.far * (wantProne ? LIE.down : -LIE.up) : 0; // down onto your hands, or back up onto your feet
     const tx = inp.mx * max + Math.sin(p.yaw) * go, tz = inp.mz * max + Math.cos(p.yaw) * go;
     // Momentum: slow to get going, slower to stop, slower still out of a sprint or under a heavy load.
     const sp = Math.hypot(p.vx, p.vz), fast = sp > PLAYER.walk + 0.2 || p.ready < 0.6 && sp > 1.2, // still carrying a sprint
       gain = moving && Math.hypot(tx, tz) > sp - 0.05 && tx * p.vx + tz * p.vz >= -0.01;
-    const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel)) * (1 - 0.15 * heavy) * sim.dev.speed * dt;
+    const a = (gain ? (fast ? PLAYER.sprintAccel : PLAYER.accel) : (fast ? PLAYER.sprintDecel : PLAYER.decel) * foot.stop) * (1 - 0.15 * heavy) * sim.dev.speed * dt;
     const ex = tx - p.vx, ez = tz - p.vz, e = Math.hypot(ex, ez);
     if (p.carry >= 0 && p.car < 0) { // someone holding you up moves you along (carry.ts), whatever keys you press
       if (e > a) { p.vx += ex / e * a; p.vz += ez / e * a; } else { p.vx = tx; p.vz = tz; }
@@ -685,7 +688,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     p.stepDist += p.speed * dt;
     if (p.stepDist > (sprinting ? 1.5 : p.prone > 0.5 ? 0.7 : 0.95)) {
       p.stepDist = 0;
-      const loud = (sprinting ? 11 : p.prone > 0.5 ? 0.6 : inp.slow ? 0.9 : p.crouch > 0.5 ? 1.2 : p.speed < 2 ? 2.5 : 6) * (1 + heavy * 0.4);
+      const loud = (sprinting ? 11 : p.prone > 0.5 ? 0.6 : inp.slow ? 0.9 : p.crouch > 0.5 ? 1.2 : p.speed < 2 ? 2.5 : 6) * (1 + heavy * 0.4) * foot.hush;
       sim.noise(p.x, p.z, sim.plants.step(p.x, p.z, loud));
       sim.emit({ t: 'step', x: p.x, z: p.z, loud, p: p.id });
     }

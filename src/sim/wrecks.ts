@@ -1,6 +1,7 @@
 // Cars and gas pumps going up: blown by a blast nearby, or cooked by a fire. A blown car turns into a loose wreck that flies,
 // flips and comes to rest, and is an obstacle again from then on. The server decides it all; clients are told what is blown
 // and get the wreck like any other piece of furniture that moves.
+import { dousingAt } from './exposure.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { P } from './rig.ts';
@@ -77,14 +78,14 @@ export class Wrecks {
 
   /** Once a second while something burns: cars and pumps in it get hotter, catch fire themselves, and go up. */
   warm(s: number) {
-    const { sim } = this, F = sim.fire, wet = sim.force('storm') > 0.3; if (!F.flames.size && !this.heat.size) return;
+    const { sim } = this, F = sim.fire; if (!F.flames.size && !this.heat.size) return;
     for (const k of sim.tanks) {
       if (this.blown.has(k.id)) continue; let f = null;
       for (const o of F.flames.values()) if (Math.abs(o.x - k.x) < 3.2 && Math.abs(o.z - k.z) < 3.2 && this.side(k, o.x, o.z) < 0.6) { f = o; break; }
       const h = this.heat.get(k.id), done = k.car && !sim.cars[k.ref].hull; /* its engine is on fire */ if (!f && !done) { if (h && (h.t -= s * 0.5) <= 0) this.heat.delete(k.id); this.hot.delete(k.id); continue; }
       const n = h ?? { t: 0, owner: f?.owner ?? 0 }, end = !k.left ? WRECK.heat.dry : k.car ? WRECK.heat.car : WRECK.heat.pump; if (!h) this.heat.set(k.id, n);
       n.t += s; if (f?.owner) n.owner = f.owner;
-      if (n.t >= WRECK.catches && !wet) for (let i = 0; i < 3; i++) this.alight(k.x, k.z, k.yaw, k.h[0] - 0.3, k.h[1] - 0.3, n.owner);
+      if (n.t >= WRECK.catches && (sim.indoors(k.x, k.z) || dousingAt(sim, k.x, k.z) <= 0.3)) for (let i = 0; i < 3; i++) this.alight(k.x, k.z, k.yaw, k.h[0] - 0.3, k.h[1] - 0.3, n.owner);
       if (k.left && n.t >= end - WRECK.warn && !this.hot.has(k.id)) { this.hot.add(k.id); sim.emit({ t: 'sound', id: 'strain', x: k.x, z: k.z }); }
       if (n.t >= end) this.due.push({ id: k.id, t: this.r.range(0, 0.8), x: k.x, z: k.z, owner: n.owner });
     }
@@ -104,7 +105,7 @@ export class Wrecks {
     for (const p of sim.props) {
       if (p.kind !== 'wreck') continue;
       const t = p.body.translation(), q = p.body.rotation(), yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
-      if (p.burn) { p.burn = Math.max(0, p.burn - dt * (sim.force('storm') > 0.3 ? 4 : 1)); if ((sim.tick + p.id) % 30 === 0 && t.y < 1.1) for (let i = 0; i < 2; i++) this.alight(t.x, t.z, yaw, 0.6, 1.7, 0); }
+      if (p.burn) { p.burn = Math.max(0, p.burn - dt * (sim.indoors(t.x, t.z) ? 1 : 1 + 3 * dousingAt(sim, t.x, t.z))); if ((sim.tick + p.id) % 30 === 0 && t.y < 1.1) for (let i = 0; i < 2; i++) this.alight(t.x, t.z, yaw, 0.6, 1.7, 0); }
       if (p.cells) continue; // at rest
       const v = p.body.linvel(), w = p.body.angvel(), speed = Math.hypot(v.x, v.y, v.z); p.life = (p.life ?? 0) + dt;
       p.still = speed < 0.15 && Math.hypot(w.x, w.y, w.z) < 0.15 ? (p.still ?? 0) + dt : 0;

@@ -1,5 +1,6 @@
 // Fire: what burns, how it spreads from cell to cell, what it does to walls and bodies, and how it goes out.
 // The server decides all of it. Co-op clients are told which cells burn, and only draw them.
+import { dousingAt } from './exposure.ts';
 import { STRIDE, type Mat } from './config.ts';
 import { clamp, Rng } from './rng.ts';
 import type { Prop, Sim } from './sim.ts';
@@ -126,11 +127,11 @@ export class Fire {
     this.bodies(dt); if (sim.tick % 60 === 0) this.sim.wrecks.warm(1);
     if (!this.flames.size) { if (this.wet.size && sim.tick % 600 === 0) for (const [c, t] of this.wet) if (t < sim.time) this.wet.delete(c); return; }
     if (sim.tick % STEP) return;
-    const s = STEP * dt, storm = sim.force('storm') > 0.3, holes = storm ? sim.st.structures.flatMap(o => o.roof?.gone ? [o.roof] : []) : [];
+    const s = STEP * dt; let holes: { x0: number; z0: number; x1: number; z1: number }[] | null = null; // gaps in roofs, only looked for when it rains
     this.look(); const eat = ++this.n % 10 === 0;
     for (const f of [...this.flames.values()]) {
-      const rain = storm && this.rained(f, holes);
-      f.age += s; f.secs -= s * (rain ? FIRE.rain : 1);
+      let wet = dousingAt(sim, f.x, f.z); if (wet && !this.rained(f, holes ??= sim.st.structures.flatMap(o => o.roof?.gone ? [o.roof] : []))) wet = 0;
+      const rain = wet > 0.3; f.age += s; f.secs -= s * (1 + (FIRE.rain - 1) * wet);
       if (f.secs <= 0) { // timber goes on until there is nothing left of it, unless it is raining
         if (!rain && f.kind === BURN.wood && this.fuel(f.c)?.kind === BURN.wood) f.secs = 2; else { this.out(f, rain && f.kind === BURN.wood); continue; }
       }
@@ -138,7 +139,7 @@ export class Fire {
       const dryly = !rain && !!sim.plants.at(f.c); // standing crops go up fast, and sparks jump a gap now and then
       for (let i = dryly ? FIRE.field : 1; i > 0; i--) {
         const o = SIDES[this.r.int(4)], c = f.c + (dryly && this.r.next() < 0.12 ? o * 2 : o); if (this.flames.has(c)) continue;
-        const k = this.fuel(c); if (k && this.r.next() < k.chance * (rain ? 0.15 : 1)) this.catch(c, f.owner, k.kind === BURN.grass && f.kind === BURN.grass ? f.left - 1 : FIRE.creep);
+        const k = this.fuel(c); if (k && this.r.next() < k.chance * (1 - 0.85 * wet)) this.catch(c, f.owner, k.kind === BURN.grass && f.kind === BURN.grass ? f.left - 1 : FIRE.creep);
       }
     }
     if (eat) this.eat(s * 10);
@@ -164,18 +165,19 @@ export class Fire {
   }
   /** People and zombies in the flames, or carrying them. */
   private bodies(dt: number) {
-    const { sim } = this, pulse = sim.tick % HALF_STEP === 0, storm = sim.force('storm') > 0.3;
+    const { sim } = this, pulse = sim.tick % HALF_STEP === 0;
+    const wet = (o: { x: number; z: number }) => sim.indoors(o.x, o.z) ? 0 : dousingAt(sim, o.x, o.z);
     for (const p of sim.players.values()) {
       if (!p.alive || p.air > 0 || p.away || p.car >= 0) { p.fire = 0; continue; }
       const f = this.flames.size ? this.flames.get(cellAt(p.x, p.z)) : undefined;
       if (f) { if (p.fire <= 0) sim.emit({ t: 'msg', p: p.id, text: 'You’re on fire! Get out of it and lie down (Z) to put it out' }); p.fire = Math.min(FIRE.clothes, Math.max(0.6, p.fire) + dt * 4); }
-      else if (p.fire > 0) p.fire = Math.max(0, p.fire - dt * (p.prone > 0.6 ? FIRE.roll : 1) * (storm && !sim.indoors(p.x, p.z) ? 2 : 1));
+      else if (p.fire > 0) p.fire = Math.max(0, p.fire - dt * (p.prone > 0.6 ? FIRE.roll : 1) * (1 + wet(p)));
       if (p.fire > 0 && pulse) sim.hurtPlayer(p, FIRE.player / 2, 0, 0, 0, 'fire');
     }
     for (const z of [...sim.zombies]) {
       if (!z.alive) continue;
       const f = this.flames.size ? this.flames.get(cellAt(z.x, z.z)) : undefined;
-      if (f) { z.fire = FIRE.body; z.lit = f.owner; } else if (z.fire > 0) z.fire = Math.max(0, z.fire - dt * (storm && !sim.indoors(z.x, z.z) ? FIRE.rain : 1)); else continue;
+      if (f) { z.fire = FIRE.body; z.lit = f.owner; } else if (z.fire > 0) z.fire = Math.max(0, z.fire - dt * (1 + (FIRE.rain - 1) * wet(z))); else continue;
       if (z.fire > 0 && (sim.tick + z.id) % HALF_STEP === 0) this.burning(z);
     }
   }
