@@ -56,6 +56,7 @@ export class Replica {
     applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, c: f.c, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
+    sim.tracks.unpack(f.tk, sim.time);
     sim.events.length = 0; sim.tick = f.tick;
   }
 
@@ -210,6 +211,7 @@ export class Replica {
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
     sim.world.step(); sim.floors.update(dt); updateCorpses(sim);
+    sim.tracks.update(sim, dt); // marks in the snow, from where we see everyone walk
   }
 
   /** Where the server had us at the moment on screen, and whether someone is helping us along. */

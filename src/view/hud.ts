@@ -80,6 +80,8 @@ export class Hud {
   }
   /** How far sounds carry to you: less in the rain. */
   deaf = 1;
+  /** White ground behind the writing: give its grey a darker edge. */
+  glare(on: boolean) { $('hud').classList.toggle('glare', on); }
   banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = Math.max(4, b.length * 0.08); }
 
   /** Do plants cover you? Asked a few times a second. */

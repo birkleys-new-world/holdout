@@ -178,7 +178,7 @@ export interface Tail {
   t?: [i: number, j: number, c: number][];
   /** the squad's map, whole, when it changed */ m?: AtlasWire; /** the mission, the same way */ mi?: MissionWire; /** plants that were flattened, cut or burnt: cell, state... */ pl?: number[];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; h: Head; pub: Record<number, Public>; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; h: Head; pub: Record<number, Public>; /** footprints and blood already there (tracks.ts) */ tk: number[]; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

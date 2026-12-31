@@ -25,7 +25,8 @@ import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { FireView } from './view/fire.ts';
 import { Weather } from './view/weather.ts';
-import { STORM } from './sim/nights.ts';
+import { feltBy } from './sim/exposure.ts';
+import { TrackView } from './view/tracks.ts';
 import { Hud } from './view/hud.ts';
 import { Panels, placeables } from './view/panels.ts';
 import { FLOOD, isPlaceable, REACH, turnsOf, whyNot } from './sim/builds.ts';
@@ -135,7 +136,7 @@ const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w 
 
 class Game {
   cars: CarView;
-  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
+  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -178,7 +179,7 @@ class Game {
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
     this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
-    this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
+    this.fx = new Fx(scene); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim, () => this.ping()); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
@@ -339,7 +340,7 @@ class Game {
     // A jump this far is a teleport: move the camera and load everything at once.
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, viewer.base, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
-    const sky = this.weather; sky.update(run ? dt : 0, this.focus.x, this.focus.z, this.day, this.fx, far, sim.indoors(ex, z)); this.world.power = sky.power; this.hud.deaf = 1 - (1 - STORM.noise) * sky.rain; audio.weather(run ? sky.rain : 0, run ? sky.wind : 0, run ? sky.gust : 0, sky.snow, sim.indoors(ex, z));
+    const sky = this.weather; sky.update(run ? dt : 0, this.focus.x, this.focus.z, this.day, this.fx, far, sim.indoors(ex, z)); this.world.power = sky.power; this.hud.deaf = feltBy(sim, eye).hearing; this.hud.glare(this.day > 0.4 && sim.soil(this.focus.x, this.focus.z).depth > 0.3); audio.weather(run ? sky.rain : 0, run ? sky.wind : 0, run ? sky.gust : 0, sky.snow, sim.indoors(ex, z));
     this.hud.sky(sky, this.scoped ? this.look.yaw : Math.PI, dt);
     this.cars.update(a, run ? dt : 0, this.focus.x, this.focus.z, own && p.seat === 0 ? p.car : -1, off, this.fx);
     audio.car(run ? [...sim.garage.live].map(c => ({ x: c.x, z: c.z, v: sim.garage.speed(c), gas: Math.abs(c.m!.gas), skid: c.m!.skid, on: !!sim.garage.driver(c) && !sim.garage.fault(c), rough: ![1, 3, 6].includes(sim.groundAt(cellAt(c.x, c.z))), sick: c.engine < 35 || sim.garage.fuel(c) < 0.15, inside: eye.car === c.id })) : []);
@@ -354,6 +355,7 @@ class Game {
     this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.horde.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
     if (run) this.fx.update(dt, this.cam);
+    this.tracks.update(sim, dt, this.focus.x, this.focus.z);
     if (run || !sim.wrecks.hot.size) audio.fuming(this.fx.fumes([...sim.wrecks.hot].map(i => sim.tanks[i]), WRECK.warn, run ? dt : 0)); else audio.fuming([]);
 
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
