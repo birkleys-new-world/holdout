@@ -174,7 +174,7 @@ export class WorldView {
           vec2 s = soilAt(vW); bool road = here == ${GROUND.road}. || here == ${GROUND.lot}.;
           damp = smoothstep(.1, .85, s.r + (sn(vW * .23) - .5) * .35);
           white = snowCover(s.g * (road ? .65 : 1.), vW) * (road ? .7 : .93);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .42 * damp), ${SNOW_RGB} * (.88 + .24 * sn(vW * .8)), white);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .3 * damp), ${SNOW_RGB} * (.88 + .24 * sn(vW * .8)), white);
           damp *= 1. - white;
         }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(roughnessFactor, .55, damp), .2, wetW);').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalDiffuse + min(totalSpecular * .2, vec3(.17, .2, .21)), wetW);\n outgoingLight = min(outgoingLight, totalDiffuse + mix(totalSpecular, vec3(.12, .14, .16), step(.01, damp)));\n#include <opaque_fragment>'); // sun on water glints, but never blinds
     };

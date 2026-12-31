@@ -130,7 +130,7 @@ const canvas = $('view') as HTMLCanvasElement;
 const audio = new Audio();
 let game: Game | null = null, net: Connection | null = null;
 
-const A = new THREE.Color(), B = new THREE.Color(), CLOUD = new THREE.Color(0x8595a8), CLOUD_BG = new THREE.Color(0x59636d);
+const A = new THREE.Color(), B = new THREE.Color(), CLOUD = new THREE.Color(0xa9bbd0), CLOUD_BG = new THREE.Color(0x66717b);
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
@@ -389,8 +389,8 @@ class Game {
   light() {
     const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun, flash = W.flash * opt('flash') / 100;
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
-    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * (3.2 + 2 * k);
-    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * (2.6 + 1.5 * k); const grey = W.storm * clamp(k * 1.5, 0, 1); s.color.lerp(CLOUD, grey * 0.6); this.sky.color.lerp(CLOUD, grey * 0.5);
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * (3.2 + 4.5 * k);
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * (2.6 + 3 * k); const grey = W.storm * clamp(k * 1.5, 0, 1); s.color.lerp(CLOUD, grey * 0.45); this.sky.color.lerp(CLOUD, grey * 0.35); s.intensity *= 1 + 0.3 * grey; this.sky.intensity *= 1 + 0.45 * grey; // overcast, but still easy to read
     const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k * (1 - W.storm)).lerp(CLOUD_BG, grey * 0.6); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
     if (want !== this.span) { this.span = want; const c = s.shadow.camera; c.left = c.bottom = -want; c.right = c.top = want; c.updateProjectionMatrix(); } if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
     const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / s.shadow.mapSize.x, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
