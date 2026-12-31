@@ -7,6 +7,7 @@ import { STRIDE } from '../sim/config.ts';
 import { cellAt, cellX, cellZ } from '../sim/structures.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { groundArray } from './textures.ts';
+import { snowOnTop } from './soil.ts';
 
 /** Whose eyes we look through: where they are, on which storey, and how high their floor is. inside: looking down a scope, so nothing is lifted off. */
 export const eye = { floors: null as Floors | null, x: 0, z: 0, level: 0, base: 0, own: null as Tall | null, inside: false, /** on the stairs: how far the storey above has faded in, 0 to 1 */ rise: 0, /** the view from above, a dev tool: the highest storey shown in every building, or -1 when it is off */ cut: -1 };
@@ -62,7 +63,7 @@ function floorMat(type: number) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vW; uniform mediump sampler2DArray uTex;').replace('#include <map_fragment>', `diffuseColor.rgb *= texture(uTex, vec3(vW / 4., ${type}.)).rgb;`);
   };
-  m.customProgramCacheKey = () => 'floor' + type; mats.set(type, m); return m;
+  m.customProgramCacheKey = () => 'floor' + type; if (type === ROOFING) snowOnTop(m); mats.set(type, m); return m;
 }
 /** What a storey is floored with. */
 export const flooring = (b: Tall, k: number) => (b.roof && k === b.top) || b.decks.has(k) ? ROOFING : boarded(b) ? 4 : 5;

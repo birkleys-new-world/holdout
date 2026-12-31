@@ -9,6 +9,7 @@ import type { Glow } from './fire.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { GROUND, type Lamp } from '../sim/worldgen.ts';
 import { BuildView } from './builds.ts';
+import { snowOnTop, SNOW_RGB, SOIL, SOIL_GLSL } from './soil.ts';
 import { DENSITY, PlantView } from './plants.ts';
 import { opt } from '../settings.ts';
 import { flat, level, OFF, STOREY, TOP } from '../sim/levels.ts';
@@ -113,7 +114,16 @@ export class WorldView {
     this.nades = new THREE.InstancedMesh(new Kit().cyl(0.05, 0.045, 0.1, 0, 0, 0, 0x3a4a2c).cyl(0.02, 0.02, 0.05, 0, 0.07, 0, 0x8d8d80).build(), this.metal, 12);
     this.nades.castShadow = true; this.nades.frustumCulled = false; this.nades.count = 0; scene.add(this.nades);
     this.grassGeo = tuft();
-    this.grassMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);'); }; // lit from above on both sides
+    this.grassMat.onBeforeCompile = sh => { // lit from above on both sides; swaying with the wind, and frosted where snow lies
+      Object.assign(sh.uniforms, this.plants.sway, SOIL);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime, uWind; uniform vec2 uLean; varying vec3 vFrost; ${SOIL_GLSL}`).replace('#include <project_vertex>', `
+        vec4 mvPosition = instanceMatrix * vec4(transformed, 1.);
+        vec2 foot = instanceMatrix[3].xz; float wave = sin(foot.x * .22 + foot.y * .13 - uTime * 1.1) + .5 * sin(uTime * 3.1 + foot.x * 2.3 + foot.y);
+        mvPosition.xz += (vec2(.03, .018) * wave * uWind + uLean * (1. + .3 * wave)) * min(mvPosition.y, 1.2);
+        vFrost = vec3(foot, uSoilAt.w > 0. ? soilAt(foot).g : 0.);
+        mvPosition = modelViewMatrix * mvPosition; gl_Position = projectionMatrix * mvPosition;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vFrost; ${SOIL_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>\n if (vFrost.z > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, ${SNOW_RGB}, snowCover(vFrost.z, vFrost.xy) * .7);`).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
+    };
     // A fixed pool of lamps: changing the number of lights would recompile every shader.
     for (let i = 0; i < 4; i++) { const s = new THREE.SpotLight(0xffc98a, 0, 17, 0.95, 0.75, 1.7); this.spots.push(s); scene.add(s, s.target); }
     for (let i = 0; i < 4; i++) { const p = new THREE.PointLight(0xffa14a, 0, 11, 1.7); this.points.push(p); scene.add(p); }
@@ -136,10 +146,11 @@ export class WorldView {
     const [arr, nrm] = this.gtex, at = new THREE.Vector2(i * TILE, j * TILE);
     const mat = new THREE.MeshStandardMaterial({ normalMap: nrm, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.9 });
     mat.onBeforeCompile = sh => {
-      sh.uniforms.uTypes = { value: types }; sh.uniforms.uTex = { value: arr }; sh.uniforms.uO = { value: at };
+      sh.uniforms.uTypes = { value: types }; sh.uniforms.uTex = { value: arr }; sh.uniforms.uO = { value: at }; Object.assign(sh.uniforms, SOIL);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = (modelMatrix * vec4(position, 1.)).xz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        float wetW = 0.;
+        float wetW = 0., damp = 0., white = 0.;
+        ${SOIL_GLSL}
         varying vec2 vW; uniform vec2 uO; uniform sampler2D uTypes; uniform mediump sampler2DArray uTex;
         float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
@@ -158,7 +169,14 @@ export class WorldView {
           gcol = s > 0. ? gcol / s : lay(0., vW);
           gcol *= .72 + .36 * gn(vW * .11) + .22 * gn(vW * .5);
         }
-        diffuseColor.rgb *= gcol;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .2, wetW);').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalDiffuse + min(totalSpecular * .2, vec3(.17, .2, .21)), wetW);\n#include <opaque_fragment>'); // sun on water glints, but never blinds
+        diffuseColor.rgb *= gcol;
+        if (uSoilAt.w > 0. && !inside && wetW < .5) { // rain darkens the ground and snow covers it, roads more thinly
+          vec2 s = soilAt(vW); bool road = here == ${GROUND.road}. || here == ${GROUND.lot}.;
+          damp = smoothstep(.1, .85, s.r + (sn(vW * .23) - .5) * .35);
+          white = snowCover(s.g * (road ? .65 : 1.), vW) * (road ? .7 : .93);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .42 * damp), ${SNOW_RGB} * (.88 + .24 * sn(vW * .8)), white);
+          damp *= 1. - white;
+        }`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(roughnessFactor, .55, damp), .2, wetW);').replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, totalDiffuse + min(totalSpecular * .2, vec3(.17, .2, .21)), wetW);\n outgoingLight = min(outgoingLight, totalDiffuse + mix(totalSpecular, vec3(.12, .14, .16), step(.01, damp)));\n#include <opaque_fragment>'); // sun on water glints, but never blinds
     };
     const g = mesh(new THREE.PlaneGeometry(TILE, TILE), mat, false); g.rotation.x = -Math.PI / 2; g.position.set(at.x, 0, at.y); this.scene.add(g);
   }
@@ -209,7 +227,7 @@ export class WorldView {
     for (const w of c.windows) { const g = new THREE.Group(); this.windows.set(w.id, g); v.windows.push(w.id); at(w.x, w.z).add(g); this.buildWindow(w); }
     for (const d of c.doors) { const g = new THREE.Group(); this.doors.set(d.id, g); v.doors.push(d.id); at(d.hx, d.hz).add(g); this.buildDoor(d); }
     for (const s of sim.st.structures) if (s.roof && !s.roof.slab && chunkAt((s.roof.x0 + s.roof.x1) / 2, (s.roof.z0 + s.roof.z1) / 2) === c.i) {
-      const mat = new THREE.MeshStandardMaterial({ map: this.roofTex[s.roof.kind], color: s.roof.color, roughness: 0.95, side: THREE.DoubleSide, transparent: true }), g = roofGeo(s.roof), m = mesh(g, mat);
+      const mat = new THREE.MeshStandardMaterial({ map: this.roofTex[s.roof.kind], color: s.roof.color, roughness: 0.95, side: THREE.DoubleSide, transparent: true }), g = roofGeo(s.roof), m = mesh(g, snowOnTop(mat));
       v.own.push(g); v.roofs.push({ r: s.roof, m, mat, k: s.roof.gone ? 0 : 1 }); group.add(m);
     }
     for (const s of c.solids) {
