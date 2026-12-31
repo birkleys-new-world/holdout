@@ -26,6 +26,7 @@ import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { newStory, placeStory, type Story } from './story.ts';
 import { placeSide } from './side.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
+import { Tracks } from './tracks.ts';
 import { Builds, type Built } from './builds.ts';
 import { Fire } from './fire.ts';
 import { Floors } from './floors.ts';
@@ -206,6 +207,8 @@ export class Sim {
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
   missions = new Missions(this); plants = new Plants(this); wild!: Wildlife;
+  /** Footprints and drips of blood, laid by each copy of the game for itself (tracks.ts). */
+  tracks = new Tracks();
   /** Markers, Xs and hints on the squad's map. */
   atlas = new Atlas(this);
   /** Containers whose contents changed since the server last told its clients. */
@@ -786,7 +789,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) this.wild.update(dt);
+    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) this.wild.update(dt); this.tracks.update(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];

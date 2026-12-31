@@ -65,7 +65,7 @@ export class Audio {
     if (this.ctx) { void this.ctx.resume(); return; }
     const c = this.ctx = new AudioContext();
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; this.out = c.createGain(); comp.connect(this.out); this.out.connect(c.destination); this.ambient = c.createGain(); this.levels();
-    this.master = c.createGain(); this.master.gain.value = 0.75; this.master.connect(comp); this.ambient.connect(this.master);
+    this.master = c.createGain(); this.master.gain.value = 0.75; const muffle = this.muffle = c.createBiquadFilter(); muffle.type = 'lowpass'; muffle.frequency.value = 20000; muffle.Q.value = 0.5; this.master.connect(muffle); muffle.connect(comp); this.ambient.connect(this.master);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const ir = c.createBuffer(2, c.sampleRate * 1.8, c.sampleRate);
@@ -240,15 +240,19 @@ export class Audio {
     this.blazing.out.gain.setTargetAtTime(Math.min(0.13, v * 0.14) * rnd(0.8, 1.2), c.currentTime, 0.15); this.blazing.pan.pan.setTargetAtTime(v ? Math.max(-0.8, Math.min(0.8, side / v)) : 0, c.currentTime, 0.2);
     if (near && Math.random() < 0.05 + near.k * 0.14) { const o = this.at(near.x, near.z, 0.22, 0.2); if (Math.random() < 0.15) this.nz(o, 0.05, 'bandpass', rnd(700, 1300), 400, 0.8, 1.4); else this.click(o, rnd(1400, 4200), rnd(0.15, 0.7)); }
   }
-  private rain: { out: GainNode; lp: BiquadFilterNode } | null = null;
-  /** Steady rain, duller under a roof. Call every frame. */
-  weather(storm: number, inside: boolean) {
-    const c = this.ctx; if (!c || c.state !== 'running' || (!storm && !this.rain)) return;
+  private rain: { out: GainNode; lp: BiquadFilterNode; wind: GainNode; wf: BiquadFilterNode } | null = null; private muffle!: BiquadFilterNode; private skyT = 0;
+  /** Rain and wind, duller under a roof, and the deadened world of falling snow. All 0 to 1. Call every frame. */
+  weather(rain: number, wind: number, gust: number, snow: number, inside: boolean) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; const now = c.currentTime; if (now - this.skyT < 0.08) return; this.skyT = now;
     if (!this.rain) {
       const s = c.createBufferSource(), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), out = c.createGain(); s.buffer = this.noise; s.loop = true; s.playbackRate.value = 0.8;
-      hp.type = 'highpass'; hp.frequency.value = 350; lp.type = 'lowpass'; lp.frequency.value = 5200; out.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(out); out.connect(this.ambient); s.start(); this.rain = { out, lp };
+      hp.type = 'highpass'; hp.frequency.value = 350; lp.type = 'lowpass'; lp.frequency.value = 5200; out.gain.value = 0; s.connect(hp); hp.connect(lp); lp.connect(out); out.connect(this.ambient); s.start();
+      const ws = c.createBufferSource(), wf = c.createBiquadFilter(), w = c.createGain(); ws.buffer = this.noise; ws.loop = true; ws.playbackRate.value = 0.5; wf.type = 'bandpass'; wf.frequency.value = 300; wf.Q.value = 1.3; w.gain.value = 0; ws.connect(wf); wf.connect(w); w.connect(this.ambient); ws.start(0, 0.7); this.rain = { out, lp, wind: w, wf };
     }
-    this.rain.out.gain.setTargetAtTime(storm * (inside ? 0.05 : 0.042), c.currentTime, 0.3); this.rain.lp.frequency.setTargetAtTime(inside ? 850 : 5200, c.currentTime, 0.2);
+    const r = this.rain, blow = Math.max(0, wind - 0.2) * 1.25;
+    r.out.gain.setTargetAtTime(rain * (inside ? 0.05 : 0.042), now, 0.3); r.lp.frequency.setTargetAtTime(inside ? 850 : 5200, now, 0.2);
+    r.wind.gain.setTargetAtTime((blow * blow * 0.16 + gust * 0.13) * (inside ? 0.35 : 1), now, 0.5); r.wf.frequency.setTargetAtTime((230 + 260 * wind + 300 * gust + rnd(-40, 40)) * (inside ? 0.55 : 1), now, 0.6);
+    const deaf = Math.max(0, snow - 0.2) * 1.25; this.muffle.frequency.setTargetAtTime(20000 * Math.pow(0.16, deaf), now, 0.8);
   }
   casing(x: number, z: number, shell: boolean) { this.group = 'guns'; const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } this.group = 'world'; }
 

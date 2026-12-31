@@ -28,6 +28,8 @@ import { Weather } from './view/weather.ts';
 import { WaterView } from './view/water.ts';
 import { WildlifeView } from './view/wildlife.ts';
 import { FOG, STORM } from './sim/nights.ts';
+import { feltBy } from './sim/exposure.ts';
+import { TrackView } from './view/tracks.ts';
 import { Hud } from './view/hud.ts';
 import { Panels, placeables } from './view/panels.ts';
 import { FLOOD, isPlaceable, REACH, turnsOf, whyNot } from './sim/builds.ts';
@@ -132,12 +134,12 @@ const canvas = $('view') as HTMLCanvasElement;
 const audio = new Audio();
 let game: Game | null = null, net: Connection | null = null;
 
-const A = new THREE.Color(), B = new THREE.Color();
+const A = new THREE.Color(), B = new THREE.Color(), CLOUD = new THREE.Color(0xa9bbd0), CLOUD_BG = new THREE.Color(0x66717b);
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
 
 class Game {
   cars: CarView;
-  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
+  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -180,7 +182,7 @@ class Game {
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
     this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
-    this.fx = new Fx(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio);
+    this.fx = new Fx(scene); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim, () => this.ping()); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
@@ -216,7 +218,7 @@ class Game {
   private tie: { x: number; z: number; turn: number } | null = null;
   /** Does a floodlight show this spot? Only walls between the lamp and the spot count, not where you stand or look. */
   private inFlood(x: number, z: number, low = false) {
-    const range = this.weather.fog > 0.5 ? FOG.far : FLOOD.range * 0.8;
+    const range = this.weather.blinding ? Math.min(this.weather.range, FLOOD.range * 0.8) : FLOOD.range * 0.8;
     for (const { from: f, dir, off = 0 } of this.world.builds.beams) if (dir.w > 0) {
       const dx = flat(x) - f.x, dy = 1 + up(x, z) - f.y, dz = z - f.z, l = Math.hypot(dx, dy, dz);
       if ((Math.hypot(dx, dz) < 1.2 || (l < range && (dx * dir.x + dy * dir.y + dz * dir.z) / l > Math.cos(FLOOD.angle * 0.94))) && this.sim.canSee(f.x + off, FLOOD.sight, f.z, x, FLOOD.sight, z) && this.sim.plants.veil(f.x + off, 2.4, f.z, x, low ? 0.35 : 1.55, z) < 1) return true;
@@ -236,7 +238,7 @@ class Game {
     if (viewer.cut >= 0) return true;
     const p = this.eye; if (!p.alive || this.inFlood(x, z, low)) return true;
     const h = headOf(p), d = apart(x, z, h.x, h.z);
-    if (this.weather.fog > 0.5 && d > FOG.far) return false;
+    if (this.weather.blinding && d > this.weather.range) return false; // as the fog is drawn in post.ts
     if (d > 1.9 && this.wide < 0.5 && !this.world.lit.some(l => l.z && Math.hypot(flat(x) - l.x, z - l.y) < l.z * 0.9) && !this.inBeam(x, z)) return false;
     return this.sim.canSee(h.x, h.y, h.z, x, Math.max(h.y, 0.9), z) && (d < 1.4 || this.sim.plants.veil(h.x, h.y, h.z, x, low ? 0.35 : 1.55, z) < 1); // corn hides them as it hides you
   };
@@ -341,11 +343,12 @@ class Game {
     // A jump this far is a teleport: move the camera and load everything at once.
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, viewer.base, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
-    this.weather.update(run ? dt : 0, this.focus.x, this.focus.z, this.fx, far, sim.indoors(ex, z)); this.world.power = this.weather.power; this.hud.deaf = 1 - (1 - STORM.noise) * this.weather.storm; audio.weather(run ? this.weather.storm : 0, sim.indoors(ex, z));
+    const sky = this.weather; sky.update(run ? dt : 0, this.focus.x, this.focus.z, this.day, this.fx, far, sim.indoors(ex, z)); this.world.power = sky.power; this.hud.deaf = feltBy(sim, eye).hearing; this.hud.glare(this.day > 0.4 && sim.soil(this.focus.x, this.focus.z).depth > 0.3); audio.weather(run ? sky.rain : 0, run ? sky.wind : 0, run ? sky.gust : 0, sky.snow, sim.indoors(ex, z));
+    this.hud.sky(sky, this.scoped ? this.look.yaw : Math.PI, dt);
     this.cars.update(a, run ? dt : 0, this.focus.x, this.focus.z, own && p.seat === 0 ? p.car : -1, off, this.fx);
     audio.car(run ? [...sim.garage.live].map(c => ({ x: c.x, z: c.z, v: sim.garage.speed(c), gas: Math.abs(c.m!.gas), skid: c.m!.skid, on: !!sim.garage.driver(c) && !sim.garage.fault(c), rough: ![1, 3, 6].includes(sim.groundAt(cellAt(c.x, c.z))), sick: c.engine < 35 || sim.garage.fuel(c) < 0.15, inside: eye.car === c.id })) : []);
     this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
-    this.world.plants.update(run ? dt : 0, sim.time, { x: ex, z }, this.weather.storm, (a, b, v) => audio.rustle(a, b, v));
+    this.world.plants.update(run ? dt : 0, sim.time, { x: ex, z }, this.weather, (a, b, v) => audio.rustle(a, b, v));
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
     this.me.laden = sim.missions.hauling(p); this.me.ride = this.cars.seat(p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
@@ -356,6 +359,7 @@ class Game {
     this.water.update(run ? dt : 0, sim.time, this.focus.x, this.focus.z); this.animals.update(sim, run ? dt : 0, sim.time, this.visible, this.focus.x, this.focus.z, this.day < 0.35);
     this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.horde.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
     if (run) this.fx.update(dt, this.cam);
+    this.tracks.update(sim, dt, this.focus.x, this.focus.z);
     if (run || !sim.wrecks.hot.size) audio.fuming(this.fx.fumes([...sim.wrecks.hot].map(i => sim.tanks[i]), WRECK.warn, run ? dt : 0)); else audio.fuming([]);
 
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
@@ -380,7 +384,7 @@ class Game {
     this.reveal += ((eye.alive ? 0 : 1) - this.reveal) * Math.min(1, dt * 1.5);
     const gu = this.pipe.grain.uniforms; gu.uT.value = Math.random() * 10; gu.uPain.value = own ? p.pain : 0; this.dizzy += ((own && !p.down ? effects(p).head : 0) - this.dizzy) * Math.min(1, dt * 3); gu.uTime.value = (gu.uTime.value + dt) % 1000; { const w = Math.max(0, Math.sin(gu.uTime.value * 1.35)), s = w * w * (3 - 2 * w); gu.uDizzy.value = this.dizzy * (0.45 + 0.75 * s); gu.uClose.value = this.dizzy * (0.12 + 0.88 * s); } /* it comes in waves: sight blurs as the dark closes in, then clears */ gu.uLow.value = own ? clamp(1 - p.hp / 45, 0, 1) * (p.down > 0 ? 0.6 : 1) : 0;
     this.pipe.shock(this.fx.blast.waves, this.fx.glare * opt('flash') / 100, this.cam);
-    this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : viewer.cut >= 0 ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, sim.time);
+    this.pipe.render(this.scene, this.cam, { x: ex - Math.cos(eye.yaw) * eye.lean, z: z + Math.sin(eye.yaw) * eye.lean, eye: eyeY(eye), base: viewer.base }, this.scoped ? 1 : viewer.cut >= 0 ? 1 : this.reveal, this.day, this.wide, this.world.lit, this.beams, this.world.builds.beams, this.scoped ? 0 : this.weather.fog, this.weather.range, sim.time);
     const kind = playing && !this.panels.busy ? this.panels.placing : null; { const t = kind === 'rope' ? this.tie : null; this.world.builds.preview(p.action ? null : kind, t?.x ?? this.spot.x, t?.z ?? this.spot.z, t?.turn ?? this.turn, !this.spot.why); }
     this.hud.placing = kind ? { name: ITEMS[kind].name, why: this.spot.why, left: countOf(p.inv, kind) } : null;
     this.panels.sheet.marks = this.hud.marks; this.panels.update(p, dt); this.panels.placeLoot(p, this.cam);
@@ -391,9 +395,9 @@ class Game {
   light() {
     const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun, flash = W.flash * opt('flash') / 100;
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
-    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * 3.2;
-    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * 2.6;
-    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * (3.2 + 4.5 * k);
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * (2.6 + 3 * k); const grey = W.storm * clamp(k * 1.5, 0, 1); s.color.lerp(CLOUD, grey * 0.45); this.sky.color.lerp(CLOUD, grey * 0.35); s.intensity *= 1 + 0.3 * grey; this.sky.intensity *= 1 + 0.45 * grey; // overcast, but still easy to read
+    const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k * (1 - W.storm)).lerp(CLOUD_BG, grey * 0.6); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
     if (want !== this.span) { this.span = want; const c = s.shadow.camera; c.left = c.bottom = -want; c.right = c.top = want; c.updateProjectionMatrix(); } if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
     const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / s.shadow.mapSize.x, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
     s.position.set(x + dx, 26 - Math.abs(dx) * 0.35, z - dz); s.target.position.set(x, 0, z);

@@ -12,6 +12,7 @@ import { spawnRagdoll } from './ragdoll.ts';
 import type { Sim } from './sim.ts';
 import { HIDE } from './plants.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
+import { followTrail } from './tracks.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 
 export interface Zombie {
@@ -24,6 +25,8 @@ export interface Zombie {
   sus: number; hx: number; hz: number; ht: number;
   /** hunt: spots it still means to search after losing you among plants. sx, sz: where it last saw you. veiled: seconds plants have hidden you. */
   hunt: number; sx: number; sz: number; veiled: number;
+  /** The footprint or drip it is walking to, by when it was made (0: not following), and when it may take up another trail. */
+  trail: number; trailRest: number;
   /** What is left of its riot gear, seconds of frenzy after a scream, and seconds until it can scream again. */
   helmet: number; vest: number; rage: number; cryT: number;
   /** Seconds it stays alight, and who lit it. */
@@ -63,7 +66,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
     id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0, mire: 1,
-    aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
+    aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, trail: 0, trailRest: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: type === 'crawler' ? r.range(18, 40) : r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
@@ -279,6 +282,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       }
     }
     if (z.sees && p) { z.sx = p.x; z.sz = p.z; z.hunt = 0; z.veiled = 0; }
+    followTrail(sim, z); // footprints or blood it has stumbled on, if nothing else has its attention
     if (z.sees) {
       if (!z.aware) {
         z.aware = true; z.sus = 0; z.ht = 0; sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'alert' }); z.groanT = r.range(3, 7);
@@ -372,7 +376,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   }
   if (go) { /* off to break it */ }
   else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = tx - z.x; gz = p.z - z.z; go = true; }
-  else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2) { // got there: nothing, look around
+  else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2 && !(z.trail && followTrail(sim, z, true))) { // got there, and no trail leads on: look around
     z.ht = 0; z.wanderT = r.range(1, 3); z.wanderYaw = 99;
     if (z.hunt > 0) { z.hunt--; z.hx = z.sx + r.range(-1, 1) * HIDE.around; z.hz = z.sz + r.range(-1, 1) * HIDE.around; z.ht = HIDE.search; z.alert = Math.max(z.alert, HIDE.search); }
   }

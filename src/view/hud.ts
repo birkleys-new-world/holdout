@@ -27,6 +27,14 @@ const NAMES: Partial<Record<PropKind, string>> = { dbed: 'bed', basin: 'washbasi
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const E1 = '<kbd>E</kbd>';
+/** Small outline icons for the weather, on a 16 by 16 grid. */
+const CLOUD = 'M4 9a2.5 2.5 0 0 1 .3-5A3.6 3.6 0 0 1 11 3.6 2.8 2.8 0 0 1 12 9z';
+const SKY = {
+  Clear: 'M8 5a3 3 0 1 0 0 6 3 3 0 1 0 0-6M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.600 11.600 13 13M13 3l-1.400 1.400M4.400 11.600 3 13',
+  Rain: CLOUD + 'M5 11l-1 3M8.500 11l-1 3M12 11l-1 3', Storm: CLOUD + 'M8.500 9 6.500 12.500h2.500L7.500 15.500', Fog: 'M2 4h12M4 7h11M1 10h11M3 13h11',
+  Wind: 'M1 6h9a2 2 0 1 0-2-2M1 9h12a2 2 0 1 1-2 2M1 12h6', Snow: CLOUD + 'M5 11.500v.5M8 14v.5M11 11.500v.5', Blizzard: 'M8 1v14M2 4.500l12 7M14 4.500l-12 7M6 2l2 2 2-2M6 14l2-2 2 2',
+};
+type Sky = keyof typeof SKY;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 export class Hud {
@@ -61,8 +69,19 @@ export class Hud {
   }
   /** What G throws. */
   throws: ItemId = 'frag';
+  private skyT = 0;
+  /** The weather in a word, and which way the wind blows on screen. yaw: the way the screen's top faces on the map. */
+  sky(a: { rain: number; snow: number; fog: number; wind: number; gust: number; dx: number; dz: number }, yaw: number, dt: number) {
+    if ((this.skyT -= dt) > 0) return; this.skyT = 0.2;
+    const k: Sky = a.snow > 0.5 && a.wind > 0.6 ? 'Blizzard' : a.rain > 0.5 && a.wind > 0.6 ? 'Storm' : a.snow > 0.1 ? 'Snow' : a.rain > 0.1 ? 'Rain' : a.fog > 0.3 ? 'Fog' : a.wind > 0.55 ? 'Wind' : 'Clear';
+    const turn = Math.round(Math.atan2(a.dz * Math.sin(yaw) - a.dx * Math.cos(yaw), a.dx * Math.sin(yaw) + a.dz * Math.cos(yaw)) * 36 / Math.PI) * 5;
+    this.set('skyname', `<svg viewBox="0 0 16 16"><path d="${SKY[k]}"/></svg>${k}`); this.style('skyarrow', 'transform', `rotate(${turn}deg)`);
+    this.style('skyarrow', 'opacity', a.wind > 0.15 ? '1' : '.4'); this.style('sky', 'opacity', k === 'Clear' && a.wind < 0.3 ? '.4' : '1');
+  }
   /** How far sounds carry to you: less in the rain. */
   deaf = 1;
+  /** White ground behind the writing: give its grey a darker edge. */
+  glare(on: boolean) { $('hud').classList.toggle('glare', on); }
   banner(a: string, b: string) { this.set('banner', `<b>${a}</b><span>${b}</span>`); this.style('banner', 'opacity', '1'); this.bannerT = Math.max(4, b.length * 0.08); }
 
   /** Do plants cover you? Asked a few times a second. */
