@@ -178,7 +178,8 @@ async function smoke() {
     await until('lobby', 'if (!document.body.matches(".joined")) { document.getElementById("name").value = "Smoke"; document.getElementById("joinbtn").click(); } document.body.matches(".joined.host")');
     title = await ask('document.title'); await shot('lobby');
     // A real match, by day and by night, at the plainest picture and the usual one. A shader that won't build lands in the console errors.
-    await until('match', 'if (!window.holdout.game) { document.getElementById("go").click(); dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter" })); } !!window.holdout.game && window.holdout.game.sim.tick > 120', 120_000);
+    await ask('document.getElementById("go").click()'); // once: a second start makes a new world
+    await until('match', 'if (!window.holdout?.game) dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter" })); !!window.holdout?.game && window.holdout.game.sim.tick > 120', 120_000);
     await ask('holdout.settings.set("fps", true); holdout.settings.set("auto", false)');
     for (const night of [false, true]) {
       if (night) { step = 'night'; await ask('holdout.game.panels.queue.push({ c: "dev", op: "dusk" })'); await until('night', 'holdout.game.sim.phase === "night"'); }
