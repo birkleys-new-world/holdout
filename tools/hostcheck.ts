@@ -16,10 +16,10 @@ const ask = (path: string, headers: Record<string, string> = {}) => new Promise<
   get(base + path, { headers }, res => { const parts: Buffer[] = []; res.on('data', d => parts.push(d)); res.on('end', () => { const b = Buffer.concat(parts); ok({ status: res.statusCode!, headers: res.headers, size: b.length, text: b.toString('latin1') }); }); }).on('error', bad);
 });
 function join(name: string, key?: string) {
-  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`), me = { ws, name, log: [] as any[], snaps: 0, send: (m: object) => ws.send(JSON.stringify(m)) };
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`), me = { ws, name, log: [] as any[], snaps: 0, tick: 0, send: (m: object) => ws.send(JSON.stringify(m)) };
   ws.on('open', () => me.send({ t: 'hello', v: PROTOCOL, code: 'checkcode', host: key, token: `${name}-token-123`, name, acks: 1 }));
   ws.on('message', (d: Buffer, binary: boolean) => {
-    if (binary) { me.snaps++; me.send({ t: 'ack', k: new DataView(d.buffer, d.byteOffset).getUint32(1) }); return; } // Writer is big-endian
+    if (binary) { me.snaps++; me.tick = new DataView(d.buffer, d.byteOffset).getUint32(1); me.send({ t: 'ack', k: me.tick }); return; } // Writer is big-endian
     const m = JSON.parse(String(d)); me.log.push(m);
     if (m.t === 'start') me.send({ t: 'ready' }); else if (m.t === 'full') me.send({ t: 'ack', k: m.tick });
   });
@@ -37,7 +37,12 @@ try {
   const b = join('Bo'); await until('second lobby', () => b.log.some(m => m.t === 'lobby')); assert.match(b.ws.extensions, /permessage-deflate/);
   assert.ok(a.log.at(-1).lan); assert.ok(b.log.every(m => !m.lan), 'guests are not told about the switch');
   a.send({ t: 'start', seed: 4 }); await until('full state', () => [a, b].every(x => x.log.some(m => m.t === 'full')), 60_000);
-  await sleep(1000); const from = b.snaps; await sleep(5000); const rate = (b.snaps - from) / 5; console.log(`snapshots a second: ${rate}`); assert.ok(rate > 12, 'a friend on a good line gets them at full pace');
+  // The world's own speed next to what the friend gets tells a slow host from a throttled line.
+  const secs: { world: number; snaps: number }[] = [];
+  for (let i = 0; i < 25; i++) { const t = performance.now(), k = b.tick, n = b.snaps; await sleep(1000); const dt = (performance.now() - t) / 1000; secs.push({ world: Math.round((b.tick - k) / dt), snaps: Math.round((b.snaps - n) / dt) }); }
+  console.log(`world steps a second (60 is full speed): ${secs.map(x => x.world).join(' ')}\nsnapshots a second (20 is full pace):     ${secs.map(x => x.snaps).join(' ')}`);
+  const late = secs.slice(-10), mean = (k: 'world' | 'snaps') => late.reduce((n, x) => n + x[k], 0) / late.length;
+  assert.ok(mean('world') > 50, 'the host keeps the world at full speed'); assert.ok(mean('snaps') > 16, 'a friend on a good line gets them at full pace');
   if (LAN) { await until('wifi address', () => out.includes('Wifi play is on')); const at = /http:\/\/\d+\.\d+\.\d+\.\d+:\d+/.exec(out)![0]; assert.equal((await fetch(at + '/lan.json')).status, 200); console.log('wifi address answers'); }
   b.ws.close(); await until('goodbye', () => /Bo left after .*closed by browser/.test(out)); a.ws.close(); console.log('hostcheck passed');
 } catch (e) { console.error(e); process.exitCode = 1; } finally { clearTimeout(giveUp); host.kill(); }
