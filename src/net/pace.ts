@@ -2,8 +2,8 @@
 // so we go by what they say they have received. All times are server ticks.
 import { SNAP_EVERY } from './protocol.ts';
 
-/** Delay beyond the line's own best that means a queue is building, and below which it has cleared. */
-const SLOW = 9, CLEAR = 5;
+/** Delay beyond the line's own best that means a queue is building, and below which it has cleared. Set above ordinary jitter. */
+const SLOW = 15, CLEAR = 10;
 /** Anything this much later than the line's best, or this much unheard of: stop and wait. One snapshot a second still goes. */
 const HOLD = 30, HOLD_BYTES = 400_000, PROBE = 60;
 const MAX_GAP = 10, BUCKET = 300, BUCKETS = 6;
@@ -38,7 +38,7 @@ export class Pace {
     const rtt = now - k, bucket = Math.floor(now / BUCKET), top = this.lows[this.lows.length - 1];
     if (top?.[0] === bucket) top[1] = Math.min(top[1], rtt); else this.lows.push([bucket, rtt]);
     while (this.lows[0][0] <= bucket - BUCKETS) this.lows.shift();
-    this.recent.push(rtt); if (this.recent.length > 4) this.recent.shift();
+    this.recent.push(rtt); if (this.recent.length > 6) this.recent.shift();
     const queue = Math.min(...this.recent) - this.best; // the lowest of a few: one late packet is not a queue
     if (queue > CLEAR) this.busy = now;
     if (queue > SLOW) { if (now - this.changed >= Math.max(30, rtt)) { this.gap = Math.min(MAX_GAP, this.gap + Math.ceil(this.gap / 2)); this.changed = now; } }
