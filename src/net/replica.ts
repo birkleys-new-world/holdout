@@ -15,14 +15,15 @@ import { wrap } from '../sim/rng.ts';
 import { Pose } from '../sim/rig.ts';
 import { Sim } from '../sim/sim.ts';
 import { build, zombiePose, type Zombie } from '../sim/zombies.ts';
-import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, Reader, readZombie, unpackBusy, unpackGear, unpackInput, unpackItem, unpackPublic, type Full, type Gear, type Tail, type ToServer, type WireInput, type ZState } from './protocol.ts';
+import { fingerprint, MATE_ALL, MATE_NUM, ME_NUM, packInput, SNAP_EVERY, Reader, readZombie, unpackBusy, unpackGear, unpackInput, unpackItem, unpackPublic, type Full, type Gear, type Tail, type ToServer, type WireInput, type ZState } from './protocol.ts';
 
 const far1 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 interface Snap { tick: number; /** where the server had us */ at: number[]; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]>; cars: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
 const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
-const BUFFER = 4.5; // ticks the newest snapshot should be ahead of the screen at worst
+const BUFFER = 4.5; // ticks the newest snapshot should be ahead of the screen at worst, when they come SNAP_EVERY apart
+const ACK_AFTER = 250; // ms without input going out before we report what arrived on its own
 
 export class Replica {
   sim: Sim; id: number; send: (m: ToServer) => void;
@@ -33,6 +34,10 @@ export class Replica {
   /** Round trip in ms, measured on real input. */
   ping = 0; corrections = 0;
   watch = 0;
+  /** Milliseconds; tests put their own here. */
+  now = () => performance.now();
+  /** Newest snapshot received, when we last said so, and how many ticks apart they are coming. */
+  private got = 0; private told = -1e9; private jump = SNAP_EVERY; private spacing = SNAP_EVERY;
   private snaps: Snap[] = []; private late: [number, any][] = []; private seq = 0; private pending: PlayerInput[] = []; private sent = new Map<number, number>(); private outbox: WireInput[] = [];
   private gear: Gear | null = null; private low = 1e9; private count = 0; private drift = 0; private dead = new Map<number, number>(); private byId = new Map<number, Zombie>(); private propAt = new Map<number, number[]>();
 
@@ -58,6 +63,7 @@ export class Replica {
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
     sim.tracks.unpack(f.tk, sim.time);
     sim.events.length = 0; sim.tick = f.tick;
+    this.ack(f.tick);
   }
 
   /** Build a map tile the server built. Boxes it made before that tile and hasn't told us about yet get stand-ins, so ids line up. */
@@ -66,6 +72,7 @@ export class Replica {
     while (sim.containers.length < c) { const k = sim.addContainer('bag', 0, 0, 0, []); k.gone = k.searched = k.pad = true; sim.touched.delete(k.id); }
     sim.addTile(i, j);
   }
+  private ack(k: number) { this.got = k; this.told = this.now(); this.send({ t: 'ack', k }); }
   receive(buf: Uint8Array) {
     const r = new Reader(buf); if (r.u8() !== 1) return;
     const { sim, me: p } = this, tick = r.u32(), ack = r.u32(), mine = ME_NUM.map(() => r.f64()), bits = r.u8();
@@ -78,6 +85,8 @@ export class Replica {
     this.snaps.push(snap); if (this.snaps.length > 40) this.snaps.shift();
     this.pace(tick);
     this.apply(tail);
+    // Input carries this along. A hidden tab gets messages but runs no frames, so then it has to go by itself.
+    this.got = tick; if (this.now() - this.told >= ACK_AFTER) this.ack(tick);
 
     // Take the server's word for our own player, then replay the input it has not seen yet.
     const was = { x: p.x, z: p.z, yaw: p.yaw, px: p.px, pz: p.pz }, first = !this.live; this.live = true;
@@ -86,7 +95,7 @@ export class Replica {
     unpackBusy(sim, p, busy ? JSON.parse(busy) : undefined);
     const last = this.pending.find(i => i.n === ack); if (last) p.last = { ...last };
     this.pending = this.pending.filter(i => i.n! > ack); p.n = ack;
-    const t = this.sent.get(ack); if (t) { const ms = performance.now() - t; this.ping += (ms - this.ping) * (this.ping ? 0.1 : 1); for (const n of this.sent.keys()) if (n <= ack) this.sent.delete(n); }
+    const t = this.sent.get(ack); if (t) { const ms = this.now() - t; this.ping += (ms - this.ping) * (this.ping ? 0.1 : 1); for (const n of this.sent.keys()) if (n <= ack) this.sent.delete(n); }
     if (p.car < 0 && !p.col.isEnabled()) p.col.setEnabled(true);
     const drive = wheel && sim.cars[p.car]?.m; if (drive) { MOVE.forEach((k, i) => { drive[k] = wheel[i]; }); drive.px = drive.x; drive.pz = drive.z; drive.pyaw = drive.yaw; }
     sim.replaying = true; sim.place(p);
@@ -101,8 +110,13 @@ export class Replica {
   }
   /** Speed our clock up or down a touch so the newest snapshot stays just far enough ahead, whatever the jitter. */
   private pace(tick: number) {
-    const s = tick - this.clock;
-    if (!this.live || s > 45 || s < -15) { this.clock = tick - BUFFER - 1.5; this.low = 1e9; this.count = 0; this.drift = 0; return; }
+    const s = tick - this.clock, jump = this.snaps.length > 1 ? tick - this.snaps[this.snaps.length - 2].tick : SNAP_EVERY;
+    // A server sparing a slow line sends further apart: keep that much more in hand. Two in a row, so one hiccup does not count.
+    const apart = Math.max(SNAP_EVERY, Math.min(30, jump, this.jump)); this.jump = jump;
+    this.spacing = apart >= this.spacing ? apart : Math.max(apart, this.spacing - 0.5);
+    const buffer = BUFFER + this.spacing - SNAP_EVERY;
+    if (!this.live || s > 45 || s < -15) { this.clock = tick - buffer - 1.5; this.low = 1e9; this.count = 0; this.drift = 0; return; }
+    if (this.spacing > SNAP_EVERY) { this.drift = Math.max(-0.25, Math.min(0.12, (s - buffer) * 0.03)); this.low = 1e9; this.count = 0; return; } // too few to wait for twenty
     this.low = Math.min(this.low, s);
     if (++this.count >= 20) { this.drift = Math.max(-0.1, Math.min(0.12, (this.low - BUFFER) * 0.02)); this.low = 1e9; this.count = 0; }
   }
@@ -185,9 +199,9 @@ export class Replica {
     const { sim, me } = this, dt = TICK;
     // The server gets the same rounded numbers we use here.
     const wire = packInput(input, ++this.seq, this.clock), i = unpackInput(wire, true)!;
-    this.outbox.push(wire); this.pending.push(i); this.sent.set(this.seq, performance.now());
+    this.outbox.push(wire); this.pending.push(i); this.sent.set(this.seq, this.now());
     if (this.pending.length > 240) this.pending.shift();
-    if (this.outbox.length >= 2 || i.cmds) { this.send({ t: 'in', i: this.outbox, w: this.eye.id }); this.outbox = []; }
+    if (this.outbox.length >= 2 || i.cmds) { this.send({ t: 'in', i: this.outbox, w: this.eye.id, k: this.got || undefined }); this.outbox = []; this.told = this.now(); }
 
     sim.tick++; sim.time += dt;
     const newest = this.snaps[this.snaps.length - 1].tick; this.clock = Math.min(this.clock + 1 + this.drift, newest + 6);

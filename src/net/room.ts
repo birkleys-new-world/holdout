@@ -7,6 +7,7 @@ import { Sim, type SimEvent } from '../sim/sim.ts';
 import { flat } from '../sim/levels.ts';
 import { MOVE } from '../sim/cars.ts';
 import { sanitizeLook } from '../sim/cosmetics.ts';
+import { Pace } from './pace.ts';
 import { brief, cleanName, fingerprint, MATE_NUM, MAX_PLAYERS, ME_NUM, NEAR, packBusy, packGear, packItem, packPublic, PROTOCOL, SNAP_EVERY, unpackInput, Writer, writeZombie, type Full, type Head, type Tail, type ToClient, type ToServer, type WireBox, type WireDoor, type WireProp, type WireWindow } from './protocol.ts';
 
 export interface Link { send(data: string | Uint8Array): void; close(): void; /** bytes still waiting to go out */ backlog(): number }
@@ -17,6 +18,8 @@ class Seat {
   ready = false;
   /** Camp lobby: what they wear, and whether they have readied up. */
   look = sanitizeLook(null); rdy = false;
+  /** Their page reports what arrived, and how often we send to suit their line. */
+  acks = false; pace = new Pace();
   queue: { i: PlayerInput; shown: number }[] = []; ack = 0; idle = 0; low = 1e9; extra = 0; watch = 0; last = emptyInput();
   out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]';
   constructor(id: number, token: string, name: string, host: boolean) { this.id = id; this.token = token; this.name = name; this.host = host; }
@@ -55,7 +58,7 @@ export class Room {
       seat = new Seat(id, token, name, host); this.seats.set(id, seat);
     }
     if (seat.link && seat.link !== link) { seat.tell({ t: 'no', why: 'You opened the game in another tab.' }); seat.link.close(); }
-    Object.assign(seat, { link, token, name, ready: false }); seat.host ||= host;
+    Object.assign(seat, { link, token, name, ready: false, acks: m.acks === 1 }); seat.host ||= host;
     if (m.look) seat.look = sanitizeLook(m.look);
     this.lobby();
     if (this.sim) seat.tell({ t: 'start', seed: this.sim.map.seed, you: seat.id, run: this.run });
@@ -76,7 +79,9 @@ export class Room {
       case 'look': seat.look = sanitizeLook(m.look); this.lobby(); break;
       case 'rdy': if (!this.sim) { seat.rdy = !!m.on; if (seat.host && Number.isFinite(m.seed) && m.seed! > 0) this.pick = Math.floor(m.seed!) % 1e9 || 1; this.lobby(); } break;
       case 'skip': if (this.sim && !seat.ready) { this.skips.add(seat.id); this.skipCheck(); } break;
+      case 'ack': if (this.sim && seat.ready) seat.pace.ack(m.k, this.sim.tick); break;
       case 'in':
+        if (this.sim && seat.ready) seat.pace.ack(m.k, this.sim.tick);
         if (!seat.ready || !Array.isArray(m.i)) break;
         seat.watch = Number(m.w) || 0;
         for (const w of m.i.slice(0, 60)) { const i = unpackInput(w, seat.host); if (i && i.n! > seat.ack && seat.queue.length < 120) seat.queue.push({ i, shown: Number(w[8]) || 0 }); }
@@ -104,7 +109,8 @@ export class Room {
     if (!p) { p = sim.addPlayer(seat.id); p.light = sim.phase === 'night'; }
     p.name = seat.name; p.away = false;
     Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]';
-    seat.tell({ t: 'full', ...this.full() });
+    const full = brief({ t: 'full', ...this.full() });
+    seat.pace.reset(seat.acks); seat.pace.sent(sim.tick, full.length, false); seat.link?.send(full);
   }
   /** Before the first game: when everyone connected has readied up, count down three seconds and start. */
   private waiting() {
@@ -200,6 +206,7 @@ export class Room {
   }
   private snapshot(s: Seat) {
     if (s.link!.backlog() > 200_000) return; // their line is choked: changes wait in the outbox
+    if (!s.pace.allow(this.sim!.tick)) return; // so is the line beyond the tunnel: same wait
     const sim = this.sim!, p = sim.players.get(s.id)!, eye = this.eye(s), w = this.w, o = s.out; s.out = {};
     w.u8(1); w.u32(sim.tick); w.u32(s.ack);
     for (const k of ME_NUM) w.f64(p[k]);
@@ -229,7 +236,8 @@ export class Room {
     const h = this.head(), hk = brief({ ...h, T: 0, drop: !!h.drop, call: h.call && h.call.r }); if (hk !== s.head || sim.tick - s.headT >= 30) { s.head = hk; s.headT = sim.tick; o.h = h; }
     const { busy, ...rest } = o, tail = brief(rest); // the player's own timers keep full precision
     w.text(tail); w.text(busy ? JSON.stringify(busy) : '');
-    s.link!.send(w.done());
+    const bytes = w.done(); s.pace.sent(sim.tick, bytes.length);
+    s.link!.send(bytes);
   }
 }
 export type { Seat };

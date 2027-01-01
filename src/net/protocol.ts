@@ -19,9 +19,9 @@ export const NEAR = 62;         // zombies and props further than this from a pl
 /** look: what they wear at camp and in the game. rdy: readied up in the camp lobby. */
 export interface SeatInfo { id: number; name: string; host: boolean; here: boolean; look: Look; rdy: boolean }
 export type ToServer =
-  | { t: 'hello'; v: number; code: string; host?: string; token: string; name: string; look?: unknown } | { t: 'name'; name: string }
+  | { t: 'hello'; v: number; code: string; host?: string; token: string; name: string; look?: unknown; /** says which snapshots arrived */ acks?: 1 } | { t: 'name'; name: string }
   | { t: 'look'; look: unknown } | { t: 'rdy'; on: boolean; seed?: number }
-  | { t: 'start'; seed: number } | { t: 'ready' } | { t: 'skip' } | { t: 'in'; i: WireInput[]; w: number };
+  | { t: 'start'; seed: number } | { t: 'ready' } | { t: 'skip' } | { t: 'in'; i: WireInput[]; w: number; /** newest snapshot received */ k?: number } | { t: 'ack'; k: number };
 export type ToClient =
   | { t: 'no'; why: string } | { t: 'lobby'; you: number; host: boolean; seats: SeatInfo[]; playing: boolean; link: string; go: number }
   | { t: 'start'; seed: number; you: number; run: number; fresh?: boolean } | { t: 'skip'; n: number; of: number; go: boolean } | ({ t: 'full' } & Full);
