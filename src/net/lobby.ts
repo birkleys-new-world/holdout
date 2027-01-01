@@ -36,7 +36,7 @@ export class Connection {
     ws.onclose = () => {
       if (this.ended) return;
       if (this.run) { this.ended = true; this.on.lost('Connection lost. Getting back in'); setTimeout(() => location.reload(), 1500); return; } // a fresh page is the surest way back to the true state
-      if (++this.tries > 40) { this.status('No answer from the host. Is the game still running?'); return; }
+      if (++this.tries > 40) { this.status('No answer from the host. Is the game still running?'); this.on.lost('No answer from the host'); return; }
       this.status(this.tries > 2 ? 'No answer from the host yet, still trying' : 'Connecting'); setTimeout(() => this.open(), 1500);
     };
   }
