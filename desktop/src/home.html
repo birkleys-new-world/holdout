@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<title>Holdout</title>
+<style>
+  /* The same look as the menu in index.html. */
+  :root { --ink: #e6e1d1; --dim: #9c9a8c; --amber: #f0b35a; --red: #d4513d; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #55594a transparent; }
+  html, body { margin: 0; min-height: 100%; background: #07090b; color: var(--ink); font: 15px/1.35 Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", sans-serif; user-select: none; }
+  main { padding: 48px clamp(28px, 7vw, 110px); max-width: 820px; }
+  h1 { font-size: clamp(52px, 8vw, 92px); line-height: .95; margin: 0 0 14px; font-weight: 700; letter-spacing: -.01em; } p { margin: 0 0 22px; max-width: 56ch; color: #c9c5b5; }
+  h2 { font-size: 18px; font-weight: 600; color: var(--amber); margin: 30px 0 8px; }
+  button { font: inherit; font-size: 20px; font-weight: 600; padding: 12px 34px; background: var(--amber); color: #17130a; border: 0; border-radius: 3px; cursor: pointer; } button:hover { background: #ffc877; } button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .second { background: #33372b; color: var(--ink); font-size: 16px; padding: 8px 18px; } .second:hover { background: #454a3a; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .row input { font: inherit; width: min(430px, 60vw); padding: 7px 11px; background: #0009; color: var(--ink); border: 1px solid #55564a; border-radius: 3px; user-select: text; }
+  small { display: block; color: var(--dim); font-size: 14px; margin-top: 8px; }
+  #games { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 520px; } #games li { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: #0009; border: 1px solid #2c2f26; border-radius: 3px; min-height: 46px; } #games b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #games span { color: var(--dim); font-size: 14px; white-space: nowrap; } #games button { padding: 5px 18px; }
+  #notice, #linkerror { color: var(--amber); } #notice:empty, #linkerror:empty { display: none; }
+  #gfx { margin-top: 34px; padding-top: 12px; border-top: 1px solid #2c2f26; font-size: 14px; color: var(--dim); max-width: 70ch; } #gfx.bad { color: #ff8a74; font-size: 16px; border-color: var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Holdout</h1>
+  <p id="notice"></p>
+  <div class="row"><button id="host">Host a game</button><button id="solo" class="second">Play alone</button></div>
+  <small id="tunnel"></small>
+  <h2>Join with a link</h2>
+  <form id="joinform" class="row"><input id="link" placeholder="Paste the link from the host" autocomplete="off" spellcheck="false" maxlength="300"><button class="second">Join</button></form>
+  <small id="linkerror"></small>
+  <h2>Games on this wifi</h2>
+  <ul id="games"></ul>
+  <small id="none">Looking. The host has to tick 'Play on this wifi' in the lobby.</small>
+  <small>In a game: Ctrl+Shift+Home comes back here, F11 is full screen.</small>
+  <p id="gfx"></p>
+  <small id="version"></small>
+</main>
+<script src="home.js"></script>
+</body>
+</html>

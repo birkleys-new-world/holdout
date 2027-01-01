@@ -1,7 +1,7 @@
 // The desktop app's plain rules: addresses, arguments, port, tunnel program. Nothing here listens or opens a window.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choosePort, findTunnel, gameUrl, joinLink, mayHave, parseArgs, softwareDrawing } from '../desktop/src/rules.ts';
+import { choosePort, findTunnel, gameUrl, joinLink, mayHave, parseArgs, softwareDrawing, unshippable } from '../desktop/src/rules.ts';
 
 test('this computer, private addresses, holdout.local and tunnel links may be opened', () => {
   for (const u of ['http://localhost:5200/#host=abc', 'http://127.0.0.1:5200/', 'http://10.0.0.5:5200/#join=x', 'http://172.16.0.1', 'http://172.31.255.254:1', 'http://192.168.1.20:5200/lan.json',
@@ -47,6 +47,11 @@ test('port 5200 if it is free, any free one if not', async () => {
   assert.equal(await choosePort(async p => { asked.push(p); return p ? null : 50123; }), 50123);
   assert.deepEqual(asked, [5200, 0]);
   await assert.rejects(choosePort(async () => null));
+});
+
+test('the unlicensed song and the preview videos are never shipped', () => {
+  for (const p of ['dist/intro/music.m4v', '/dist/intro/music.mp3', 'C:\\x\\dist\\intro\\Music.OGG', 'Holdout/resources/dist/intro/music.webm', 'docs/intro/cut.mp4', 'docs/intro/old/a.MP4', 'dist/intro-preview.mp4']) assert.ok(unshippable(p), p);
+  for (const p of ['dist/intro/shots/20-title.webp', 'dist/intro/fonts/Oswald.ttf', 'dist/intro/README.txt', 'dist/intro', 'dist/assets/shot-abc.mp3', 'dist/assets/music-x.js']) assert.ok(!unshippable(p), p);
 });
 
 test('finding cloudflared', () => {

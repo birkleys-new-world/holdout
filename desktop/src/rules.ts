@@ -35,6 +35,9 @@ export const mayHave = (permission: string, from: unknown) => ['pointerLock', 'f
 
 export const parseArgs = (argv: readonly string[]) => ({ smoke: argv.includes('--smoke') });
 
+/** Never shipped: the intro's song (we have no licence for it; the intro runs silent without it) and the preview videos. */
+export const unshippable = (path: string) => /(^|\/)intro\/music\.[^/]*$|(^|\/)docs\/intro\/.*\.mp4$|intro-preview[^/]*$/i.test(path.replace(/\\/g, '/'));
+
 export const PORT = 5200;
 /** The usual port if it is free, otherwise any free one. `probe(p)` gives the port it could take (0 asks for any) or null. */
 export async function choosePort(probe: (port: number) => Promise<number | null>, usual = PORT): Promise<number> {
