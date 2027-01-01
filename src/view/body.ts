@@ -230,6 +230,8 @@ export const HATS: Record<string, HatRim> = {
   ssh40: { brow: 0.035, ear: -0.012, nape: -0.02, hard: true }, ssh68: { brow: 0.03, ear: 0, nape: -0.012, hard: true }, pasgt: { brow: 0.032, ear: -0.028, nape: -0.05, hard: true }, mich: { brow: 0.042, ear: 0.006, nape: -0.04, hard: true }, fast: { brow: 0.044, ear: 0.046, nape: -0.036, hard: true }, dome: { brow: 0.036, ear: -0.018, nape: -0.036, hard: true }, mk6: { brow: 0.036, ear: 0, nape: -0.035, hard: true },
   m1: { brow: 0.046, ear: 0.046, nape: 0.046, hard: true }, brodie: { brow: 0.074, ear: 0.074, nape: 0.074, hard: true }, altyn: { brow: 0.03, ear: -0.028, nape: -0.028, hard: true }, protec: { brow: 0.042, ear: 0.042, nape: 0.042, hard: true },
   cap: { brow: 0.062, ear: 0.042, nape: 0.012 }, boonie: { brow: 0.062, ear: 0.044, nape: 0.016 }, beanie: { brow: 0.057, ear: 0.035, nape: -0.012 }, headwrap: { brow: 0.062, ear: 0.042, nape: 0 }, pilotka: { brow: 0.07, ear: 0.064, nape: 0.05 }, beret: { brow: 0.064, ear: 0.048, nape: 0.022 }, ushanka: { brow: 0.056, ear: -0.058, nape: -0.046 }, tanker: { brow: 0.056, ear: -0.064, nape: -0.05 },
+  // worldgear.ts
+  spectra: { brow: 0.038, ear: -0.026, nape: -0.045 }, furcap: { brow: 0.056, ear: -0.058, nape: -0.046 }, foxhat: { brow: 0.06, ear: -0.058, nape: -0.046 }, turban: { brow: 0.056, ear: 0.036, nape: 0.004 }, alpino: { brow: 0.064, ear: 0.052, nape: 0.036 }, bergcap: { brow: 0.064, ear: 0.054, nape: 0.04 }, tarte: { brow: 0.066, ear: 0.054, nape: 0.04 }, pakol: { brow: 0.06, ear: 0.044, nape: 0.028 },
 };
 /** A hat nobody has measured yet. */
 const ANY_HAT: HatRim = { brow: 0.055, ear: 0.02, nape: -0.025 };
@@ -287,7 +289,7 @@ export function hair(S: Sculpt, D: Detail, skin: Skin, how: string, cover: Cover
   const { rim } = cover, top = 0.12;
   /** The most the hair may stand off at this place. */
   const room = (a: number, y: number) => {
-    const w = Math.abs(wrapA(a)); let k = 1;
+    const w = Math.abs(wrapA(a)); let k = 0.001 + Math.max(0, Math.hypot((w - 1.66) / 0.27, (y - 0.004) / 0.042) - 1) * 0.035; // round the ear, not through it
     if (rim) k = Math.min(k, 0.003 + Math.max(0, rim(a) - 0.01 - y) * 0.9);
     if (cover.wrap !== undefined) k = Math.min(k, 0.002 + Math.max(0, y - cover.wrap - 0.006) * 0.9);
     if (cover.mask) k = Math.min(k, 0.002 + Math.max(0, w - 1.35) * 0.06 + Math.max(0, y - 0.072) * 0.9);
@@ -313,7 +315,7 @@ export function hair(S: Sculpt, D: Detail, skin: Skin, how: string, cover: Cover
     S.tube(Array.from({ length: n }, (_, i) => { const y = from - (from + 0.245) * i / (n - 1); return { x: 0, y: R.y + y, z: mid(-y), w: at(-y), f: Math.max(0.004, 0.012 - y * 0.05), b: deep(-y), bone: [P.head, P.chest, clamp(hold(-y), 0, 1)] as [number, number, number] }; }), Math.round(28 * D.q), skin, { exp: 2.2, paint, shape: (a, _t, r) => {
       const y = r.y - R.y, w = Math.abs(wrapA(a)); if (r.w < 0.01) return 0;
       // pressed in wherever something lies over it, never inside the skull where it shows
-      const s2 = Math.sin(a) ** 2, h = Math.min(y, 0.07), most = room(a, y) + 0.002, over = sm(y, -0.075, -0.025) * Math.max(0, s2 * (r.w - HW(h) - most) + (1 - s2) * (r.b - (r.z - R.z) - HB(h) - most)), front = 1 - sm(w, 1.05, 1.45);
+      const s2 = Math.sin(a) ** 2, h = Math.min(y, 0.07), most = room(a, y) + 0.002, off = s2 * (r.w - HW(h)) + (1 - s2) * (r.b - (r.z - R.z) - HB(h)), over = Math.max(sm(y, -0.075, -0.025) * Math.max(0, off - most), (rim ? 1 - sm(from - y, 0, 0.045) : 0) * Math.max(0, off - 0.002)), front = 1 - sm(w, 1.2, 1.95); // its top edge starts inside the hair above it
       return 0.004 * Math.sin(a * 11 + y * 40) * sm(-y, 0.03, 0.12) - over - front * r.w * 0.45;
     } });
   }

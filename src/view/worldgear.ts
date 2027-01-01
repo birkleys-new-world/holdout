@@ -62,7 +62,7 @@ const rim = (h: Hood) => (u: number): V3 => onHood(h, u * PI * 2, h.open);
 /** The hood itself: a pouch round the head, open at the face, creased a little. */
 function hood(P: Part, h: Hood, p: Paint) {
   const c = new THREE.Vector3(0, h.cy, h.cz);
-  P.raw(sheet(28, 14, (u, v) => { const t = 0.02 + v * (h.open - 0.02), a = u * PI * 2, q = onHood(h, a, t), k = 1 + 0.025 * Math.sin(a * 5 + t * 4) * Math.sin(t * 3) + 0.05 * Math.max(0, Math.sin(a)) * Math.max(0, Math.cos(t)); return [q[0] * k, h.cy + (q[1] - h.cy) * k, h.cz + (q[2] - h.cz) * k]; }, () => c), p);
+  P.raw(sheet(28, 14, (u, v) => { const t = 0.002 + v * (h.open - 0.002), a = u * PI * 2, q = onHood(h, a, t), k = 1 + 0.025 * Math.sin(a * 5 + t * 4) * Math.sin(t * 3) + 0.05 * Math.max(0, Math.sin(a)) * Math.max(0, Math.cos(t)); return [q[0] * k, h.cy + (q[1] - h.cy) * k, h.cz + (q[2] - h.cz) * k]; }, () => c), p);
 }
 const PARKA_HOOD: Hood = { rx: 0.14, ry: 0.166, rz: 0.156, cy: 0.012, cz: -0.006, open: 2.18 }, HELM_HOOD: Hood = { rx: 0.163, ry: 0.186, rz: 0.178, cy: 0.012, cz: -0.012, open: 2.18 }, TIGHT_HOOD: Hood = { rx: 0.128, ry: 0.158, rz: 0.146, cy: 0.01, cz: -0.006, open: 2.28 };
 const HOODS = new Set(['hoodfur', 'hoodhelm', 'hoodsmock', 'ghilliehood']);
@@ -76,7 +76,16 @@ function rags(P: Part, n: number, seed: number, at: (a: number, b: number) => { 
 }
 const ragColours = (it: Item) => [it.color ?? 0x8c8a62, shade(it.color ?? 0x8c8a62, 0.7), it.color2 ?? 0xc9c8b4, 0x6a6444, 0xa89a72];
 
+/** The top half of a ball: a crown that does not come down over the eyes. */
+const half = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1) => new THREE.SphereGeometry(r, 20, 8, 0, PI * 2, 0, PI / 2).scale(sx, sy, sz).translate(x, y, z);
+/** Hats with a level crown are worn a little down and back, as on a real head. */
+const SET_BACK = new Set(['alpino', 'bergcap', 'tarte', 'pakol']);
 export function worldHead(P: Part, h: Item) {
+  if (!SET_BACK.has(h.shape)) { hat(P, h); return; }
+  const kits = () => [P.solid, ...P.camo.values()], had = new Map(kits().map(q => [q, q.parts.length])); hat(P, h);
+  for (const q of kits()) for (const g of q.parts.slice(had.get(q) ?? 0)) g.translate(0, -0.08, 0).rotateX(-0.1).translate(0, 0.068, 0);
+}
+function hat(P: Part, h: Item) {
   const p = paintOf(h), c = typeof p === 'number' ? p : trim(p, 1), ruff = h.color2 ?? 0x8a765c;
   const disc = (r0: number, r1: number, t: number, y: number, q: Paint, sx = 1, sz = 1, rx = 0) => P.raw(new THREE.CylinderGeometry(r0, r1, t, 24).scale(sx, 1, sz).rotateX(rx).translate(0, y, -0.005), q);
   switch (h.shape) {
@@ -86,14 +95,14 @@ export function worldHead(P: Part, h: Item) {
     case 'ghilliehood': hood(P, PARKA_HOOD, p); rags(P, 260, 11, (a, b) => { const ang = a * PI * 2, t = 0.15 + b * (PARKA_HOOD.open - 0.1), q = onHood(PARKA_HOOD, ang, t), o = new THREE.Vector3(q[0], q[1] - 0.012, q[2]).normalize(); return { p: q, out: [o.x, o.y + 0.5, o.z] }; }, ragColours(h), 0.055); break;
     case 'furcap': { // a winter cap: flat-topped crown, fur turned up over the brow, long flaps down over the ears
       const pile = h.color2 ?? 0x6a5a48, fluffy = h.id === 'dogushanka';
-      P.raw(ball(0.107, 0, 0.066, -0.008, 1.02, 0.86, 1.14, 0, 0, 18), c).raw(new THREE.CylinderGeometry(0.109, 0.11, 0.045, 22).scale(1, 1, 1.12).translate(0, 0.066, -0.008), c);
+      P.raw(half(0.107, 0, 0.066, -0.008, 1.02, 0.86, 1.14), c).raw(new THREE.CylinderGeometry(0.109, 0.11, 0.045, 22).scale(1, 1, 1.12).translate(0, 0.066, -0.008), c);
       for (const s of [-1, 1]) P.raw(sheet(6, 8, (u, v) => { const z = (u - 0.5) * 0.13 * (1 - 0.65 * v * v) - 0.012 + v * v * 0.018; return [s * (0.112 - v * v * 0.03), 0.065 - v * 0.15, z]; }, q => new THREE.Vector3(0, q.y, q.z), 0.012), fluffy ? pile : c).raw(line([[s * 0.083, -0.082, 0.0], [s * 0.05, -0.118, 0.04], [0, -0.127, 0.06]], 0.0032), 0x2a241e);
       if (fluffy) fur(P, u => [Math.sin(u * PI * 2) * 0.106, 0.078 + Math.max(0, Math.cos(u * PI * 2)) * 0.022, Math.cos(u * PI * 2) * 0.12 - 0.008], [0, 0.078, -0.008], 0.034, pile, 190, [0, 0.002, 0]);
       else { P.raw(sheet(12, 2, (u, v) => { const a = (u - 0.5) * 2.1; return [Math.sin(a) * 0.116, 0.062 + v * (0.056 - a * a * 0.018), Math.cos(a) * 0.128 - 0.006]; }, q => new THREE.Vector3(0, q.y, -0.006), 0.014), pile); P.raw(ball(0.007, 0, 0.09, 0.124), 0xc8b060); }
       break;
     }
     case 'turban': { // cloth wound round and round, never quite level
-      P.raw(ball(0.102, 0, 0.062, -0.008, 1, 0.92, 1.12), c);
+      P.raw(half(0.102, 0, 0.062, -0.008, 1, 0.92, 1.12), c);
       for (let i = 0; i < 6; i++) { const t = i % 2 ? 1 : -1; P.raw(torus(0.096 - Math.max(0, i - 3) * 0.012, 0.017, t * 0.004, 0.056 + i * 0.016, -0.006, 1.02, 1.14, t * (0.14 - i * 0.012), t * 0.1 * (i % 3)), shade(c, 1 - (i % 3) * 0.09)); }
       P.raw(line([[-0.07, 0.07, -0.08], [-0.085, -0.02, -0.11], [-0.08, -0.12, -0.115], [-0.07, -0.2, -0.125]], 0.02, 14).scale(1, 1, 0.9), shade(c, 0.9)); break;
     }
@@ -110,7 +119,7 @@ export function worldHead(P: Part, h: Item) {
     case 'tarte': P.raw(ball(0.145, -0.026, 0.11, -0.008, 1.02, 0.25, 1.05, 0, -0.2, 20), c); disc(0.102, 0.102, 0.026, 0.088, shade(c, 0.6), 1, 1.12); P.raw(ball(0.016, 0.058, 0.115, 0.108, 1, 1.4, 0.4), h.color2!); break;
     case 'pakol': P.raw(new THREE.CylinderGeometry(0.108, 0.1, 0.05, 22).scale(1, 1, 1.12).translate(0, 0.118, -0.006), c).raw(ball(0.108, 0, 0.142, -0.006, 1, 0.16, 1.12, 0, 0, 16), c); for (let i = 0; i < 3; i++) P.raw(torus(0.102, 0.014, 0, 0.068 + i * 0.017, -0.006, 1, 1.13), shade(c, 1.08 - i * 0.1)); break;
     case 'foxhat': { // a high cloth crown with a point, fur all round it and over the ears
-      P.raw(ball(0.104, 0, 0.09, -0.008, 1, 1.05, 1.12), h.color2!).raw(new THREE.ConeGeometry(0.045, 0.07, 12).translate(0, 0.22, -0.008), h.color2!).raw(ball(0.012, 0, 0.255, -0.008), 0xb82a22);
+      P.raw(half(0.108, 0, 0.066, -0.008, 1, 1.24, 1.12), h.color2!).raw(new THREE.ConeGeometry(0.045, 0.07, 12).translate(0, 0.22, -0.008), h.color2!).raw(ball(0.012, 0, 0.255, -0.008), 0xb82a22);
       fur(P, u => [Math.sin(u * PI * 2) * 0.11, 0.075 + Math.max(0, Math.cos(u * PI * 2)) * 0.012, Math.cos(u * PI * 2) * 0.125 - 0.008], [0, 0.075, -0.008], 0.03, c, 150, [0, 0, 0]);
       for (const s of [-1, 1]) P.raw(sheet(6, 8, (u, v) => [s * (0.114 - v * v * 0.028), 0.06 - v * 0.14, (u - 0.5) * 0.14 * (1 - 0.7 * v * v) - 0.015 + v * v * 0.02], q => new THREE.Vector3(0, q.y, q.z), 0.012), c); P.raw(ball(0.06, 0, 0.005, -0.115, 1.4, 1.1, 0.4), c); break;
     }

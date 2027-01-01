@@ -35,7 +35,7 @@ export function dice(look: Look, first: First, rnd: () => number = Math.random):
 }
 
 // What is drawn over what, from head() in gear.ts and outfit() in people.ts: by item shape, so new items are covered too.
-const FULL_MASK = ['gp5', 'pmk', 'm17', 'm50', 's10', 's6'], HOODS = ['balaclava', 'gp5', 's6'], FLAT_EYEWEAR = ['shades', 'wrap'];
+const FULL_MASK = ['gp5', 'pmk', 'm17', 'm50', 's10', 's6'], HOODS = ['balaclava', 'gp5', 's6'], HOOD_HATS = ['hoodfur', 'hoodhelm', 'hoodsmock', 'ghilliehood'], FLAT_EYEWEAR = ['shades', 'wrap', 'glacier'];
 /** A line for a slot's row when the rest of the look hides what is picked there, so a pick never seems to do nothing. */
 export function hiddenNote(look: Look, slot: string): string {
   const of = (s: string) => SLOTS.find(x => x.id === s)!.items.find(i => i.id === look[s])!;
@@ -48,8 +48,10 @@ export function hiddenNote(look: Look, slot: string): string {
   if (slot === 'hair') {
     if (hair.shape === 'none') return '';
     if (HOODS.includes(face.shape)) return `Hidden under ${face.name}`;
+    if (HOOD_HATS.includes(head.shape)) return `Hidden under ${head.name}`;
     if (!['none', 'headwrap'].includes(head.shape) && ['short', 'side', 'messy', 'curly', 'mohawk'].includes(hair.shape)) return `${head.name} covers most of it`;
   }
+  if (slot === 'ears' && of('ears').shape !== 'none' && HOOD_HATS.includes(head.shape)) return `Hidden under ${head.name}`;
   if (slot === 'haircol' && HOODS.includes(face.shape)) return `Hidden under ${face.name}`;
   return '';
 }

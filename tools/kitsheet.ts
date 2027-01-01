@@ -1,11 +1,15 @@
 // Draws looks to a PNG without a browser: a plain z-buffer over outfit()'s geometry, standing at rest. For eyeballing kit, hair and clipping.
 //   node tools/kitsheet.ts out.png head|body '<json list of looks or preset ids>' [yaws, degrees, comma separated] [tile px]
 // One row per look, one column per yaw: 0 is face on, 90 the wearer's left side, 180 the back. Each look is laid over DEFAULT_LOOK.
+// POSE=stride|crouch|look in the environment bends the body first: a long step with the arms up, a deep crouch, the head turned and tipped.
 // "pitch:20" among the yaws looks down from 20 degrees for the columns after it. Camouflage is only a rough stand-in for the real texture.
 import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { camoOf, DEFAULT_LOOK, PRESETS } from '../src/sim/cosmetics.ts';
-import { outfit } from '../src/view/people.ts';
+import { P as PART, PARTS, Pose, setJoint, setRoot, STAND } from '../src/sim/rig.ts';
+import { REST } from '../src/view/body.ts';
+import { Ends, outfit } from '../src/view/people.ts';
+import * as THREE from 'three';
 
 const [out, mode = 'head', list = '["vdv86"]', views = '0,45,90,180', px = '300'] = process.argv.slice(2);
 if (!out) { console.error("usage: node tools/kitsheet.ts out.png head|body '[\"vdv86\",{\"hair\":\"long\"}]' [0,45,90,180] [300]"); process.exit(1); }
@@ -26,8 +30,23 @@ function noise(x: number, y: number, z: number) {
 const lin = (c: number) => [16, 8, 0].map(s => Math.pow(((c >> s) & 255) / 255, 2.2));
 const srgb = (v: number) => Math.round(255 * Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2));
 
+/** Moves a body's corners the way the bones would. */
+function bend(geo: THREE.BufferGeometry, how: string) {
+  const p = new Pose(), j = (b: number, x: number, y = 0, z = 0) => setJoint(p, b, x, y, z, 1), low = how === 'crouch';
+  setRoot(p, 0, low ? STAND - 0.3 : STAND, 0, 0, 0, 0); const [tl, tr, kl, kr] = low ? [-1.5, -0.7, 1.7, 1.75] : how === 'stride' ? [-0.75, 0.5, 0.5, 0.75] : [0, 0, 0, 0];
+  j(PART.thighL, tl); j(PART.thighR, tr); j(PART.shinL, kl); j(PART.shinR, kr); j(PART.chest, low ? 0.35 : 0.1); j(PART.head, how === 'look' ? 0.3 : -0.15, how === 'look' ? 0.75 : 0.3, 0.05);
+  const up = how === 'look' ? 0 : 1; j(PART.uarmL, -0.95 * up, -0.35 * up); j(PART.uarmR, -0.6 * up, 0.3 * up); j(PART.farmL, -0.8 * up); j(PART.farmR, -1.3 * up);
+  const e = new Ends().follow(p), pos = geo.attributes.position, nor = geo.attributes.normal, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const s = new THREE.Vector3(), m = new THREE.Vector3();
+    for (const [b, w] of [[si.getX(i), sw.getX(i)], [si.getY(i), sw.getY(i)]]) { if (!w) continue; const q = b < PARTS ? p.q[b] : e.q[b - PARTS], at = b < PARTS ? p.p[b] : e.p[b - PARTS];
+      s.addScaledVector(v.fromBufferAttribute(pos, i).sub(REST[b]).applyQuaternion(q).add(at), w); m.addScaledVector(v.fromBufferAttribute(nor, i).applyQuaternion(q), w); }
+    pos.setXYZ(i, s.x, s.y, s.z); nor.setXYZ(i, m.x, m.y, m.z);
+  }
+}
+
 looks.forEach((look, row) => {
-  const sets = outfit(look);
+  const sets = outfit(look); if (process.env.POSE) for (const s of sets) bend(s.geo, process.env.POSE);
   cams.forEach(([yaw, tilt], colm) => {
     const z = new Float32Array(N * N).fill(-1e9), rgb = new Float32Array(N * N * 3).fill(0.09), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(tilt), sp = Math.sin(tilt), k = N / span;
     for (const { camo, geo } of sets) {

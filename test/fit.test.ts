@@ -54,11 +54,14 @@ const level = (t: Tri[], a: number, y: number) => flesh(t, [Math.sin(a) * 0.5, y
 const above = (t: Tri[], a: number, tip: number, x = 0, z = 0) => { const d: V = [Math.sin(a) * Math.sin(tip), Math.cos(tip), Math.cos(a) * Math.sin(tip)]; return flesh(t, [x + d[0] * 0.5, 0.05 + d[1] * 0.5, z + d[2] * 0.5], [-d[0], -d[1], -d[2]]); };
 const range = (a: number, b: number, n: number) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1) + 0.0013); // (a hair off, so no ray runs exactly down a seam)
 
+/** Open at the front, so the forehead shows from there. */
+const HOODS = new Set(['hoodfur', 'hoodhelm', 'hoodsmock', 'ghilliehood']);
+
 test('no hair or scalp comes through the crown of any hat', () => {
   const bad: string[] = [];
   for (const hat of shapes('head')) for (const hair of items('hair')) {
     const t = head({ head: hat.id, hair: hair.id }); let n = 0;
-    for (const a of range(0.01, 2 * Math.PI + 0.01, 25)) { for (const tip of [0.05, 0.25, 0.45, 0.65]) if (above(t, a, tip)) n++; if (hat.shape !== 'brodie' && level(t, a, 0.095)) n++; }
+    for (const a of range(0.01, 2 * Math.PI + 0.01, 25)) { for (const tip of [0.05, 0.25, 0.45, 0.65]) if (above(t, a, tip)) n++; if (hat.shape !== 'brodie' && !(HOODS.has(hat.shape) && Math.cos(a) > 0.8) && level(t, a, 0.095)) n++; }
     if (hat.shape !== 'brodie') for (const a of range(1.9, 2 * Math.PI - 1.9, 17)) for (const y of range(0.064, 0.085, 5)) if (level(t, a, y)) n++; // nor high up the back of it
     if (n) bad.push(`${hat.shape}+${hair.id}: ${n}`);
   }

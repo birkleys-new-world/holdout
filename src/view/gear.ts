@@ -112,7 +112,7 @@ export function head(P: Part, L: Record<string, Item>) {
     case 'tanker': soft(0.016, col(h)); for (let i = -1; i <= 1; i++) P.round(0.032, 0.026, 0.19, 0.012, i * 0.048, 0.136 - Math.abs(i) * 0.016, -0.008, shade(col(h), 1.15)); for (const s of [-1, 1]) P.round(0.03, 0.07, 0.066, 0.014, s * 0.104, -0.002, -0.004, DARK); break;
     case 'beanie': soft(0.0095, col(h), (_a, y) => 0.01 * Math.max(0, y - 0.07) / 0.05); band(0.0135, 0.032, shade(col(h), 1.12)); break;
     case 'headwrap': soft(0.0095, col(h)); pin(Math.PI, 0.012, 0.018, 0.03, 0.028, 0.026, col(h)); pin(Math.PI - 0.15, -0.026, 0.026, 0.022, 0.075, 0.006, col(h), 0.2); break;
-    default: worldHead(P, h);
+    default: if (HATS[h.shape] && h.shape !== 'spectra') soft(0.0075, h.camo ? h : shade(h.shape === 'foxhat' ? h.color2! : col(h), 0.85)); worldHead(P, h); // a fitted lining, so no scalp shows under the brim
   } };
   if (hard) P.scaled(SNUG, 0.035, hat); else hat();
   // eyewear
