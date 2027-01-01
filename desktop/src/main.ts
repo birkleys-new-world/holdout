@@ -158,24 +158,37 @@ handle('joinFound', id => {
 
 // --- the self test (Holdout.exe --smoke) ---
 async function smoke() {
-  let step = 'start', title = '', renderer = '', done = false;
+  let step = 'start', title = '', renderer = '', done = false; const readouts: Record<string, string> = {}, out = process.env.HOLDOUT_SMOKE_OUT;
   const finish = async (error: string) => {
     if (done) return; done = true;
     const ok = !error && !errors.length, v = process.versions;
-    const result = { ok, step, error, versions: { app: app.getVersion(), electron: v.electron, chrome: v.chrome, node: v.node }, gpu: app.getGPUFeatureStatus(), renderer, software: softwareDrawing(renderer), title, consoleErrors: errors, serverErrors: serverLog };
-    try { if (process.env.HOLDOUT_SMOKE_OUT) writeFileSync(process.env.HOLDOUT_SMOKE_OUT, JSON.stringify(result, null, 2)); } catch { /* the exit code still says */ }
+    const result = { ok, step, error, versions: { app: app.getVersion(), electron: v.electron, chrome: v.chrome, node: v.node }, gpu: app.getGPUFeatureStatus(), renderer, software: softwareDrawing(renderer), title, readouts, consoleErrors: errors, serverErrors: serverLog };
+    try { if (out) writeFileSync(out, JSON.stringify(result, null, 2)); } catch { /* the exit code still says */ }
     setTimeout(() => app.exit(ok ? 0 : 1), 3000); await stopServer(); app.exit(ok ? 0 : 1);
   };
-  setTimeout(() => void finish('timed out'), 120_000);
+  setTimeout(() => void finish('timed out'), 300_000);
+  const shot = async (name: string) => { if (out) writeFileSync(`${out}.${name}.png`, (await win!.webContents.capturePage()).toPNG()); };
   const ask = (js: string) => win!.webContents.executeJavaScript(js, true);
-  const until = async (what: string, js: string) => { step = what; for (const end = Date.now() + 60_000; ; await sleep(200)) { if (await ask(js).catch(() => false)) return; if (Date.now() > end || errors.length) throw new Error(`no ${what}`); } };
+  const until = async (what: string, js: string, ms = 60_000) => { step = what; for (const end = Date.now() + ms; ; await sleep(200)) { if (await ask(js).catch(() => false)) return; if (Date.now() > end || errors.length) throw new Error(`no ${what}`); } };
   try {
     await showHome();
     await until('home screen', 'document.body.dataset.ready === "1"'); renderer = await ask('document.body.dataset.renderer');
     step = 'server'; await play('host');
     await until('game page', '!!window.holdout && navigator.userAgent.includes("HoldoutDesktop/")');
     await until('lobby', 'if (!document.body.matches(".joined")) { document.getElementById("name").value = "Smoke"; document.getElementById("joinbtn").click(); } document.body.matches(".joined.host")');
-    title = await ask('document.title'); await sleep(2000); step = 'done'; await finish('');
+    title = await ask('document.title'); await shot('lobby');
+    // A real match, by day and by night, at the plainest picture and the usual one. A shader that won't build lands in the console errors.
+    await until('match', 'if (!window.holdout.game) { document.getElementById("go").click(); dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter" })); } !!window.holdout.game && window.holdout.game.sim.tick > 120', 120_000);
+    await ask('holdout.settings.set("fps", true); holdout.settings.set("auto", false)');
+    for (const night of [false, true]) {
+      if (night) { step = 'night'; await ask('holdout.game.panels.queue.push({ c: "dev", op: "dusk" })'); await until('night', 'holdout.game.sim.phase === "night"'); }
+      for (const q of ['lowest', 'high']) {
+        step = `${q} picture`; await ask(`holdout.settings.set("quality", "${q}")`); await sleep(6000);
+        const name = `${night ? 'night' : 'day'}-${q}`; readouts[name] = await ask('document.getElementById("fpsno").textContent'); await shot(name);
+        if (errors.length) throw new Error(`errors at ${name}`);
+      }
+    }
+    step = 'done'; await finish('');
   } catch (e) { await finish(e instanceof Error ? e.message : String(e)); }
 }
 
