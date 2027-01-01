@@ -1,10 +1,9 @@
 // The locker beside your survivor in the camp: faction kits, every slot, the loadout stub, and READY UP for co-op.
-import { PERSON, PRESETS, PRIMARY, sanitizeLook, SLOTS, TAGS, type Look, type Tag } from '../sim/cosmetics.ts';
+import { PERSON, PRESETS, PRIMARY, sanitizeLook, SLOTS, TAG_NAME, TAGS, type Look, type Tag } from '../sim/cosmetics.ts';
 
 const KEY = 'holdout.look';
 export function savedLook(): Look { try { return sanitizeLook(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return sanitizeLook(null); } }
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const TAG_NAME: Record<Tag, string> = { USSR: 'Soviet', RU: 'Russia', US: 'USA', UK: 'Britain', CIV: 'Scavenged' };
 
 export interface SquadSeat { id: number; name: string; rdy: boolean; here: boolean }
 export class Locker {

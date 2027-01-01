@@ -1,9 +1,10 @@
 // What a survivor can wear: real kit from the Soviet Army, modern Russia, the US and the UK, plus whatever turned up after the end.
 // Pure data, shared by the server (which only checks ids) and the renderer (src/view/gear.ts draws each `shape`).
 
-/** USSR = Soviet Army / VDV / spetsnaz, RU = Russian Federation, US = United States, UK = United Kingdom, CIV = surplus and scavenged. */
-export type Tag = 'USSR' | 'RU' | 'US' | 'UK' | 'CIV';
-export const TAGS: Tag[] = ['USSR', 'RU', 'US', 'UK', 'CIV'];
+/** USSR = Soviet Army / VDV / spetsnaz, RU = Russian Federation, US = United States, UK = United Kingdom, then the rest of the world by region (the item's `era` line names the country), CIV = surplus and scavenged. */
+export type Tag = 'USSR' | 'RU' | 'US' | 'UK' | 'NORD' | 'EUR' | 'ASIA' | 'MENA' | 'AFR' | 'AMER' | 'OCE' | 'CIV';
+export const TAGS: Tag[] = ['USSR', 'RU', 'US', 'UK', 'NORD', 'EUR', 'ASIA', 'MENA', 'AFR', 'AMER', 'OCE', 'CIV'];
+export const TAG_NAME: Record<Tag, string> = { USSR: 'Soviet', RU: 'Russia', US: 'USA', UK: 'Britain', NORD: 'Nordic', EUR: 'Europe', ASIA: 'Asia', MENA: 'Middle East', AFR: 'Africa', AMER: 'Americas', OCE: 'Oceania', CIV: 'Scavenged' };
 
 export type CamoStyle = 'solid' | 'blot' | 'digital' | 'stripe' | 'tiger' | 'chip' | 'leaf' | 'brush' | 'telnyashka' | 'check';
 export interface Camo { id: string; name: string; tag: Tag; era: string; base: number; spots: number[]; style: CamoStyle; only?: 'top' | 'pants' }
