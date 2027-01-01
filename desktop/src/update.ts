@@ -278,10 +278,10 @@ export async function extract(fs: Fs, zip: string, dest: string, entries: Entry[
   return files;
 }
 /** True if every listed file is there under `folder`, whole. */
-async function intact(fs: Fs, folder: string, files: Ready['files']) {
+async function intact(fs: Fs, folder: string, files: Ready['files'], gate?: Gate) {
   for (const [name, size, sha] of files) {
     const path = join(folder, ...name.split('/'));
-    if ((await stat(fs, path))?.size !== size || await hashFile(fs, path) !== sha) return false;
+    if ((await stat(fs, path))?.size !== size || await hashFile(fs, path, gate) !== sha) return false;
   }
   return true;
 }
@@ -296,10 +296,10 @@ async function markFailed(env: Env, p: Paths, version: string) {
   try { await writeJson(env.fs, p.failed, { version }); await remove(env.fs, p.ready); } catch (e) { env.log(`could not note it: ${why(e)}`); }
 }
 /** The unpacked version if it is newer, not a failed one and every file is still as unpacked (it may have been left half done). */
-export async function staged(env: Env, p: Paths, current: string): Promise<Ready | null> {
+export async function staged(env: Env, p: Paths, current: string, gate?: Gate): Promise<Ready | null> {
   const r = readReady(env.fs, p), folder = join(p.next, 'Holdout');
   if (!r || !newer(r.version, current) || r.version === failedVersion(env.fs, p)) return null;
-  return await intact(env.fs, folder, r.files) && await appVersion(env.fs, folder) === r.version ? r : null;
+  return await intact(env.fs, folder, r.files, gate) && await appVersion(env.fs, folder) === r.version ? r : null;
 }
 
 // --- check and fetch ---
@@ -312,7 +312,7 @@ export function describe({ is, version, done }: State, paused: boolean): string 
     unwritable: `Version ${version} is out, but the Holdout folder can't be written to. ${byHand}`,
     space: `Version ${version} is out, but there is not enough free disk space. Free some, or ${byHand.replace('D', 'd')}`,
     mismatch: `The download of version ${version} was damaged. It will be tried again next time.`,
-    failed: `Version ${version} did not start, so the old version was put back.`,
+    failed: `Version ${version} did not work on this PC, so you still have the old one. A later version will be tried.`,
     broken: `Version ${version} could not be downloaded or unpacked. It will be tried again next time.`,
   }[is];
 }
@@ -325,7 +325,7 @@ export async function fetchUpdate(env: Env, o: { get: Get; src: ReturnType<typeo
     if (!rel) return say('none');
     version = rel.version;
     if (version === failedVersion(fs, p)) { env.log(`skipping failed version ${version}`); return say('failed'); }
-    if (await staged(env, p, o.current).then(r => r?.version === version)) return say('ready');
+    if ((await staged(env, p, o.current, o.gate))?.version === version) return say('ready');
     try {
       await fs.promises.mkdir(p.dir, { recursive: true });
       await fs.promises.writeFile(`${p.dir}/probe`, 'x'); await fs.promises.rename(`${p.dir}/probe`, `${p.dir}/probe2`); await remove(fs, `${p.dir}/probe2`);
@@ -346,7 +346,7 @@ export async function fetchUpdate(env: Env, o: { get: Get; src: ReturnType<typeo
     const files = await extract(fs, p.part, join(p.stage, 'Holdout'), entries, o.gate);
     await retry(clock, () => fs.promises.rename(p.stage, p.next));
     await writeJson(fs, p.ready, { version, tries: 0, files } satisfies Ready);
-    if (!await staged(env, p, o.current)) { await remove(fs, p.ready); throw new Error('the unpacked files are not this version'); }
+    if (!await staged(env, p, o.current, o.gate)) { await remove(fs, p.ready); throw new Error('the unpacked files are not this version'); }
     await remove(fs, p.part); await remove(fs, p.meta);
     say('ready');
   } catch (e) {
@@ -489,7 +489,8 @@ export async function confirm(env: Env, proc: Pick<Proc, 'alive'>, target: strin
   if (j.phase === 'started') await fs.promises.writeFile(p.ok, current);
   for (const end = clock.now() + 30_000; proc.alive(j.pid) && clock.now() < end;) await sleep(clock, 500);
   if (readJournal(fs, p)?.phase === 'started') await writeJson(fs, p.journal, { ...j, phase: 'done' });
-  await cleanup(env, p, current);
+  // the applier's own helper processes can hold its files a moment longer
+  for (let i = 0; i < 10; i++) { await cleanup(env, p, current); if (!await stat(fs, p.next) && !await stat(fs, p.backup)) break; await sleep(clock, 1000); }
 }
 
 /** A short log Birkley can send. Trimmed so it never grows large. */
