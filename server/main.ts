@@ -3,50 +3,31 @@
 //   npm run host -- --local only this computer and this network's own browsers, no public link
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import { extname, join, normalize, sep } from 'node:path';
+import { createServer, type Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { WebSocketServer, type WebSocket } from 'ws';
-import type { ToServer } from '../src/net/protocol.ts';
-import { Room, type Link, type Seat } from '../src/net/room.ts';
+import { WebSocketServer } from 'ws';
+import { Room } from '../src/net/room.ts';
+import { DEFLATE, Heartbeat } from './links.ts';
+import { serveFile } from './web.ts';
 
 const PORT = Number(process.env.PORT) || 5200, LOCAL = process.argv.includes('--local'), DIST = fileURLToPath(new URL('../dist/', import.meta.url));
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.webm': 'video/webm', '.wav': 'audio/wav' };
 const word = (n: number) => randomBytes(n).toString('base64url').replace(/[-_]/g, 'x');
 
 await RAPIER.init();
 // Fixed keys make restarts painless while testing; normally every run gets new ones.
 const room = new Room(process.env.HOLDOUT_CODE || word(6), process.env.HOLDOUT_KEY || word(12));
 
-const http = createServer(async (req, res) => {
-  try {
-    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
-    const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname), file = normalize(join(DIST, path === '/' ? 'index.html' : path));
-    if (!file.startsWith(normalize(DIST)) || file.includes(sep + '.')) { res.writeHead(404).end(); return; }
-    const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
-    res.end(req.method === 'HEAD' ? undefined : body);
-  } catch { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); }
-});
-
-const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 32 * 1024, perMessageDeflate: false });
-const alive = new WeakMap<WebSocket, boolean>();
-wss.on('connection', ws => {
-  if (wss.clients.size > 12) { ws.close(); return; }
-  let seat: Seat | null = null;
-  const link: Link = { send: d => { if (ws.readyState === ws.OPEN) ws.send(d); }, close: () => ws.close(), backlog: () => ws.bufferedAmount };
-  const late = setTimeout(() => { if (!seat) ws.close(); }, 10_000);
-  alive.set(ws, true); ws.on('pong', () => alive.set(ws, true)); ws.on('error', () => ws.terminate());
-  ws.on('message', (data, binary) => {
-    if (binary) return;
-    let m: ToServer; try { m = JSON.parse(String(data)); } catch { return; }
-    try { if (seat) room.message(seat, m); else { seat = room.join(link, m); if (seat) console.log(`${seat.name} joined`); } } catch (e) { console.error('Problem with a message:', e); }
-  });
-  ws.on('close', () => { clearTimeout(late); if (seat) { console.log(`${seat.name} left`); room.leave(seat, link); } });
-});
-setInterval(() => { for (const ws of wss.clients) { if (!alive.get(ws)) { ws.terminate(); continue; } alive.set(ws, false); ws.ping(); } }, 12_000);
+const files = serveFile(DIST), beat = new Heartbeat();
+/** One listener: the page and the game's socket on the same port. */
+function serve(): Server {
+  const http = createServer(files), wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 32 * 1024, perMessageDeflate: DEFLATE });
+  wss.on('error', () => {}); // ws repeats the server's errors here; they are handled on the server
+  wss.on('connection', ws => { if (wss.clients.size > 12) { console.log('Someone left: refused: too many connections'); ws.close(); return; } beat.connect(ws, room); });
+  return http;
+}
+const http = serve();
+setInterval(() => beat.tick(), 1000);
 
 // 60 steps a second on average, catching up after a slow one but never spiralling.
 let last = performance.now(), owed = 0;
