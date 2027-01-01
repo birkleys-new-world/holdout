@@ -521,7 +521,7 @@ if (practiceMode) {
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });
-void loadMotion('motion.bin');
+void loadMotion('motion.bin', practiceMode ? 'force-cache' : 'default'); // practice takes the copy the menu already fetched: it is big, and comes over the host's own line
 (window as any).holdout = { camp, get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
 
 let last = performance.now(), due = 0, drawn = 0, fpsT = 0;
