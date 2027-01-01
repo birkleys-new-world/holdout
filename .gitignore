@@ -2,3 +2,4 @@ node_modules
 dist
 .claude/settings.local.json
 docs/intro/*.mp4
+desktop/out
