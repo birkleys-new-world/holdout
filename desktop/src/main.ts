@@ -1,17 +1,21 @@
 // The desktop app. It shows the home screen, runs the host's server (server/main.ts) in its own process so the world never
 // shares a thread with the window, and shows games in a locked-down window. Game pages can come from other people's PCs.
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { Lan } from '../../server/lan.ts';
 import type { Room } from '../../src/net/room.ts';
 import { choosePort, findTunnel, gameUrl, joinLink, mayHave, parseArgs, PORT, softwareDrawing } from './rules.ts';
 
-const SMOKE = parseArgs(process.argv).smoke, ROOT = app.getAppPath(), HOME = join(ROOT, 'home.html');
+const SMOKE = parseArgs(process.argv).smoke, ROOT = app.getAppPath();
+// The home screen has its own address. With file:// pages stripped of their extra powers (see the fuses in build.ts) Electron can't open
+// one inside the packed app at all. Only these two files are ever served.
+const HOME = 'holdout-app://home/home.html', PAGES: Record<string, [file: string, type: string]> = { [HOME]: ['home.html', 'text/html; charset=utf-8'], 'holdout-app://home/home.js': ['home.js', 'text/javascript; charset=utf-8'] };
+protocol.registerSchemesAsPrivileged([{ scheme: 'holdout-app', privileges: { standard: true, secure: true } }]);
+const bare = (url: string) => url.split(/[?#]/)[0];
 let win: BrowserWindow | null = null, atHome = false, hosting = false, busy = false, quitting = false, notice = '';
 let server: UtilityProcess | null = null, stopping: Promise<void> = Promise.resolve(), serverLog = '';
 const errors: string[] = [];
@@ -86,7 +90,7 @@ async function showHome(why = '') {
   if (quitting) return;
   notice = why; if (SMOKE && why) errors.push(why);
   void stopServer();
-  const w = makeWindow(true); await w.loadFile(HOME).catch(() => {});
+  const w = makeWindow(true); await w.loadURL(HOME).catch(e => { if (win === w) { errors.push(`home screen: ${e instanceof Error ? e.message : e}`); console.error(errors.at(-1)); } });
 }
 function showGame(url: string) {
   lan.close();
@@ -134,7 +138,7 @@ const lan = new Lan({ lan: { on: false, urls: [], note: '' }, setLan() {} } as u
 const games = () => { if (SMOKE) return []; lan.scan(); return lan['finder'].list(); };
 function fromHome(e: IpcMainInvokeEvent) {
   const f = e.senderFrame;
-  try { return atHome && !!f && e.sender === win?.webContents && f === e.sender.mainFrame && resolve(fileURLToPath(f.url.split(/[?#]/)[0])).toLowerCase() === resolve(HOME).toLowerCase(); } catch { return false; }
+  try { return atHome && !!f && e.sender === win?.webContents && f === e.sender.mainFrame && bare(f.url) === HOME; } catch { return false; }
 }
 function handle(name: string, run: (arg: unknown) => unknown) {
   ipcMain.handle(`home:${name}`, (e, arg) => { if (!fromHome(e)) throw new Error('refused'); return run(arg); });
@@ -188,6 +192,7 @@ else {
   // The server process ends with this one, and on Windows its tunnel program ends with it (Node keeps children in a job that closes).
   process.on('uncaughtException', e => { console.error(redact(String(e.stack ?? e))); server?.kill(); app.exit(1); });
   void app.whenReady().then(async () => {
+    protocol.handle('holdout-app', req => { const page = Object.hasOwn(PAGES, bare(req.url)) ? PAGES[bare(req.url)] : null; return page ? new Response(readFileSync(join(ROOT, page[0])), { headers: { 'content-type': page[1] } }) : new Response(null, { status: 404 }); });
     session.defaultSession.setPermissionRequestHandler((_c, permission, done, details) => done(mayHave(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_c, permission, origin, details) => mayHave(permission, details.requestingUrl ?? origin));
     session.defaultSession.setDevicePermissionHandler(() => false);
