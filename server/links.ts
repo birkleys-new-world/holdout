@@ -14,6 +14,9 @@ export class Heartbeat {
   private peers = new Set<Peer>(); private now: () => number; private log: (s: string) => void;
   constructor(now: () => number = () => performance.now(), log: (s: string) => void = console.log) { this.now = now; this.log = log; }
 
+  /** Everyone connected, whichever address they came in by. */
+  get size() { return this.peers.size; }
+
   connect(sock: Sock, room: Room) {
     const t = this.now(), p: Peer = { sock, since: t, heard: t, pinged: t, rtt: -1, name: '', in: false, why: '', done: false }; this.peers.add(p);
     let seat: Seat | null = null;

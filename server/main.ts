@@ -1,6 +1,7 @@
 // Hosts a co-op game from this PC: serves the built page and runs the world, both on one port so one link is enough.
 //   npm run host            play with friends over the internet (needs cloudflared, see README)
-//   npm run host -- --local only this computer and this network's own browsers, no public link
+//   npm run host -- --local only this computer's browsers, no public link
+//   npm run host -- --lan   start with 'Play on this wifi' already on (the switch is in the lobby; see server/lan.ts)
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -8,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { WebSocketServer } from 'ws';
 import { Room } from '../src/net/room.ts';
+import { Lan } from './lan.ts';
 import { DEFLATE, Heartbeat } from './links.ts';
 import { serveFile } from './web.ts';
 
@@ -19,14 +21,14 @@ await RAPIER.init();
 const room = new Room(process.env.HOLDOUT_CODE || word(6), process.env.HOLDOUT_KEY || word(12));
 
 const files = serveFile(DIST), beat = new Heartbeat();
-/** One listener: the page and the game's socket on the same port. */
+/** One listener, page and game socket on the same port: 127.0.0.1 always, and one per private address while wifi play is on. */
 function serve(): Server {
-  const http = createServer(files), wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 32 * 1024, perMessageDeflate: DEFLATE });
+  const server = createServer((req, res) => { if (!lan.http(req, res)) files(req, res); }), wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024, perMessageDeflate: DEFLATE });
   wss.on('error', () => {}); // ws repeats the server's errors here; they are handled on the server
-  wss.on('connection', ws => { if (wss.clients.size > 12) { console.log('Someone left: refused: too many connections'); ws.close(); return; } beat.connect(ws, room); });
-  return http;
+  wss.on('connection', ws => { if (beat.size >= 12) { console.log('Someone left: refused: too many connections'); ws.close(); return; } beat.connect(ws, room); });
+  return server;
 }
-const http = serve();
+const lan = new Lan(room, PORT, serve), http = serve();
 setInterval(() => beat.tick(), 1000);
 
 // 60 steps a second on average, catching up after a slow one but never spiralling.
@@ -48,13 +50,14 @@ function openTunnel() {
   t.on('error', () => { room.share('missing'); console.log('\n  No public link: the tunnel program is not installed. In a terminal, run:\n  winget install Cloudflare.cloudflared\n  then close this window and start again.\n'); });
   t.on('exit', c => { if (c === null) return; room.share('failed'); console.log('\n  The public link closed. Start again to get a new one.\n'); });
 }
-const stop = () => { tunnel?.kill(); process.exit(0); };
+const stop = () => { tunnel?.kill(); lan.close(() => process.exit(0)); setTimeout(() => process.exit(0), 500); };
 process.on('SIGINT', stop); process.on('SIGTERM', stop); process.on('exit', () => tunnel?.kill());
 
 http.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is taken: is the game already being hosted in another window?` : e); process.exit(1); });
 http.listen(PORT, '127.0.0.1', () => {
   const mine = `http://localhost:${PORT}/#host=${room.hostKey}`;
   console.log(`\n  Holdout is running. Open this yourself (keep it private, it makes you the host):\n  ${mine}\n`);
+  if (process.argv.includes('--lan')) lan.set(true);
   if (process.argv.includes('--open')) spawn('cmd', ['/c', 'start', '""', mine], { stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).on('error', () => {});
   if (LOCAL) { room.share('local'); console.log(`  Local test, no public link. Join from another tab with:\n  http://localhost:${PORT}/#join=${room.code}\n`); } else openTunnel();
 });

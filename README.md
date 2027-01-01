@@ -29,12 +29,23 @@ Then double-click `Host game.cmd` (or `npm run host`). Your own page opens as th
 - Keep your own `#host=` address to yourself: whoever has it can start games and use the dev tools. Friends get the `#join=` link.
 - `npm run host -- --local` hosts without a public link, for testing with several tabs.
 
+### On the same wifi
+
+In the host's lobby, tick **Play on this wifi** (off until you do; your browser remembers it, and `npm run host -- --lan` starts with it on). It works with or without the public link.
+
+- A friend with only a browser opens `http://holdout.local:5200` and presses **Join** under Local games. If that name doesn't open, use the number address shown next to it (like `http://192.168.1.20:5200`). The name works on Windows 10 or newer, macOS and iOS.
+- A friend who has the game installed and running sees your game under Local games on their own menu.
+- The first time, Windows may ask about Node.js: allow it on **private** networks. If you missed it, allow Node.js in Windows Defender Firewall, and check your wifi is set to Private, not Public.
+- Guest wifi, and many school, hotel and office networks, stop devices from seeing each other (client isolation). Use the public link there.
+- Anyone on that wifi can see and join your game while the switch is on, so leave it off on networks you don't trust.
+- Two hosts on one wifi share the name `holdout.local`: use the number addresses.
+
 The menu also has an optional **Tutorial** (short lessons on the keys and features) and a **Shooting range**. Both work alone or while you wait in the co-op lobby, where you stay connected and can ready up from the bar at the top; the game starting closes them.
 
 ## How it is organised
 
 - `src/sim/` is the whole game with no graphics: movement, guns, ballistics, zombies, destruction, loot, the day and night cycle. It advances in fixed 60 Hz steps from plain `PlayerInput` objects, and runs in Node (that is how the tests work).
-- `src/net/` is co-op: `room.ts` is the server's side of a game, `replica.ts` the browser's copy (prediction, smoothing), `protocol.ts` what they say to each other, `lobby.ts` the connection and lobby screen. `server/main.ts` is the program a host runs.
+- `src/net/` is co-op: `room.ts` is the server's side of a game, `replica.ts` the browser's copy (prediction, smoothing), `protocol.ts` what they say to each other, `lobby.ts` the connection and lobby screen, `lan.ts` the Local games list. `server/main.ts` is the program a host runs, and `server/lan.ts` its same-wifi side.
 - `src/view/` draws the simulation and plays sound. It only reads state and reacts to events.
 - `src/sim/config.ts` holds nearly all balance numbers: weapons, materials, zombie types, player speeds.
 - `src/sim/worldgen.ts` builds a world from a seed: roads, the town, farms, cabins, camps, forest and loot. `src/sim/items.ts` holds items and loot tables.
