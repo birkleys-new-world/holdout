@@ -1,6 +1,7 @@
 // The browser's end of the connection, and the lobby screen: names, who is here, the link to share, start.
 import { PROTOCOL, type Full, type SeatInfo, type ToClient, type ToServer } from './protocol.ts';
 import { savedLook } from '../view/locker.ts';
+import { waitForHost } from './back.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 /** Present when the page was opened from a host's or a friend's link. */
@@ -31,11 +32,11 @@ export class Connection {
   private status(s: string) { $('costatus').textContent = s; }
   private open() {
     this.status('Connecting'); const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { this.tries = 0; this.send({ t: 'hello', v: PROTOCOL, code: invite.join ?? '', host: invite.host, token: token(), name: myName(), look: savedLook() }); };
+    ws.onopen = () => { this.tries = 0; this.send({ t: 'hello', v: PROTOCOL, code: invite.join ?? '', host: invite.host, token: token(), name: myName(), look: savedLook(), acks: 1 }); };
     ws.onmessage = e => { if (typeof e.data !== 'string') { this.on.snapshot(new Uint8Array(e.data)); return; } this.message(JSON.parse(e.data)); };
     ws.onclose = () => {
       if (this.ended) return;
-      if (this.run) { this.ended = true; this.on.lost('Connection lost. Getting back in'); setTimeout(() => location.reload(), 1500); return; } // a fresh page is the surest way back to the true state
+      if (this.run) { this.ended = true; this.on.lost('Connection lost. Getting back in'); void waitForHost(location.href).then(() => location.reload()); return; } // a fresh page is the surest way back to the true state, once the host answers
       if (++this.tries > 40) { this.status('No answer from the host. Is the game still running?'); this.on.lost('No answer from the host'); return; }
       this.status(this.tries > 2 ? 'No answer from the host yet, still trying' : 'Connecting'); setTimeout(() => this.open(), 1500);
     };

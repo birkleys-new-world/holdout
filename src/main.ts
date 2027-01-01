@@ -529,7 +529,7 @@ function loop(now: number) {
   requestAnimationFrame(loop);
   const cap = +opt('cap').slice(1); if (cap) { if (now < due - 1) return; due = Math.max(due + 1000 / cap, now); }
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  drawn++; if (now - fpsT >= 500) { if (opt('fps')) $('fpsno').textContent = `${Math.round(drawn * 1000 / (now - fpsT))} fps`; fpsT = now; drawn = 0; }
+  drawn++; if (now - fpsT >= 500) { if (opt('fps')) $('fpsno').textContent = `${Math.round(drawn * 1000 / (now - fpsT))} fps${game?.rep?.ping ? `, ${Math.round(game.rep.ping)} ms` : ''}`; fpsT = now; drawn = 0; }
   // Before the run starts the menu sits over the camp instead of the world.
   const lobby = !practiceMode && $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
   document.body.classList.toggle('lobby', lobby);
