@@ -104,6 +104,13 @@ export class Settings {
     const set: Record<string, unknown> = {}, keys: Record<string, string> = {}; for (const id of IDS) if (this.vals[id] !== SETTINGS[id].def) set[id] = this.vals[id]; for (const [a, k] of this.keys) if (a !== k) keys[a] = k;
     try { this.store?.setItem(KEY, JSON.stringify({ set, keys })); } catch { /* private window */ }
   }
+  /** Another page of ours saved (the practice frame): take it in and tell the listeners, without saving it back. */
+  sync(key: string | null, json: string | null) {
+    if (key !== KEY) return; let d: unknown; try { d = JSON.parse(json ?? 'null'); } catch { return; }
+    const was = IDS.map(id => this.vals[id]), keys = [...this.keys].join(); this.load(d);
+    const changed: (Id | 'keys')[] = IDS.filter((id, i) => this.vals[id] !== was[i]); if ([...this.keys].join() !== keys) changed.push('keys');
+    for (const id of changed) for (const f of this.on) f(id);
+  }
   onChange(f: (id: Id | 'keys') => void) { this.on.push(f); }
   private tell(id: Id | 'keys') { this.save(); for (const f of this.on) f(id); }
   get<K extends Id>(id: K): Vals[K] { return this.vals[id]; }
