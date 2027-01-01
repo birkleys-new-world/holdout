@@ -120,6 +120,10 @@ The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to
 - Walking, crouching, limping and the walks of the dead are adapted from the [100STYLE dataset](https://www.ianxmason.com/100style/) by Ian Mason and others, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): shortened, blended and fitted to this game's characters.
 - Running, and getting down on the ground and up again, are adapted from the [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/), created with funding from NSF EIA-0196217.
 
+## Music
+
+- Intro: *Night on Bald Mountain* by Modest Mussorgsky, performed by the Skidmore College Orchestra, courtesy of Musopen ([public domain](https://commons.wikimedia.org/wiki/File:Modest_Mussorgsky_-_night_on_bald_mountain.ogg)), edited for length.
+
 ## Sounds
 
 All CC0 (free to use, no credit required). Kept in `src/assets/sfx`, about 1.3 MB in total.
