@@ -22,12 +22,14 @@ export const SETTINGS = {
   alerts: slide('sound', 'Alerts', 'The night siren, pings and rescue calls.', 'volume loud siren dusk warning radio'),
   hush: on('sound', 'Mute in the background', 'Silent while you are in another window or tab.', 'focus alt tab', false),
 
-  quality: pick('graphics', 'Quality', 'Sets everything below in one go.', 'preset performance lag fps slow', 'high', { low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }),
-  sharp: slide('graphics', 'Resolution', 'Lower runs faster and looks softer. The biggest help if the game lags.', 'performance lag fps scale pixels sharpness render', 100, 50, 130),
-  shadows: pick('graphics', 'Shadows', 'How crisp shadows are.', 'performance lag fps', 'high', { low: 'Soft', medium: 'Medium', high: 'Crisp', ultra: 'Finest' }),
+  quality: pick('graphics', 'Quality', 'Sets everything below in one go.', 'preset performance lag fps slow', 'high', { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }),
+  auto: on('graphics', 'Automatic quality', 'Lowers the quality by itself if the game runs slowly. Changing anything here by hand turns it off.', 'performance lag fps adjust detect'),
+  sharp: slide('graphics', 'Resolution', 'Lower runs faster and looks softer. The biggest help if the game lags.', 'performance lag fps scale pixels sharpness render', 100, 35, 130),
+  shadows: pick('graphics', 'Shadows', 'How crisp shadows are.', 'performance lag fps', 'high', { off: 'None', low: 'Soft', medium: 'Medium', high: 'Crisp', ultra: 'Finest' }),
   plants: pick('graphics', 'Grass and flowers', 'How many plants that are only for looks. Anything you can hide in is always there.', 'performance lag fps foliage density weeds fields', 'all', { few: 'Few', some: 'Some', all: 'All' }),
   smooth: on('graphics', 'Smooth edges', 'Takes the jagged steps off edges.', 'antialiasing aa msaa performance lag fps jaggies'),
   glow: on('graphics', 'Glow', 'Light spills around fires, lamps and muzzle flashes.', 'bloom performance lag fps'),
+  simple: on('graphics', 'Simple effects', 'Harder shadow edges in the dark, still fog, no grain and less rain. For slow computers.', 'performance lag fps weak', false),
   bright: slide('graphics', 'Brightness', 'Turn it up if nights are too dark on your screen.', 'gamma exposure dark night light', 100, 60, 160),
   grain: slide('graphics', 'Film grain', 'The faint speckle over the picture.', 'noise static'),
   cap: pick('graphics', 'Frame rate limit', 'Keeps a computer cooler and quieter.', 'fps performance heat battery max', 'off', { off: 'None', f144: '144', f120: '120', f60: '60', f30: '30' }),
@@ -57,11 +59,14 @@ export const IDS = Object.keys(SETTINGS) as Id[];
 
 /** What each quality level sets. High is how the game has always looked. */
 export const LEVELS: Record<string, Partial<Vals>> = {
-  low: { sharp: 65, shadows: 'low', plants: 'few', smooth: false, glow: false },
-  medium: { sharp: 85, shadows: 'medium', plants: 'some', smooth: true, glow: true },
-  high: { sharp: 100, shadows: 'high', plants: 'all', smooth: true, glow: true },
-  ultra: { sharp: 130, shadows: 'ultra', plants: 'all', smooth: true, glow: true },
+  lowest: { sharp: 40, shadows: 'off', plants: 'few', smooth: false, glow: false, simple: true },
+  low: { sharp: 65, shadows: 'low', plants: 'few', smooth: false, glow: false, simple: false },
+  medium: { sharp: 85, shadows: 'medium', plants: 'some', smooth: true, glow: true, simple: false },
+  high: { sharp: 100, shadows: 'high', plants: 'all', smooth: true, glow: true, simple: false },
+  ultra: { sharp: 130, shadows: 'ultra', plants: 'all', smooth: true, glow: true, simple: false },
 };
+/** Changing one of these by hand turns automatic quality off. */
+const BY_HAND = ['quality', 'sharp', 'shadows', 'plants', 'smooth', 'glow', 'simple', 'grain'] as const;
 
 /** Everything a key can do. `key` is both the key it starts on and the name the rest of the code knows it by, so game code never sees a changed key. */
 export interface Action { key: string; group: string; name: string; words?: string }
@@ -97,12 +102,14 @@ export class Settings {
     const want = new Map(ACTIONS.map(a => [a.key, typeof saved[a.key] === 'string' && !unusable(saved[a.key]) ? saved[a.key] as string : a.key]));
     for (const k of want.values()) used.add(k);
     if (used.size === want.size) this.keys = want; // two actions on one key: a broken save, so keep the usual keys
+    // Saves from before automatic quality: whoever had chosen their own graphics keeps them.
+    if (d && d.v !== 2 && BY_HAND.some(id => d.set?.[id] !== undefined)) this.vals.auto = false;
     this.turn();
   }
   private turn() { this.back = new Map([...this.keys].map(([a, k]) => [k, a])); }
   private save() {
     const set: Record<string, unknown> = {}, keys: Record<string, string> = {}; for (const id of IDS) if (this.vals[id] !== SETTINGS[id].def) set[id] = this.vals[id]; for (const [a, k] of this.keys) if (a !== k) keys[a] = k;
-    try { this.store?.setItem(KEY, JSON.stringify({ set, keys })); } catch { /* private window */ }
+    try { this.store?.setItem(KEY, JSON.stringify({ v: 2, set, keys })); } catch { /* private window */ }
   }
   /** Another page of ours saved (the practice frame): take it in and tell the listeners, without saving it back. */
   sync(key: string | null, json: string | null) {
@@ -116,11 +123,16 @@ export class Settings {
   get<K extends Id>(id: K): Vals[K] { return this.vals[id]; }
   set<K extends Id>(id: K, v: Vals[K]) {
     const s: Setting = SETTINGS[id]; if (!fits(s, v)) return; if (s.kind === 'slide') v = Math.max(s.min, Math.min(s.max, v as number)) as Vals[K];
+    if ((BY_HAND as readonly Id[]).includes(id) && this.vals.auto) { this.vals.auto = false; this.tell('auto'); } // even picking what is already picked
     if (this.vals[id] === v) return; this.vals[id] = v;
-    if (id === 'quality') for (const [k, q] of Object.entries(LEVELS[v as string] ?? {})) if ((this.vals as any)[k] !== q) { (this.vals as any)[k] = q; this.tell(k as Id); }
+    if (id === 'quality') this.apply(v as string);
+    if (id === 'auto' && v) this.autoSet('high'); // switched back on: start from High again
     if (id !== 'quality' && id in LEVELS.high) { const q = Object.keys(LEVELS).find(l => Object.entries(LEVELS[l]).every(([k, w]) => (this.vals as any)[k] === w)) ?? 'custom'; if (q !== this.vals.quality) { this.vals.quality = q; this.tell('quality'); } }
     this.tell(id);
   }
+  private apply(level: string) { for (const [k, q] of Object.entries(LEVELS[level] ?? {})) if ((this.vals as any)[k] !== q) { (this.vals as any)[k] = q; this.tell(k as Id); } }
+  /** The game's own choice of quality: only while automatic is on, and it leaves it on. */
+  autoSet(level: string) { if (!this.vals.auto || !LEVELS[level]) return; const was = this.vals.quality; this.vals.quality = level; this.apply(level); if (was !== level) this.tell('quality'); }
   /** Has this been moved from where it started? */
   changed(id: Id) { return this.vals[id] !== SETTINGS[id].def; }
   /** The key an action is on now. */
@@ -132,7 +144,7 @@ export class Settings {
   }
   /** The name the game knows a pressed key by: the action on it, or '' for a key whose usual action has moved away. */
   action(code: string) { const a = this.back.get(code); if (a) return a; if (ALSO[code]) return ALSO[code]; return HOME.has(code) ? '' : code; }
-  reset(tab: Tab) { if (tab === 'keys') { this.keys = new Map(ACTIONS.map(a => [a.key, a.key])); this.turn(); this.tell('keys'); } for (const id of IDS) if (SETTINGS[id].tab === tab) this.set(id, SETTINGS[id].def as never); }
+  reset(tab: Tab) { if (tab === 'keys') { this.keys = new Map(ACTIONS.map(a => [a.key, a.key])); this.turn(); this.tell('keys'); } for (const id of IDS) if (SETTINGS[id].tab === tab) this.set(id, SETTINGS[id].def as never); if (tab === 'graphics') this.set('auto', true); }
   /** Swap key names in on-screen text for the ones in use: <kbd>R</kbd> anywhere. */
   tags(html: string) { return html.replace(/<kbd>([^<]+)<\/kbd>/g, (m, n) => { const a = BYNAME.get(n); return a ? `<kbd>${esc(keyName(this.keyOf(a)))}</kbd>` : m; }); }
   /** The same for plain sentences: "press R", "hold E", "(Tab)", "Space to let go". */

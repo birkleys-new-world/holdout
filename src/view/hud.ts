@@ -13,7 +13,7 @@ import { eyeY, gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import { MISSION, MISSIONS } from '../sim/missions.ts';
 import type { PropKind, Sim, SimEvent } from '../sim/sim.ts';
-import { settings } from '../settings.ts';
+import { opt, settings } from '../settings.ts';
 import { TEAM } from './team.ts';
 
 import { JAM } from '../sim/upkeep.ts';
@@ -51,7 +51,7 @@ export class Hud {
     return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : 'Radio: nothing but static today';
   }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
-  resize(w: number, h: number) { const r = Math.min(devicePixelRatio, 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
+  resize(w: number, h: number) { const r = Math.min(devicePixelRatio, opt('simple') ? 1 : 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
   message(s: string) { this.set('msg', settings.words(s)); this.style('msg', 'opacity', '1'); this.msgT = 2.6; }
   /** The dashboard, for whoever sits in a car. */
   private dash(sim: Sim, p: Player, playing: boolean) {

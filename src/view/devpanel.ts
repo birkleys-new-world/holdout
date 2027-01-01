@@ -92,7 +92,7 @@ const SECTIONS: Section[] = [
   { name: 'World', words: 'teleport', groups: [['', [T('Supply drop', 'drop'), T('Go to nearest note', 'page')]]] },
   { name: 'Settings', words: 'sound graphics camera', groups: [
     ['Try', [here('Shake the screen', 'shake'), here('Gun kick', 'kick'), here('Bright flash', 'flash'), here('Play each sound group', 'sounds'), here('Frame rate counter', 'fps')]],
-    ['Graphics', [here('Low', 'low'), here('Medium', 'medium'), here('High', 'high'), here('Ultra', 'ultra')]],
+    ['Graphics', [here('Lowest', 'lowest'), here('Low', 'low'), here('Medium', 'medium'), here('High', 'high'), here('Ultra', 'ultra')]],
     ['', [here('Reset all settings', 'reset')]]] },
 ];
 
@@ -141,7 +141,7 @@ export class DevPanel {
     const { sim, el } = this, lit = (sel: string, f: (d: DOMStringMap) => boolean) => el.querySelectorAll<HTMLElement>(sel).forEach(b => b.classList.toggle('on', f(b.dataset)));
     lit('[data-on]', d => !!sim.dev[d.on as 'god']); for (const [, op] of DIALS) lit(`[data-op=${op}]`, d => +d.a! === sim.dev[op]);
     lit('[data-op=weather]', d => d.a === sim.dev.weather);
-    lit('[data-op=special]', d => d.a === (sim.special ?? 'none') && (sim.told || !!sim.special)); lit('[data-local=fps]', () => settings.get('fps')); for (const q of ['low', 'medium', 'high', 'ultra']) lit(`[data-local=${q}]`, () => settings.get('quality') === q);
+    lit('[data-op=special]', d => d.a === (sim.special ?? 'none') && (sim.told || !!sim.special)); lit('[data-local=fps]', () => settings.get('fps')); for (const q of ['lowest', 'low', 'medium', 'high', 'ultra']) lit(`[data-local=${q}]`, () => settings.get('quality') === q);
     const day = (id: string) => el.querySelector<HTMLElement>(id)!; day('#devday').textContent = String(sim.day); day('#dminus').dataset.a = String(sim.day - 1); day('#dplus').dataset.a = String(sim.day + 1);
   }
 }

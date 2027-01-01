@@ -49,6 +49,8 @@ import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 import { Practice, type PracticeMode } from './sim/practice.ts';
 import { practiceHash, PracticeScreen } from './view/practice.ts';
 import { PracticeHost } from './view/practicehost.ts';
+import { AutoQuality } from './view/autoquality.ts';
+import { probeGpu, shortGpu, softwareGpu, softwareNote } from './view/gpu.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 /** Set when this page is the practice yard, in the menu's frame or on its own: no connection, no camp. */
@@ -143,6 +145,8 @@ addEventListener('blur', () => {
 const canvas = $('view') as HTMLCanvasElement;
 const audio = new Audio();
 let game: Game | null = null, net: Connection | null = null;
+// Made further down, but the settings listener can run before then.
+let camp: Camp | null = null, slowGpu = false;
 
 const A = new THREE.Color(), B = new THREE.Color(), CLOUD = new THREE.Color(0xa9bbd0), CLOUD_BG = new THREE.Color(0x66717b);
 const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
@@ -216,8 +220,9 @@ class Game {
   private lush = opt('plants');
   graphics() {
     if (this.lush !== opt('plants')) { this.lush = opt('plants'); this.world.redraw(); }
-    this.pipe.quality(); const [sun, torch] = { low: [1024, 512], medium: [1536, 768], high: [2048, 1024], ultra: [4096, 2048] }[opt('shadows')]!;
-    for (const [l, n] of [[this.sun, sun], [this.me.light, torch]] as const) if (l.shadow.mapSize.x !== n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; }
+    this.pipe.quality(); const [sun, torch] = { off: [512, 512], low: [1024, 512], medium: [1536, 768], high: [2048, 1024], ultra: [4096, 2048] }[opt('shadows')]!;
+    const cast = opt('shadows') !== 'off';
+    for (const [l, n] of [[this.sun, sun], [this.me.light, torch]] as const) { l.castShadow = cast; if (!cast || l.shadow.mapSize.x !== n) { l.shadow.mapSize.set(n, n); l.shadow.map?.dispose(); l.shadow.map = null; } }
     this.resize();
   }
   resize() { const w = innerWidth, h = innerHeight; this.pipe.resize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.hud.resize(w, h); for (const s of [this.fx.soft, this.fx.hot]) s.mat.uniforms.uS.value = h * this.pipe.renderer.getPixelRatio() / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
@@ -440,7 +445,7 @@ const printed = [...document.querySelectorAll<HTMLElement>('.keys, #menu p')].ma
 function relabel() { for (const { el, html } of printed) if (html.includes('<kbd>') || /\b(Tap|hold|press|Space)\b/i.test(html)) el.innerHTML = settings.words(settings.tags(html)); game?.hud.fresh(); game?.panels.fresh(); }
 const pageLook = () => { document.documentElement.style.setProperty('--hud', String(opt('hud') / 100)); $('fpsno').classList.toggle('show', opt('fps')); };
 settings.onChange(id => {
-  if (id === 'keys') relabel(); else if (id === 'hud' || id === 'fps') pageLook(); else if (SETTINGS[id].tab === 'sound') audio.levels(); else if (SETTINGS[id].tab === 'graphics') game?.graphics();
+  if (id === 'keys') relabel(); else if (id === 'hud' || id === 'fps') pageLook(); else if (SETTINGS[id].tab === 'sound') audio.levels(); else if (SETTINGS[id].tab === 'graphics') { game?.graphics(); camp?.quality(); if (id === 'auto' && opt('auto') && slowGpu) settings.autoSet('lowest'); }
 });
 relabel(); pageLook();
 addEventListener('storage', e => settings.sync(e.key, e.newValue)); // changed in the practice frame, or in the menu behind it
@@ -469,8 +474,17 @@ $('seed').addEventListener('keydown', e => { if (e.key === 'Enter') $('regen').c
 addEventListener('resize', () => game?.resize());
 
 await RAPIER.init();
+// Which card is drawing. Without one, say so in the menu and start at the lowest quality.
+const gpu = probeGpu(); slowGpu = gpu === null || softwareGpu(gpu);
+if (slowGpu && !practiceMode && !sessionStorage.getItem('holdout.gpunote')) {
+  const note = $('gpunote'); note.hidden = false; note.querySelector('span')!.textContent = softwareNote(navigator.userAgent);
+  note.querySelector('button')!.addEventListener('click', () => { note.hidden = true; sessionStorage.setItem('holdout.gpunote', '1'); });
+}
+// A different card since last time (a driver fixed, acceleration turned on): what was chosen automatically no longer holds.
+try { const was = localStorage.getItem('holdout.gpu'); if (gpu) { localStorage.setItem('holdout.gpu', gpu); if (was && was !== gpu) settings.autoSet('high'); } } catch { /* private window */ }
+if (slowGpu) settings.autoSet('lowest');
 // The camp lobby: your survivor and squad behind the menu, the locker on the right. Practice has no camp (one WebGL context less).
-const camp: Camp | null = practiceMode ? null : new Camp($('lobbycv') as HTMLCanvasElement, $('camptags'), $('menu'));
+camp = practiceMode ? null : new Camp($('lobbycv') as HTMLCanvasElement, $('camptags'), $('menu'));
 const locker = new Locker($('locker'), look => { camp?.wear(look); game?.me.wear(look); net?.send({ t: 'look', look }); }, on => net?.ready(on));
 camp?.wear(locker.look);
 // Practice opened over the menu. This page keeps the lobby; it goes quiet and draws nothing until the frame is gone.
@@ -524,20 +538,42 @@ $('introbtn').addEventListener('click', () => { void playIntro(); });
 void loadMotion('motion.bin', practiceMode ? 'force-cache' : 'default'); // practice takes the copy the menu already fetched: it is big, and comes over the host's own line
 (window as any).holdout = { camp, get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
 
-let last = performance.now(), due = 0, drawn = 0, fpsT = 0;
+let last = performance.now(), due = 0, drawn = 0, fpsT = 0, work = 0;
+const auto = new AutoQuality(() => performance.now()), card = gpu ? shortGpu(gpu) : 'no WebGL';
 function loop(now: number) {
   requestAnimationFrame(loop);
-  const cap = +opt('cap').slice(1); if (cap) { if (now < due - 1) return; due = Math.max(due + 1000 / cap, now); }
+  const cap = +opt('cap').slice(1) || 0; if (cap) { if (now < due - 1) return; due = Math.max(due + 1000 / cap, now); }
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  drawn++; if (now - fpsT >= 500) { if (opt('fps')) $('fpsno').textContent = `${Math.round(drawn * 1000 / (now - fpsT))} fps${game?.rep?.ping ? `, ${Math.round(game.rep.ping)} ms` : ''}`; fpsT = now; drawn = 0; }
+  const t0 = performance.now(), on = draw(dt), js = performance.now() - t0; work += js;
+  // Only frames of real play count: not the menu, the intro, an open pack or map, or a hidden tab.
+  const g = game, counts = on === 'game' && playing && !document.hidden && !coopIntro && !menu.open && !!g && !g.sim.over && !g.panels.busy;
+  const to = auto.frame(opt('quality'), counts && opt('auto'), js, cap);
+  if (to) { settings.autoSet(to); g!.hud.message(`Running slowly: picture quality lowered to ${(SETTINGS.quality.of as Record<string, string>)[to]}`); }
+  drawn++; if (now - fpsT >= 500) { if (opt('fps')) readout(drawn * 1000 / (now - fpsT), work / drawn, on); fpsT = now; drawn = 0; work = 0; }
+}
+/** Enough on screen that a photo of it says why the game is slow. */
+function readout(fps: number, js: number, on: 'lobby' | 'game' | null) {
+  const r = on === 'lobby' ? camp?.renderer : game?.pipe.renderer, i = r?.info.render, q = (SETTINGS.quality.of as Record<string, string>)[opt('quality')];
+  $('fpsno').textContent = [
+    `${Math.round(fps)} fps${game?.rep?.ping ? `, ${Math.round(game.rep.ping)} ms` : ''}`,
+    i ? `code ${js.toFixed(1)} ms a frame · ${i.calls} draws · ${Math.round(i.triangles / 1000)}k triangles` : '',
+    r ? `${r.domElement.width}x${r.domElement.height} · ${q}${opt('auto') ? ' (auto)' : ''}` : '',
+    `${card}${slowGpu ? ' · SOFTWARE' : ''}`,
+    fps < 37 && js * fps > 600 ? 'The processor is the limit: lower quality will not help' : auto.why === 'floor' ? 'Already at the lowest quality' : '',
+  ].filter(Boolean).join('\n');
+}
+function draw(dt: number): 'lobby' | 'game' | null {
   // Before the run starts the menu sits over the camp instead of the world.
-  const lobby = !practiceMode && $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
+  const begun = document.body.classList.contains('ingame') || !!(game && !game.rep && game.sim.tick > 5);
+  const lobby = !practiceMode && !begun && $('menu').classList.contains('show');
   document.body.classList.toggle('lobby', lobby);
-  if (lobby) { if (!practiceHost.isOpen) camp?.frame(dt); return; }
-  const g = game; if (!g || (g.rep && !g.rep.live)) return;
+  if (begun) camp?.dispose();
+  if (lobby) { if (practiceHost.isOpen) return null; camp?.frame(dt); return 'lobby'; }
+  const g = game; if (!g || (g.rep && !g.rep.live)) return null;
   // After death the world keeps moving behind the results.
   g.frame(dt, playing || g.sim.over || !!g.rep);
   pov?.update(gunOf(g.p).def.id, g.cam, g.p, g.panels.map);
+  return 'game';
 }
 requestAnimationFrame(loop);
 addEventListener('hashchange', () => { if (!practiceMode) sessionStorage.removeItem('holdout.in'); location.reload(); }); // a seed typed into the address bar; the practice frame shares the menu's session, so it leaves the seat alone

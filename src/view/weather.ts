@@ -14,7 +14,7 @@ const wrap = (v: number, o: number, s: number) => o + ((v - o) % s + s) % s;
 const toward = (v: number, t: number, step: number) => v + Math.max(-step, Math.min(step, t - v));
 const WHITE = new THREE.Color(0.86, 0.89, 0.95);
 /** How many drops and flakes, by the graphics quality. */
-const share = () => opt('quality') === 'low' ? 0.5 : opt('quality') === 'medium' ? 0.75 : 1;
+const share = () => opt('simple') ? 0.25 : opt('quality') === 'low' ? 0.5 : opt('quality') === 'medium' ? 0.75 : 1;
 
 export class Weather {
   /** 0 to 1: how much of each is on screen. They follow the weather at the camera smoothly. storm: how overcast it is. */

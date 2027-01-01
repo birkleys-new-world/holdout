@@ -15,7 +15,7 @@ export class Compass {
     const show = playing && opt('compass') && p.alive && !document.body.classList.contains('scoped'); if (show !== this.on) { this.on = show; this.cv.classList.toggle('show', show); } if (!show) return;
     // Clockwise from north; eased, so that flicking the mouse about doesn't make it jump.
     const to = Math.PI - p.yaw; this.h = Number.isNaN(this.h) ? to : this.h + wrap(to - this.h) * Math.min(1, dt * 9);
-    const k = Math.min(devicePixelRatio, 2) * opt('hud') / 100, w = Math.round(W * k), h = Math.round(H * k), g = this.cv.getContext('2d')!; if (this.cv.width !== w) { this.cv.width = w; this.cv.height = h; }
+    const k = Math.min(devicePixelRatio, opt('simple') ? 1 : 2) * opt('hud') / 100, w = Math.round(W * k), h = Math.round(H * k), g = this.cv.getContext('2d')!; if (this.cv.width !== w) { this.cv.width = w; this.cv.height = h; }
     g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle';
     const at = (b: number) => W / 2 + wrap(b - this.h) / SPAN * W, fade = (x: number) => Math.max(0, Math.min(1, Math.min(x, W - x) / 60));
     const write = (t: string, x: number, y: number, size: number, c: string, weight = 600) => { g.font = `${weight} ${size}px Bahnschrift, "Roboto Condensed", sans-serif`; g.lineWidth = 3; g.strokeStyle = 'rgba(10,11,8,.7)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };

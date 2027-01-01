@@ -8,6 +8,7 @@ import { Figure } from './people.ts';
 import { grasp, reach, stand } from './limbs.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { carGeo } from './cars.ts';
+import { opt } from '../settings.ts';
 import { boxGeo, gunModels, propGeo, radioGeo, rockGeo, tentGeo, treeGeo, type GunModel } from './models.ts';
 
 const V = new THREE.Vector3();
@@ -53,13 +54,13 @@ export class Camp {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(30, 1, 0.1, 120);
   me: Soldier; mates = new Map<number, { s: Soldier; tag: HTMLDivElement; key: string }>();
   private mat = vmat({ roughness: 0.85 }); private gunMat = vmat({ roughness: 0.45, metalness: 0.4 });
-  private fire: THREE.PointLight; private flames: THREE.Mesh[] = []; private embers: THREE.Points; private emberV: Float32Array;
+  private fire: THREE.PointLight; private cast: (THREE.DirectionalLight | THREE.SpotLight)[] = []; private held = 0; private gone = false; private flames: THREE.Mesh[] = []; private embers: THREE.Points; private emberV: Float32Array;
   /** 0: head to toe, 1: the face. The mouse wheel sets where it is going. */ near = 0; private close = 0;
   private yaw = -0.3; private spin = 0; private t = 0; private tags: HTMLElement; private firePos = new THREE.Vector3(-0.35, 0, -4.2);
   constructor(canvas: HTMLCanvasElement, tags: HTMLElement, dragArea: HTMLElement) {
     this.tags = tags;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.5)); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: opt('smooth'), powerPreference: 'high-performance' }); // smooth edges: as set when the page loaded
+    r.info.autoReset = false; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15; r.outputColorSpace = THREE.SRGBColorSpace;
     this.build();
     this.me = new Soldier(this.mat, this.gunMat); this.me.group.position.set(0, 0, 0); this.scene.add(this.me.group);
@@ -74,8 +75,20 @@ export class Camp {
     addEventListener('pointermove', e => { if (drag === null) return; const d = (e.clientX - drag) * 0.01; drag = e.clientX; this.yaw += d; this.spin = d; });
     addEventListener('pointerup', () => { drag = null; });
     dragArea.addEventListener('wheel', e => { if (e.target === dragArea && document.body.classList.contains('lobby')) this.near = clamp(this.near - e.deltaY * 0.0012, 0, 1); }, { passive: true });
-    this.wear(DEFAULT_LOOK);
+    this.wear(DEFAULT_LOOK); this.quality();
   }
+  /** Follow the graphics settings. High is the camp as it has always looked. */
+  quality() {
+    if (this.gone) return; const s = opt('shadows');
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, opt('simple') ? 1 : 1.5) * Math.min(100, opt('sharp')) / 100);
+    for (const l of [...this.cast, this.fire]) {
+      const sh = l.shadow as THREE.LightShadow, n = l === this.fire || s === 'low' ? 512 : 1024; l.castShadow = s !== 'off' && (l !== this.fire || s !== 'low'); // the fire's shadows are drawn six ways
+      if (!l.castShadow || sh.mapSize.x !== n) { sh.mapSize.set(n, n); sh.map?.dispose(); sh.map = null; }
+    }
+    this.embers.visible = !opt('simple');
+  }
+  /** The match has begun and the camp is never drawn again: give its graphics memory back. */
+  dispose() { if (this.gone) return; this.gone = true; const r = this.renderer; r.dispose(); r.forceContextLoss(); r.domElement.width = r.domElement.height = 1; }
   wear(look: unknown) { this.me.wear(sanitizeLook(look)); }
   /** Everyone else in the lobby, around the fire. */
   squad(list: Mate[], you: number) {
@@ -92,6 +105,8 @@ export class Camp {
     for (const [id, v] of this.mates) if (!seen.has(id)) { this.scene.remove(v.s.group); v.tag.remove(); this.mates.delete(id); }
   }
   frame(dt: number) {
+    if (this.gone) return;
+    if (opt('simple')) { if ((this.held += dt) < 1 / 31) return; dt = this.held; this.held = 0; } // 30 a second is plenty for a camp fire
     const c = this.renderer.domElement, w = c.clientWidth, h = c.clientHeight;
     if (c.width !== Math.floor(w * this.renderer.getPixelRatio()) || c.height !== Math.floor(h * this.renderer.getPixelRatio())) { this.renderer.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     this.t += dt; const t = this.t;
@@ -114,7 +129,7 @@ export class Camp {
       p.setY(i, y); p.setX(i, p.getX(i) + Math.sin(t * 2 + i) * 0.004);
     }
     p.needsUpdate = true;
-    this.renderer.render(this.scene, this.cam);
+    this.renderer.info.reset(); this.renderer.render(this.scene, this.cam);
     for (const v of this.mates.values()) {
       V.set(0, 2.05, 0).applyMatrix4(v.s.group.matrixWorld).project(this.cam);
       v.tag.style.transform = `translate(${(V.x * 0.5 + 0.5) * w}px, ${(-V.y * 0.5 + 0.5) * h}px) translate(-50%, -100%)`;
@@ -129,8 +144,8 @@ export class Camp {
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256); const sky = new THREE.CanvasTexture(cv); sky.colorSpace = THREE.SRGBColorSpace; sc.background = sky;
     sc.fog = new THREE.Fog(0x3a2428, 9, 34);
     sc.add(new THREE.HemisphereLight(0x8a7aa0, 0x2a2018, 0.9));
-    const sun = new THREE.DirectionalLight(0xff9a5a, 1.6); sun.position.set(5, 3.2, -9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); sc.add(sun);
-    const key = new THREE.SpotLight(0xffe2c4, 30, 14, 0.5, 0.6, 1.4); key.position.set(2.2, 3.2, 3.6); key.target.position.set(0, 1.1, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); sc.add(key, key.target);
+    const sun = new THREE.DirectionalLight(0xff9a5a, 1.6); sun.position.set(5, 3.2, -9); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); this.cast.push(sun); Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); sc.add(sun);
+    const key = new THREE.SpotLight(0xffe2c4, 30, 14, 0.5, 0.6, 1.4); key.position.set(2.2, 3.2, 3.6); key.target.position.set(0, 1.1, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); this.cast.push(key); sc.add(key, key.target);
     const rim = new THREE.DirectionalLight(0x8a9cff, 0.9); rim.position.set(-4, 2.5, -3); sc.add(rim);
     // ground: churned mud with tyre ruts
     const gg = new THREE.PlaneGeometry(90, 90, 90, 90).toNonIndexed(); gg.rotateX(-Math.PI / 2);
