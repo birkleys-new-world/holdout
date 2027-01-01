@@ -166,7 +166,7 @@ export class Pipeline {
           vec3 hidden = mix(vec3(g), c, .25 + .3 * uDay) * mix(vec3(.19, .23, .31), vec3(.62, .64, .68), uDay);
         #ifdef NOSHADOW
           // Without shadows lamps shine through walls, so at night the unseen is held dark.
-          hidden = min(hidden, mix(vec3(.018, .022, .03), vec3(8.), smoothstep(.1, .6, uDay)));
+          hidden = min(hidden, mix(vec3(.007, .0085, .011), vec3(8.), smoothstep(.1, .6, uDay)));
         #endif
           hidden = mix(hidden, c * .75, smoothstep(.3, .7, c.r - c.g * .35 - c.b * 1.6)); // a fire glows wherever you look
           vec3 col = mix(hidden, c * 1.3, v);

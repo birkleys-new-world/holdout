@@ -559,7 +559,7 @@ function readout(fps: number, js: number, on: 'lobby' | 'game' | null) {
     i ? `code ${js.toFixed(1)} ms a frame · ${i.calls} draws · ${Math.round(i.triangles / 1000)}k triangles` : '',
     r ? `${r.domElement.width}x${r.domElement.height} · ${q}${opt('auto') ? ' (auto)' : ''}` : '',
     `${card}${slowGpu ? ' · SOFTWARE' : ''}`,
-    fps < 37 && js * fps > 600 ? 'The processor is the limit: lower quality will not help' : auto.why === 'floor' ? 'Already at the lowest quality' : '',
+    auto.why ? `Already at the lowest quality${auto.why === 'cpu' && !slowGpu ? ': the processor is the limit' : ''}` : '',
   ].filter(Boolean).join('\n');
 }
 function draw(dt: number): 'lobby' | 'game' | null {

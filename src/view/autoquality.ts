@@ -2,7 +2,7 @@
 export const STEPS = ['ultra', 'high', 'medium', 'low', 'lowest'];
 /** ms: how long to wait after play starts, and after a step, for loading and shader building to pass. */
 const GRACE = 2000, SETTLE = 3000, /** ms of frames judged together */ BUCKET = 1000, /** a single frame this long is a hitch, not a speed */ HITCH = 1000;
-const SLOW = 37, /** share of the frame that is our own code, above which a plainer picture gains nothing */ CPU = 0.6;
+const SLOW = 37, /** share of the frame that is our own code, above which the processor is the likely limit */ CPU = 0.6;
 
 export class AutoQuality {
   /** Why it is not stepping down although the game is slow. */ why: '' | 'cpu' | 'floor' = '';
@@ -27,9 +27,9 @@ export class AutoQuality {
     const last = run.slice(-3), awful = last.length === 3 && last.every(b => b.fps < 15);
     if (!awful && run.length < 4) return null;
     const used = awful ? last : run, mean = (k: 'fps' | 'js') => used.reduce((a, b) => a + b[k], 0) / used.length;
-    if (mean('js') > CPU) { this.why = 'cpu'; return null; }
     const i = STEPS.indexOf(level); if (i < 0) return null;
-    const low = STEPS.length - 1; if (i === low) { this.why = 'floor'; return null; }
+    const low = STEPS.length - 1; // Only judged at the bottom: a struggling graphics card makes our own code wait, which looks just like a slow processor, and Lowest asks less of both.
+    if (i === low) { this.why = mean('js') > CPU ? 'cpu' : 'floor'; return null; }
     const f = mean('fps'); this.why = ''; this.run = []; this.wait = t + SETTLE;
     return STEPS[f < 10 ? low : Math.min(low, i + (f < 20 ? 2 : 1))];
   }

@@ -184,7 +184,7 @@ async function smoke() {
     for (const night of [false, true]) {
       if (night) { step = 'night'; await ask('holdout.game.panels.queue.push({ c: "dev", op: "dusk" })'); await until('night', 'holdout.game.sim.phase === "night"'); }
       for (const q of ['lowest', 'high']) {
-        step = `${q} picture`; await ask(`holdout.settings.set("quality", "${q}")`); await sleep(6000);
+        await ask(`holdout.settings.set("quality", "${q}")`); await until(`${q} picture`, `/· ${q}/i.test(document.getElementById("fpsno").textContent)`); await sleep(5000);
         const name = `${night ? 'night' : 'day'}-${q}`; readouts[name] = await ask('document.getElementById("fpsno").textContent'); await shot(name);
         if (errors.length) throw new Error(`errors at ${name}`);
       }

@@ -43,8 +43,8 @@ test('menus, intro, loading and hidden tabs do not count', () => {
   assert.equal(rig().run(5, 60, { active: false }).steps.length, 0);
   const r = rig(); for (let i = 0; i < 10; i++) r.run(7, 3).run(7, 1, { active: false }); assert.equal(r.steps.length, 0);
 });
-test('when our own code is the frame, it stays put and says so', () => {
-  const r = rig().run(7, 60, { share: 0.85 }); assert.equal(r.steps.length, 0); assert.equal(r.a.why, 'cpu'); assert.equal(r.level, 'high');
+test('waiting on the graphics card looks like our own code, so it still goes down, and only then blames the processor', () => {
+  const r = rig().run(7, 11, { share: 0.85 }); assert.equal(r.level, 'lowest'); assert.equal(r.a.why, ''); r.run(7, 30, { share: 0.85 }); assert.equal(r.steps.length, 1); assert.equal(r.a.why, 'cpu');
   r.run(60, 3); assert.equal(r.a.why, '');
 });
 test('it never goes up, and leaves a hand-made mix alone', () => {
