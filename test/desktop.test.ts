@@ -49,9 +49,9 @@ test('port 5200 if it is free, any free one if not', async () => {
   await assert.rejects(choosePort(async () => null));
 });
 
-test('the unlicensed song and the preview videos are never shipped', () => {
-  for (const p of ['dist/intro/music.m4v', '/dist/intro/music.mp3', 'C:\\x\\dist\\intro\\Music.OGG', 'Holdout/resources/dist/intro/music.webm', 'docs/intro/cut.mp4', 'docs/intro/old/a.MP4', 'dist/intro-preview.mp4']) assert.ok(unshippable(p), p);
-  for (const p of ['dist/intro/shots/20-title.webp', 'dist/intro/fonts/Oswald.ttf', 'dist/intro/README.txt', 'dist/intro', 'dist/assets/shot-abc.mp3', 'dist/assets/music-x.js']) assert.ok(!unshippable(p), p);
+test('of the intro songs only music.ogg is shipped, and no preview video', () => {
+  for (const p of ['dist/intro/music.m4v', 'dist/intro/music.ogg.m4v', 'dist/intro/music.old.ogg', 'docs/intro/music.ogg.mp4', '/dist/intro/music.mp3', 'C:\\x\\dist\\intro\\Music.OGG', 'Holdout/resources/dist/intro/music.webm', 'docs/intro/cut.mp4', 'docs/intro/old/a.MP4', 'dist/intro-preview.mp4']) assert.ok(unshippable(p), p);
+  for (const p of ['dist/intro/music.ogg', '/dist/intro/music.ogg', 'C:\\x\\dist\\intro\\music.ogg', 'dist/intro/shots/20-title.webp', 'dist/intro/fonts/Oswald.ttf', 'dist/intro/README.txt', 'dist/intro', 'dist/assets/shot-abc.mp3', 'dist/assets/music-x.js']) assert.ok(!unshippable(p), p);
 });
 
 test('finding cloudflared', () => {

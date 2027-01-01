@@ -13,7 +13,7 @@ A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Th
 - If Windows asks about the firewall, allow it on **private** networks (the lobby text mentions Node.js; in the app it is Holdout).
 - **Ctrl+Shift+Home** goes back to the home screen, **F11** is full screen.
 - The home screen names your graphics card and warns if the game would be drawn without it.
-- The app's intro plays without music.
+- The app ships only `public/intro/music.ogg` as intro music; without that file the intro plays silent.
 
 To build it: `npm install` here, then `npm install` and `npm run pack` in `desktop/`. The zip lands in `desktop/out/`.
 
