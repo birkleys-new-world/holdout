@@ -2,6 +2,21 @@
 
 A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Three.js for rendering, Rapier for physics.
 
+## Windows app (for friends)
+
+1. Download `Holdout-windows-x64.zip` from the project's releases page (or get it from the person hosting).
+2. Right-click it, **Extract All**, open the `Holdout` folder and double-click `Holdout.exe`. Nothing is installed; delete the folder to remove it.
+3. Windows will probably say it protected your PC from an unknown publisher, because the app is not signed. If you got it from someone you trust, press **More info**, then **Run anyway**.
+
+- **Join:** paste the host's link under **Join with a link**. On the same wifi, the game also shows up under **Games on this wifi** once the host has ticked **Play on this wifi**.
+- **Host:** press **Host a game**, pick a name, and send friends the link from the lobby. A friends link over the internet needs cloudflared, which is not included: run `winget install Cloudflare.cloudflared` once. Without it, wifi play still works.
+- If Windows asks about the firewall, allow it on **private** networks (the lobby text mentions Node.js; in the app it is Holdout).
+- **Ctrl+Shift+Home** goes back to the home screen, **F11** is full screen.
+- The home screen names your graphics card and warns if the game would be drawn without it.
+- The app's intro plays without music.
+
+To build it: `npm install` here, then `npm install` and `npm run pack` in `desktop/`. The zip lands in `desktop/out/`.
+
 ## Run it
 
 On Windows, double-click `Setup.bat`: it installs Node, Git, cloudflared and the game files, then starts hosting.
