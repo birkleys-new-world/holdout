@@ -216,7 +216,7 @@ async function smoke() {
     try { if (out) writeFileSync(out, JSON.stringify(result, null, 2)); } catch { /* the exit code still says */ }
     setTimeout(() => app.exit(ok ? 0 : 1), 3000); await stopServer(); app.exit(ok ? 0 : 1);
   };
-  setTimeout(() => void finish('timed out'), 300_000);
+  setTimeout(() => void finish('timed out'), 340_000);
   const shot = async (name: string) => { if (out) writeFileSync(`${out}.${name}.png`, (await win!.webContents.capturePage()).toPNG()); };
   const ask = (js: string) => win!.webContents.executeJavaScript(js, true);
   const until = async (what: string, js: string, ms = 60_000) => { step = what; for (const end = Date.now() + ms; ; await sleep(200)) { if (await ask(js).catch(() => false)) return; if (Date.now() > end || errors.length) throw new Error(`no ${what}`); } };
@@ -232,7 +232,11 @@ async function smoke() {
     await until('match', 'if (!window.holdout?.game) dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter" })); !!window.holdout?.game && window.holdout.game.sim.tick > 120', 120_000);
     await ask('holdout.settings.set("fps", true); holdout.settings.set("auto", false)');
     for (const night of [false, true]) {
-      if (night) { step = 'night'; await ask('holdout.game.panels.queue.push({ c: "dev", op: "dusk" })'); await until('night', 'holdout.game.sim.phase === "night"'); }
+      if (night) {
+        // At the plainest picture: without a graphics card one High frame can take seconds, and nightfall makes new shaders on top.
+        await ask('holdout.settings.set("quality", "lowest")'); await until('lowest picture before night', '/· lowest/i.test(document.getElementById("fpsno").textContent)');
+        await ask('holdout.game.panels.queue.push({ c: "dev", op: "dusk" })'); await until('night', 'holdout.game.sim.phase === "night"', 120_000);
+      }
       for (const q of ['lowest', 'high']) {
         await ask(`holdout.settings.set("quality", "${q}")`); await until(`${q} picture`, `/· ${q}/i.test(document.getElementById("fpsno").textContent)`); await sleep(5000);
         const name = `${night ? 'night' : 'day'}-${q}`; readouts[name] = await ask('document.getElementById("fpsno").textContent'); await shot(name);
@@ -240,7 +244,12 @@ async function smoke() {
       }
     }
     step = 'done'; await finish('');
-  } catch (e) { await finish(e instanceof Error ? e.message : String(e)); }
+  } catch (e) {
+    // What the game was doing, if the page still answers.
+    const state = 'JSON.stringify((({ sim, rep, p, panels }) => ({ phase: sim.phase, left: sim.phaseT, tick: sim.tick, clock: rep?.clock, ping: rep?.ping, alive: p.alive, waiting: panels.queue.length, fps: document.getElementById("fpsno").textContent }))(holdout.game))';
+    readouts.stuck = await Promise.race([ask(state).catch(() => 'no game'), sleep(15_000).then(() => 'the page did not answer in 15 s')]);
+    await finish(e instanceof Error ? e.message : String(e));
+  }
 }
 
 // --- the app ---
