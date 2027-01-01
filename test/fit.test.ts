@@ -59,6 +59,7 @@ test('no hair or scalp comes through the crown of any hat', () => {
   for (const hat of shapes('head')) for (const hair of items('hair')) {
     const t = head({ head: hat.id, hair: hair.id }); let n = 0;
     for (const a of range(0.01, 2 * Math.PI + 0.01, 25)) { for (const tip of [0.05, 0.25, 0.45, 0.65]) if (above(t, a, tip)) n++; if (hat.shape !== 'brodie' && level(t, a, 0.095)) n++; }
+    if (hat.shape !== 'brodie') for (const a of range(1.9, 2 * Math.PI - 1.9, 17)) for (const y of range(0.064, 0.085, 5)) if (level(t, a, y)) n++; // nor high up the back of it
     if (n) bad.push(`${hat.shape}+${hair.id}: ${n}`);
   }
   assert.deepEqual(bad, []);
