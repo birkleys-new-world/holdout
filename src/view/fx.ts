@@ -25,15 +25,17 @@ class Particles {
     const p = new THREE.Points(this.geo, this.mat); p.frustumCulled = false; p.renderOrder = additive ? 6 : 5; scene.add(p);
   }
   /** grow: size change per second. drag: velocity damping. g: gravity multiplier. */
+  /** Anything still in the air, so that an empty set is not sent to the card every frame. */ private live = false;
   add(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, c: THREE.Color | number, alpha = 1, g = 1, drag = 1, grow = 0, boost = 1) {
-    const i = this.head; this.head = (i + 1) % this.n; const f = up(x, z); this.base[i] = f;
+    this.live = true; const i = this.head; this.head = (i + 1) % this.n; const f = up(x, z); this.base[i] = f;
     this.pos.set([flat(x), y + f, z], i * 3); this.vel.set([vx, vy, vz], i * 3); this.data.set([size, alpha], i * 2);
     col.set(c as any).multiplyScalar(boost); this.col.set([col.r, col.g, col.b], i * 3);
     this.life[i] = this.max[i] = life; this.phys.set([g, drag, grow, alpha], i * 4);
   }
   update(dt: number) {
+    if (!this.live) return; let any = false;
     for (let i = 0; i < this.n; i++) {
-      if (this.life[i] <= 0) continue;
+      if (this.life[i] <= 0) continue; any = true;
       this.life[i] -= dt;
       const a = i * 3, b = i * 4, d = Math.exp(-this.phys[b + 1] * dt);
       this.vel[a] *= d; this.vel[a + 1] = this.vel[a + 1] * d - 9.81 * this.phys[b] * dt; this.vel[a + 2] *= d;
@@ -42,6 +44,7 @@ class Particles {
       this.data[i * 2] += this.phys[b + 2] * dt; this.data[i * 2 + 1] = this.life[i] <= 0 ? 0 : this.phys[b + 3] * Math.min(1, this.life[i] / this.max[i] * 1.6);
     }
     for (const k of ['position', 'aData', 'aCol']) this.geo.attributes[k].needsUpdate = true;
+    this.live = any;
   }
 }
 

@@ -291,6 +291,7 @@ export class PlayerView {
     this.fig.set(pose);
 
     this.light.intensity = !idle && !p.away && p.light && !wheel ? (hasAtt(gun, 'gunlight') ? 430 : 250) : 0; // never toggle visibility: that recompiles every shader mid-fight
+    this.light.shadow.autoUpdate = this.light.intensity > 0 || !this.light.shadow.map; // an unlit torch keeps its old shadow map
     const shine = hasAtt(gun, 'gunlight') ? ATTACH.gunlight.range : BEAM.range; this.light.distance = shine; this.light.angle = beamAngle(shine);
     this.muzzle.y += rise; this.light.position.copy(this.muzzle); this.light.position.y += 0.02;
     V.set(0, -0.13, 1).applyQuaternion(TORCH); this.light.target.position.copy(this.muzzle).addScaledVector(V, 10);

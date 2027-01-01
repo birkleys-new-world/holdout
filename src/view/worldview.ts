@@ -408,7 +408,9 @@ export class WorldView {
     this.lamps(time, fx, fz, dark);
   }
   private lamps(time: number, fx: number, fz: number, dark: number) {
-    const near = this.sim.map.lamps.map(l => ({ l, d: Math.hypot(flat(l.x) - fx, l.z - fz) })).filter(a => a.d < 34 && (a.l.kind !== 'lantern' || ((level(a.l.x) === eye.level || (eye.rise > 0 && level(a.l.x) === eye.level + 1 && this.sim.floors.tallAt(a.l.x, a.l.z) === eye.own)) && this.sim.floors.floorAt(a.l.x, a.l.z)))).sort((a, b) => a.d - b.d);
+    const near: { l: Lamp; d: number }[] = [];
+    for (const l of this.sim.map.lamps) { const d = Math.hypot(flat(l.x) - fx, l.z - fz); if (d < 34 && (l.kind !== 'lantern' || ((level(l.x) === eye.level || (eye.rise > 0 && level(l.x) === eye.level + 1 && this.sim.floors.tallAt(l.x, l.z) === eye.own)) && this.sim.floors.floorAt(l.x, l.z)))) near.push({ l, d }); }
+    near.sort((a, b) => a.d - b.d);
     const st = near.filter(a => a.l.kind === 'street'), pt = near.filter(a => a.l.kind !== 'street');
     const on = this.power, glow = dark * on; this.bulb.color.setRGB(0.1 + 2.6 * glow, 0.09 + 1.8 * glow, 0.07 + 0.9 * glow);
     const soft = (d: number) => Math.min(1, (34 - d) / 8);
