@@ -1,6 +1,7 @@
 name: desktop
 
-# Builds the Windows app and runs its self test on real Windows. By hand, or on a version tag (which also makes a release).
+# Builds the Windows app and runs its self test and a real old-to-new update on Windows. By hand, or on a version tag (which also
+# makes a release, only if all of that passed).
 on:
   workflow_dispatch:
   push:
@@ -12,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +32,7 @@ jobs:
       - run: npm run typecheck
         working-directory: desktop
       - run: node --test test/desktop.test.ts
+      - run: node --test test/update.test.ts
       - run: node --test test/lan.test.ts
       - run: node node_modules/vite/bin/vite.js build
       - run: node tools/hostcheck.ts
@@ -48,6 +50,15 @@ jobs:
           if (-not $p.WaitForExit(360000)) { $p.Kill($true); throw 'The self test hung' }
           if (Test-Path $env:HOLDOUT_SMOKE_OUT) { Get-Content $env:HOLDOUT_SMOKE_OUT } else { Write-Host 'No result file' }
           if ($p.ExitCode -ne 0) { throw "The self test failed with exit code $($p.ExitCode)" }
+      # A second pack with a higher version, in desktop/out-test. It is never uploaded or released.
+      - name: Pack a newer version for the update test
+        run: npm run pack
+        working-directory: desktop
+        env:
+          HOLDOUT_TEST_VERSION: 9.0.0
+      - name: Update test on the packed app
+        timeout-minutes: 25
+        run: node tools/updatecheck.ts desktop/out/Holdout-windows-x64.zip desktop/out-test/Holdout-windows-x64.zip 9.0.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Holdout-windows-x64
@@ -60,7 +71,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: self-test
-          path: ${{ runner.temp }}/smoke.json*
+          path: |
+            ${{ runner.temp }}/smoke.json*
+            ${{ runner.temp }}/update-case-*.log
           retention-days: 7
 
   release:

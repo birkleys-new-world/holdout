@@ -4,7 +4,9 @@ A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Th
 
 ## Windows app (for friends)
 
-1. Download `Holdout-windows-x64.zip` from the project's releases page (or get it from the person hosting).
+You download it once; after that it updates itself.
+
+1. Download `Holdout-windows-x64.zip` from the project's [releases page](https://github.com/birkleys-new-world/holdout/releases) (or get it from the person hosting).
 2. Right-click it, **Extract All**, open the `Holdout` folder and double-click `Holdout.exe`. Nothing is installed; delete the folder to remove it.
 3. Windows will probably say it protected your PC from an unknown publisher, because the app is not signed. If you got it from someone you trust, press **More info**, then **Run anyway**.
 
@@ -13,9 +15,17 @@ A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Th
 - If Windows asks about the firewall, allow it on **private** networks (the lobby text mentions Node.js; in the app it is Holdout).
 - **Ctrl+Shift+Home** goes back to the home screen, **F11** is full screen.
 - The home screen names your graphics card and warns if the game would be drawn without it.
+- **Updates:** at start the app asks GitHub for a newer release and downloads it (about 180 MB) while you are on the home screen; it pauses while you play or host. Press **Restart and update** when it says the version is ready, or it is applied the next time you start. If the new version does not come up, the old one is put back. Your settings are kept, and so are your own files in the folder. Keep the folder somewhere you can write to (not Program Files). If something goes wrong, send `%APPDATA%\Holdout\update.log`. A copy from before version 0.2.0 has to be downloaded again by hand.
 - The app ships only `public/intro/music.ogg` as intro music; without that file the intro plays silent.
 
 To build it: `npm install` here, then `npm install` and `npm run pack` in `desktop/`. The zip lands in `desktop/out/`.
+
+### Making a release
+
+1. Raise `version` in `package.json` (and the two matching lines at the top of `package-lock.json`), commit and push.
+2. Tag that commit `vX.Y.Z` with the same number and push the tag. CI tests it, including a real update on Windows, and publishes the release only if everything passes. Installed apps then pick it up.
+
+Only a full release counts (not a draft or pre-release), and the app never goes back to an older one. The `.sha256` file protects against broken downloads. It does not protect against someone who controls the GitHub repo or its releases: they could publish any program with a matching checksum, and the app is not signed. Keep that account safe.
 
 ## Run it
 

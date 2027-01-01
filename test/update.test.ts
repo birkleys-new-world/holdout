@@ -48,8 +48,8 @@ function install() {
 
 /** Virtual time: a wait passes at once. */
 function virtual() { let t = 1_000_000; return { now: () => t, setTimeout: (f: () => void, ms: number) => { if (ms === LIMITS.stall) return null; t += ms; return setImmediate(f); }, clearTimeout: (h: unknown) => clearImmediate(h as NodeJS.Immediate) }; } // stall timers never fire
-/** Real time, shortened, for the network: a stall is 40 ms. */
-const quick = { now: Date.now, setTimeout: (f: () => void, ms: number) => setTimeout(f, Math.min(ms, 40)), clearTimeout: (h: unknown) => clearTimeout(h as NodeJS.Timeout) };
+/** Real time, shortened, for the network: a stall is 120 ms. */
+const quick = { now: Date.now, setTimeout: (f: () => void, ms: number) => setTimeout(f, Math.min(ms, 120)), clearTimeout: (h: unknown) => clearTimeout(h as NodeJS.Timeout) };
 const env = (clock: Env['clock'] = virtual(), f: typeof fs = fs, lines: string[] = []): Env & { lines: string[] } => ({ fs: f, clock, lines, log: l => void lines.push(l) });
 
 const chunks = async function* (b: Buffer, size = 100) { for (let i = 0; i < b.length; i += size) yield b.subarray(i, i + size); };
@@ -80,12 +80,11 @@ async function ready(v = '9.0.0') { const target = install(); const r = await fe
 
 /** Processes: the applier is pid 50. `newApp` says what the started new version does. */
 function procs(target: string, newApp: 'ok' | 'dies' | 'hangs' = 'ok', alive: number[] = []) {
-  const started: { exe: string; args: string[]; version: string | null; killed: boolean }[] = [], living = new Set(alive);
+  const started: { exe: string; args: string[]; killed: boolean }[] = [], living = new Set(alive);
   const proc: Proc = {
     alive: pid => living.has(pid),
     spawn(exe, args) {
-      let gone = false; const s = { exe, args, version: null as string | null, killed: false }; started.push(s);
-      void asarVersion(fs, join(exe, '..', 'resources', 'app.asar')).then(v => { s.version = v; });
+      let gone = false; const s = { exe, args, killed: false }; started.push(s);
       if (args.includes('--holdout-updated')) { if (newApp === 'ok') fs.writeFileSync(paths(target).ok, 'x'); else if (newApp === 'dies') gone = true; }
       return { pid: 99, exited: () => gone, kill: () => { s.killed = true; gone = true; } };
     },
@@ -234,7 +233,7 @@ test('a newer release ends up unpacked and checked, with the app untouched', asy
   assert.equal((await staged(env(), p, '0.2.0'))?.version, '9.0.0');
   assert.equal(await staged(env(), p, '9.0.0'), null, 'never the same or an older one');
   const again = github('9.0.0'); assert.equal((await fetch1(target, again)).last.is, 'ready'); assert.equal(again.asked.length, 1);
-  fs.appendFileSync(join(p.next, 'Holdout', 'ffmpeg.dll'), '!'); assert.equal(await staged(env(), p, '0.2.0'), null, 'changed since unpacking');
+  fs.writeFileSync(join(p.next, 'Holdout', 'ffmpeg.dll'), 'dll 9.0.1'); assert.equal(await staged(env(), p, '0.2.0'), null, 'changed since unpacking, same size');
   fs.rmSync(join(p.next, 'Holdout', 'ffmpeg.dll')); assert.equal(await staged(env(), p, '0.2.0'), null, 'half there');
 });
 test('a wrong checksum deletes the download', async () => {
