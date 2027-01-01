@@ -7,7 +7,7 @@ import { Sim, type SimEvent } from '../sim/sim.ts';
 import { flat } from '../sim/levels.ts';
 import { MOVE } from '../sim/cars.ts';
 import { sanitizeLook } from '../sim/cosmetics.ts';
-import { brief, cleanName, fingerprint, MATE_NUM, MAX_PLAYERS, ME_NUM, NEAR, packBusy, packGear, packItem, packPublic, PROTOCOL, SNAP_EVERY, unpackInput, Writer, writeZombie, type Full, type Head, type Tail, type ToClient, type ToServer, type WireBox, type WireDoor, type WireProp, type WireWindow } from './protocol.ts';
+import { brief, cleanName, fingerprint, MATE_NUM, MAX_PLAYERS, ME_NUM, NEAR, packBusy, packGear, packItem, packPublic, PROTOCOL, SNAP_EVERY, unpackInput, Writer, writeZombie, type Full, type Head, type LanState, type Tail, type ToClient, type ToServer, type WireBox, type WireDoor, type WireProp, type WireWindow } from './protocol.ts';
 
 export interface Link { send(data: string | Uint8Array): void; close(): void; /** bytes still waiting to go out */ backlog(): number }
 
@@ -32,6 +32,8 @@ const IMPLIED = new Set(['wrecked', 'window', 'brace', 'container', 'roof', 'blo
 export class Room {
   /** Ticks left on the countdown once everyone is ready (0: not counting), and the host's seed for it. */
   go = 0; pick = 0;
+  /** Same-wifi play: the server opens and closes it (server/lan.ts), this only passes the switch and its state along. */
+  lan: LanState | undefined; onLan: (on: boolean) => void = () => {};
   code: string; hostKey: string; link = ''; seats = new Map<number, Seat>(); sim: Sim | null = null; run = 0;
   /** Seats that pressed Enter to skip the intro of this run. */
   skips = new Set<number>();
@@ -70,6 +72,7 @@ export class Room {
   }
   message(seat: Seat, m: ToServer) {
     switch (m?.t) {
+      case 'lan': if (seat.host && typeof m.on === 'boolean') this.onLan(m.on); break;
       case 'name': seat.name = cleanName(m.name); { const p = this.sim?.players.get(seat.id); if (p) p.name = seat.name; } this.lobby(); break;
       case 'start': if (seat.host) this.start(Number.isFinite(m.seed) && m.seed > 0 ? Math.floor(m.seed) % 1e9 || 1 : 1 + Math.floor(Math.random() * 1e6)); break;
       case 'ready': this.ready(seat); break;
@@ -85,8 +88,9 @@ export class Room {
   }
   private lobby() {
     const seats = [...this.seats.values()].map(s => ({ id: s.id, name: s.name, host: s.host, here: !!s.link, look: s.look, rdy: s.rdy }));
-    for (const s of this.seats.values()) s.tell({ t: 'lobby', you: s.id, host: s.host, seats, playing: !!this.sim, link: this.link, go: this.go });
+    for (const s of this.seats.values()) s.tell({ t: 'lobby', you: s.id, host: s.host, seats, playing: !!this.sim, link: this.link, go: this.go, lan: s.host ? this.lan : undefined });
   }
+  setLan(lan: LanState) { this.lan = lan; this.lobby(); }
   /** The address to share changed or became known. */
   share(link: string) { this.link = link; this.lobby(); }
 
