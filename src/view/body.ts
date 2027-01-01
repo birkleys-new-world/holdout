@@ -228,7 +228,7 @@ export interface HatRim { brow: number; ear: number; nape: number; hard?: boolea
 export const SNUG = 0.915;
 export const HATS: Record<string, HatRim> = {
   ssh40: { brow: 0.035, ear: -0.012, nape: -0.02, hard: true }, ssh68: { brow: 0.03, ear: 0, nape: -0.012, hard: true }, pasgt: { brow: 0.032, ear: -0.028, nape: -0.05, hard: true }, mich: { brow: 0.042, ear: 0.006, nape: -0.04, hard: true }, fast: { brow: 0.044, ear: 0.046, nape: -0.036, hard: true }, dome: { brow: 0.036, ear: -0.018, nape: -0.036, hard: true }, mk6: { brow: 0.036, ear: 0, nape: -0.035, hard: true },
-  m1: { brow: 0.03, ear: 0.03, nape: 0.03, hard: true }, brodie: { brow: 0.09, ear: 0.09, nape: 0.09, hard: true }, altyn: { brow: 0.03, ear: -0.028, nape: -0.028, hard: true }, protec: { brow: 0.06, ear: 0.06, nape: 0.06, hard: true },
+  m1: { brow: 0.046, ear: 0.046, nape: 0.046, hard: true }, brodie: { brow: 0.074, ear: 0.074, nape: 0.074, hard: true }, altyn: { brow: 0.03, ear: -0.028, nape: -0.028, hard: true }, protec: { brow: 0.042, ear: 0.042, nape: 0.042, hard: true },
   cap: { brow: 0.062, ear: 0.042, nape: 0.012 }, boonie: { brow: 0.062, ear: 0.044, nape: 0.016 }, beanie: { brow: 0.057, ear: 0.035, nape: -0.012 }, headwrap: { brow: 0.062, ear: 0.042, nape: 0 }, pilotka: { brow: 0.07, ear: 0.064, nape: 0.05 }, beret: { brow: 0.064, ear: 0.048, nape: 0.022 }, ushanka: { brow: 0.056, ear: -0.058, nape: -0.046 }, tanker: { brow: 0.056, ear: -0.064, nape: -0.05 },
 };
 /** A hat nobody has measured yet. */
@@ -247,7 +247,9 @@ export function skull(a: number, y: number, off: number): [number, number, numbe
 function sheet(rows: [number, number, number][][]) {
   const n = rows[0].length, idx: number[] = [], g = new THREE.BufferGeometry();
   for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j; idx.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = g.attributes.normal; for (let i = 0; i < rows.length; i++) { const a = i * n, b = a + n - 1, v = new THREE.Vector3().fromBufferAttribute(m, a).add(new THREE.Vector3().fromBufferAttribute(m, b)).normalize(); m.setXYZ(a, v.x, v.y, v.z); m.setXYZ(b, v.x, v.y, v.z); } // one smooth seam
+  return g;
 }
 const round = (n: number, f: (a: number) => [number, number, number]) => Array.from({ length: n + 1 }, (_, j) => f(j / n * PI * 2 - PI));
 /** A soft hat: the skull again, `off` further out, from its rim up to the crown (or only `high` up from the rim, for a band). */

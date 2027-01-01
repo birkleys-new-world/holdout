@@ -94,15 +94,15 @@ export function head(P: Part, L: Record<string, Item>) {
   const hard = HARD.has(h.shape), hat = () => { switch (h.shape) {
     case 'ssh40': P.raw(shell({ ...HATS.ssh40, flare: 0.012 }), h); break;
     case 'ssh68': P.raw(shell({ ...HATS.ssh68, flare: 0.024, r: 0.126 }), h); break;
-    case 'm1': P.dome(0.128, 1.57, 0, 0.03, -0.005, h, 1, 0.95); brim(0.15, 0.028, h); if (h.camo) for (let i = 0; i < 6; i++) P.box(0.012, 0.012, 0.012, Math.sin(i) * 0.09, 0.12 + (i % 3) * 0.012, Math.cos(i) * 0.08, 0x3a4228); break;
+    case 'm1': P.dome(0.126, 1.57, 0, 0.046, -0.005, h, 1, 0.92); brim(0.15, 0.046, h); if (h.camo) for (let i = 0; i < 6; i++) P.box(0.012, 0.012, 0.012, Math.sin(i) * 0.09, 0.12 + (i % 3) * 0.012, Math.cos(i) * 0.08, 0x3a4228); break;
     case 'pasgt': P.raw(shell({ ...HATS.pasgt, r: 0.133, tall: 0.122, flare: 0.014 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
     case 'mich': P.raw(shell({ ...HATS.mich, r: 0.132 }), h); helmetKit(P, h, false, f.shape === 'beard'); break;
     case 'fast': P.raw(shell({ ...HATS.fast, r: 0.132 }), h); helmetKit(P, h, true, f.shape === 'beard'); break;
     case 'dome': P.raw(shell({ ...HATS.dome, r: 0.13 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
     case 'mk6': P.raw(shell({ ...HATS.mk6, r: 0.132, tall: 0.124, flare: 0.008 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
-    case 'brodie': P.dome(0.12, 1.15, 0, 0.04, 0, h, 1, 1); brim(0.175, 0.088, h); break;
+    case 'brodie': P.dome(0.12, 1.15, 0, 0.025, 0, h, 1, 1); brim(0.17, 0.073, h); break;
     case 'altyn': P.dome(0.136, 1.95, 0, 0.022, -0.005, h, 1, 0.95).box(0.2, 0.15, 0.016, 0, -0.01, 0.142, 0x3a4436).box(0.13, 0.02, 0.02, 0, 0.02, 0.152, LENS).box(0.21, 0.02, 0.03, 0, 0.068, 0.14, shade(col(h), 0.8)); break;
-    case 'protec': P.dome(0.125, 1.42, 0, 0.042, -0.005, h, 1, 0.95); for (let i = -1; i <= 1; i++) P.box(0.012, 0.004, 0.05, i * 0.035, 0.165, 0.02, 0x111111); break;
+    case 'protec': P.dome(0.112, 1.7, 0, 0.055, -0.004, h, 1, 0.95); for (let i = -1; i <= 1; i++) P.box(0.012, 0.004, 0.05, i * 0.035, 0.16, 0.02, 0x111111); break;
     case 'boonie': { soft(0.011, h, (_a, y) => 0.005 * Math.max(0, y - 0.07) / 0.05); band(0.0125, 0.02, shade(typeof h.color === 'number' ? h.color : 0x666655, 0.8)); for (const g of hatBrim(rim, 0.01 + out, 0.048, 0.014)) P.raw(g, h); break; }
     case 'cap': soft(0.0095, h, (a, y) => 0.009 * Math.max(0, Math.cos(a)) * Math.min(1, Math.max(0, y - 0.065) / 0.03)); pin(0, 0.002, 0.045, 0.125, 0.01, 0.08, h.camo ? h : (h.color2 ?? col(h)), 0.04); if (h.id === 'ballcap') pin(0, 0.028, 0.014, 0.048, 0.03, 0.004, shade(col(h), 0.8), -0.4); break;
     case 'pilotka': soft(0.0095, col(h)); P.round(0.07, 0.045, 0.2, 0.018, 0, 0.122 + out, -0.004, col(h)); band(0.012, 0.016, shade(col(h), 0.85)); pin(0, 0.012, 0.016, 0.018, 0.018, 0.004, h.color2!); break;
