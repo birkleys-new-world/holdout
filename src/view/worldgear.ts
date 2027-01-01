@@ -192,11 +192,11 @@ interface Coat { off: number; swell: number; hem: number; flare: number; band?: 
 const COATS: Record<string, Coat> = {
   parka: { off: 0.014, swell: 0.016, hem: 0.7, flare: 0.012, zip: true, collar: true }, downsuit: { off: 0.022, swell: 0.022, hem: 0.74, flare: 0.006, zip: true, collar: true },
   smock: { off: 0.012, swell: 0.014, hem: 0.72, flare: 0.022, collar: true }, malitsa: { off: 0.022, swell: 0.022, hem: 0.52, flare: 0.04, band: 0xd8cdb4 }, furparka: { off: 0.022, swell: 0.02, hem: 0.66, flare: 0.028, band: 0xd8cdb4 },
-  nbc: { off: 0.01, swell: 0.01, hem: 0.82, flare: 0.004 }, ghillie: { off: 0.014, swell: 0.012, hem: 0.8, flare: 0.012 },
+  nbc: { off: 0.01, swell: 0.01, hem: 0.82, flare: 0.004 },
 };
 /** The skirt of a coat: a panel round each thigh, carried by the hips at the top and by the leg at the hem, overlapping in the middle. */
 function skirt(s: Sculpt, k: { zone: 'own'; color: number }, b: Build, D: Detail, o: Coat, band?: { height: number; paint?: (a: number) => number }) {
-  const top = 1.04, n = Math.round(16 * D.q), w = Math.max(b.hip, b.waist * 0.96), from = band ? 1 - band.height / (top - o.hem) : 0;
+  const top = 1.04, n = band ? 5 : Math.round(13 * D.q), w = Math.max(b.hip, b.waist * 0.96), from = band ? 1 - band.height / (top - o.hem) : 0;
   for (const side of [1, -1]) {
     const thigh = side > 0 ? BONE.thighL : BONE.thighR;
     s.tube(Array.from({ length: n }, (_, i) => { const t = from + (1 - from) * i / (n - 1), y = top - (top - o.hem) * t, g = o.off + o.flare * t * t + (band ? 0.004 : 0); return { x: side * (0.056 + 0.022 * t) * w, y, z: 0, w: (0.106 + g) * w, f: 0.108 * w + g, b: 0.126 * w + g, bone: [BONE.pelvis, thigh, Math.min(0.9, Math.max(0, (0.98 - y) * 4))] as Bones }; }), Math.round(26 * D.q), k, { exp: 2.5, ends: [false, false], paint: band?.paint ? a => band.paint!(a) : undefined, shape: a => 0.004 * Math.sin(a * 7 + side) });
@@ -208,9 +208,9 @@ export function worldBody(on: On, L: Record<string, Item>, b: Build, D: Detail) 
   const top = L.top, coat = COATS[top.shape], cloth: Paint = top.camo ? { camo: top.camo } : 0x4a5140, edge = top.color2;
   const kit = (q: Paint, bone: number, draw: (k: Kit, c: number) => void) => { const [s, k] = on(q), t = new Kit(); draw(t, k.color); s.rigid(t.build(), bone, k); };
   if (coat) {
-    const [s, k] = on(cloth), dark = trim(cloth, 0.62), hemmed = coat.band ?? (top.shape === 'ghillie' ? undefined : edge);
+    const [s, k] = on(cloth), dark = trim(cloth, 0.62), hemmed = coat.band ?? edge;
     const body = bodyShell(s, b, D, k, coat.off, 0.965, 1.468);
-    for (const side of [1, -1] as const) sleeve(s, b, D, side, k, { loose: 0.35, swell: coat.swell });
+    for (const side of [1, -1] as const) sleeve(s, b, { q: D.q * 0.75 }, side, k, { loose: 0.35, swell: coat.swell });
     // the hem, and on reindeer clothes the bands of pale and dark skin sewn round it
     skirt(s, k, b, D, coat);
     if (hemmed !== undefined) {
@@ -228,8 +228,9 @@ export function worldBody(on: On, L: Record<string, Item>, b: Build, D: Detail) 
   }
   if (top.shape === 'poncho') {
     const [s, k] = on(cloth);
-    s.tube([[1.56, 0.075, 0.075, 0.08], [1.52, 0.13, 0.11, 0.125], [1.47, 0.25, 0.135, 0.165], [1.38, 0.325, 0.16, 0.205], [1.22, 0.34, 0.19, 0.23], [1.06, 0.345, 0.21, 0.245], [0.92, 0.34, 0.225, 0.25], [0.82, 0.33, 0.23, 0.25]].map(([y, w, f, d]) => ({ x: 0, y, z: 0, w: w * b.sh, f, b: d, bone: [BONE.pelvis, BONE.chest, Math.min(1, Math.max(0, (y - 0.98) * 5))] as Bones })), Math.round(44 * D.q), k, { exp: 2.5, ends: [false, false], shape: (a, t) => t * (0.028 * Math.sin(a * 9) + 0.012 * Math.sin(a * 17 + 2)), paint: (_a, t) => t > 0.93 ? 0x8a8a8a : 0xffffff });
+    s.tube([[1.56, 0.075, 0.075, 0.08], [1.52, 0.13, 0.11, 0.125], [1.47, 0.25, 0.135, 0.165], [1.38, 0.3, 0.155, 0.2], [1.22, 0.33, 0.18, 0.22], [1.06, 0.33, 0.2, 0.235], [0.94, 0.31, 0.21, 0.24], [0.86, 0.28, 0.21, 0.235]].map(([y, w, f, d]) => ({ x: 0, y, z: 0, w: w * b.sh, f, b: d, bone: [BONE.pelvis, BONE.chest, Math.min(1, Math.max(0, (y - 0.98) * 5))] as Bones })), Math.round(44 * D.q), k, { exp: 2.5, ends: [false, false], shape: (a, t) => t * (0.028 * Math.sin(a * 9) + 0.012 * Math.sin(a * 17 + 2)), paint: (_a, t) => t > 0.93 ? 0x8a8a8a : 0xffffff });
     const [q, c] = on(trim(cloth, 0.7)); q.tube([[1.555, 0.09, 0.09], [1.5, 0.15, 0.125], [1.465, 0.19, 0.135]].map(([y, w, f]) => ({ x: 0, y, z: -0.01, w, f, b: f, bone: [BONE.chest, BONE.chest, 0] as Bones })), 22, c, { ends: [false, false] });
+    for (const [dir, depth] of [[1, 0.2], [-1, 0.228]]) s.tube([[0.9, 0.25, 0], [0.8, 0.17, 0.004], [0.72, 0.08, 0.008], [0.67, 0.012, 0.01]].map(([y, w, o]) => ({ x: 0, y, z: dir * (depth + o), w, f: 0.012, b: 0.012, bone: [BONE.pelvis, BONE.pelvis, 0] as Bones })), 12, k, { ends: [false, false] }); // the corners hang down front and back
   }
   if (top.shape === 'ghillie') {
     const cols = ragColours(top), hang = (bone: number, n: number, seed: number, cx: number, y0: number, y1: number, rx: number, rz: number, from = 0, span = PI * 2) => {
