@@ -49,9 +49,9 @@ function fur(P: Part, pts: (t: number) => V3, mid: V3, r: number, c: number, n =
   const ring = new THREE.CatmullRomCurve3(Array.from({ length: 20 }, (_, i) => new THREE.Vector3(...pts(i / 20))), true), g = new THREE.TubeGeometry(ring, 40, r, 7, true), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) { const k = noise(Math.round(p.getX(i) * 900), Math.round(p.getY(i) * 900)) - 0.5; p.setXYZ(i, p.getX(i) + k * r * 0.5, p.getY(i) + k * r * 0.5, p.getZ(i) + k * r * 0.4); }
   g.computeVertexNormals(); P.raw(g, c);
-  tufts(P, Array.from({ length: n }, (_, i) => {
-    const q = ring.getPointAt(i / n), out = q.clone().sub(new THREE.Vector3(...mid)).normalize(), a = noise(i, 4) * PI * 2, j = new THREE.Vector3(Math.cos(a), Math.sin(a), Math.sin(a * 1.7)).multiplyScalar(0.7), dir = out.add(j).normalize().multiplyScalar(r * (1.1 + noise(i, 5)));
-    return { at: [q.x + dir.x * 0.5, q.y + dir.y * 0.5, q.z + dir.z * 0.5] as V3, dir: [dir.x + lean[0], dir.y + lean[1], dir.z + lean[2]] as V3, w: r * 0.75, c: shade(c, [0.75, 1, 1.25][i % 3]) };
+  tufts(P, Array.from({ length: n * 2 }, (_, i) => {
+    const q = ring.getPointAt(i / (n * 2)), out = q.clone().sub(new THREE.Vector3(...mid)).normalize(), a = noise(i, 4) * PI * 2, j = new THREE.Vector3(Math.cos(a), Math.sin(a), Math.sin(a * 1.7)).multiplyScalar(0.7), dir = out.add(j).normalize().multiplyScalar(r * (0.6 + noise(i, 5) * 0.7));
+    return { at: [q.x + dir.x * 0.5, q.y + dir.y * 0.5, q.z + dir.z * 0.5] as V3, dir: [dir.x + lean[0], dir.y + lean[1], dir.z + lean[2]] as V3, w: r * 0.6, c: shade(c, [0.75, 1, 1.25][i % 3]) };
   }));
 }
 
@@ -64,12 +64,12 @@ function hood(P: Part, h: Hood, p: Paint) {
   const c = new THREE.Vector3(0, h.cy, h.cz);
   P.raw(sheet(28, 14, (u, v) => { const t = 0.02 + v * (h.open - 0.02), a = u * PI * 2, q = onHood(h, a, t), k = 1 + 0.025 * Math.sin(a * 5 + t * 4) * Math.sin(t * 3) + 0.05 * Math.max(0, Math.sin(a)) * Math.max(0, Math.cos(t)); return [q[0] * k, h.cy + (q[1] - h.cy) * k, h.cz + (q[2] - h.cz) * k]; }, () => c), p);
 }
-const PARKA_HOOD: Hood = { rx: 0.14, ry: 0.166, rz: 0.156, cy: 0.012, cz: -0.006, open: 2.18 }, HELM_HOOD: Hood = { rx: 0.163, ry: 0.186, rz: 0.178, cy: 0.012, cz: -0.012, open: 2.05 }, TIGHT_HOOD: Hood = { rx: 0.128, ry: 0.158, rz: 0.146, cy: 0.01, cz: -0.006, open: 2.28 };
+const PARKA_HOOD: Hood = { rx: 0.14, ry: 0.166, rz: 0.156, cy: 0.012, cz: -0.006, open: 2.18 }, HELM_HOOD: Hood = { rx: 0.163, ry: 0.186, rz: 0.178, cy: 0.012, cz: -0.012, open: 2.18 }, TIGHT_HOOD: Hood = { rx: 0.128, ry: 0.158, rz: 0.146, cy: 0.01, cz: -0.006, open: 2.28 };
 const HOODS = new Set(['hoodfur', 'hoodhelm', 'hoodsmock', 'ghilliehood']);
 
 /** Rags hung over a surface: `at` gives a point and the way out from it. */
 function rags(P: Part, n: number, seed: number, at: (a: number, b: number) => { p: V3; out: V3 }, cols: number[], len = 0.06) {
-  tufts(P, Array.from({ length: n }, (_, i) => {
+  tufts(P, Array.from({ length: n * 2 }, (_, i) => {
     const { p, out } = at(noise(i, seed), noise(i, seed + 1)), l = len * (0.5 + noise(i, seed + 2));
     return { at: p, dir: [out[0] * l * 0.55 + (noise(i, seed + 3) - 0.5) * l * 0.5, out[1] * l * 0.4 - l * 0.75, out[2] * l * 0.55] as V3, w: 0.016 + noise(i, seed + 4) * 0.012, c: cols[i % cols.length] };
   }));
@@ -81,9 +81,17 @@ export function worldHead(P: Part, h: Item) {
   const disc = (r0: number, r1: number, t: number, y: number, q: Paint, sx = 1, sz = 1, rx = 0) => P.raw(new THREE.CylinderGeometry(r0, r1, t, 24).scale(sx, 1, sz).rotateX(rx).translate(0, y, -0.005), q);
   switch (h.shape) {
     case 'hoodfur': hood(P, PARKA_HOOD, p); fur(P, rim(PARKA_HOOD), [0, 0.012, 0.06], h.id === 'malhood' ? 0.02 : 0.023, ruff, 150); break;
-    case 'hoodhelm': P.raw(helmetShell({ brow: 0.044, ear: 0.0, nape: -0.036, r: 0.132 }), p).raw(helmetBand(), shade(c, 0.82)); hood(P, HELM_HOOD, p); P.raw(line(Array.from({ length: 25 }, (_, i) => rim(HELM_HOOD)(i / 24)), 0.007, 48), shade(c, 0.8)); break;
+    case 'hoodhelm': P.raw(helmetShell({ brow: 0.046, ear: 0.0, nape: -0.036, r: 0.132 }), typeof p === 'number' ? shade(c, 0.8) : trim(p, 0.74)); P.box(0.045, 0.036, 0.018, 0, 0.094, 0.135, 0x1c1d1f, -0.3); for (const s of [-1, 1]) P.raw(line([[s * 0.11, 0.005, 0.07], [s * 0.085, -0.07, 0.08], [s * 0.04, -0.113, 0.085], [0, -0.126, 0.088]], 0.0055), 0x2a2c2a); hood(P, HELM_HOOD, p); P.raw(line(Array.from({ length: 25 }, (_, i) => rim(HELM_HOOD)(i / 24)), 0.008, 48), shade(c, 0.72)); break;
     case 'hoodsmock': hood(P, TIGHT_HOOD, p); P.raw(line(Array.from({ length: 25 }, (_, i) => rim(TIGHT_HOOD)(i / 24)), 0.007, 48), shade(c, 0.75)); break;
     case 'ghilliehood': hood(P, PARKA_HOOD, p); rags(P, 260, 11, (a, b) => { const ang = a * PI * 2, t = 0.15 + b * (PARKA_HOOD.open - 0.1), q = onHood(PARKA_HOOD, ang, t), o = new THREE.Vector3(q[0], q[1] - 0.012, q[2]).normalize(); return { p: q, out: [o.x, o.y + 0.5, o.z] }; }, ragColours(h), 0.055); break;
+    case 'furcap': { // a winter cap: flat-topped crown, fur turned up over the brow, long flaps down over the ears
+      const pile = h.color2 ?? 0x6a5a48, fluffy = h.id === 'dogushanka';
+      P.raw(ball(0.107, 0, 0.066, -0.008, 1.02, 0.86, 1.14, 0, 0, 18), c).raw(new THREE.CylinderGeometry(0.109, 0.11, 0.045, 22).scale(1, 1, 1.12).translate(0, 0.066, -0.008), c);
+      for (const s of [-1, 1]) P.raw(sheet(6, 8, (u, v) => { const z = (u - 0.5) * 0.13 * (1 - 0.65 * v * v) - 0.012 + v * v * 0.018; return [s * (0.112 - v * v * 0.03), 0.065 - v * 0.15, z]; }, q => new THREE.Vector3(0, q.y, q.z), 0.012), fluffy ? pile : c).raw(line([[s * 0.083, -0.082, 0.0], [s * 0.05, -0.118, 0.04], [0, -0.127, 0.06]], 0.0032), 0x2a241e);
+      if (fluffy) fur(P, u => [Math.sin(u * PI * 2) * 0.106, 0.078 + Math.max(0, Math.cos(u * PI * 2)) * 0.022, Math.cos(u * PI * 2) * 0.12 - 0.008], [0, 0.078, -0.008], 0.034, pile, 190, [0, 0.002, 0]);
+      else { P.raw(sheet(12, 2, (u, v) => { const a = (u - 0.5) * 2.1; return [Math.sin(a) * 0.116, 0.062 + v * (0.056 - a * a * 0.018), Math.cos(a) * 0.128 - 0.006]; }, q => new THREE.Vector3(0, q.y, -0.006), 0.014), pile); P.raw(ball(0.007, 0, 0.09, 0.124), 0xc8b060); }
+      break;
+    }
     case 'turban': { // cloth wound round and round, never quite level
       P.raw(ball(0.102, 0, 0.062, -0.008, 1, 0.92, 1.12), c);
       for (let i = 0; i < 6; i++) { const t = i % 2 ? 1 : -1; P.raw(torus(0.096 - Math.max(0, i - 3) * 0.012, 0.017, t * 0.004, 0.056 + i * 0.016, -0.006, 1.02, 1.14, t * (0.14 - i * 0.012), t * 0.1 * (i % 3)), shade(c, 1 - (i % 3) * 0.09)); }
@@ -104,7 +112,7 @@ export function worldHead(P: Part, h: Item) {
     case 'foxhat': { // a high cloth crown with a point, fur all round it and over the ears
       P.raw(ball(0.104, 0, 0.09, -0.008, 1, 1.05, 1.12), h.color2!).raw(new THREE.ConeGeometry(0.045, 0.07, 12).translate(0, 0.22, -0.008), h.color2!).raw(ball(0.012, 0, 0.255, -0.008), 0xb82a22);
       fur(P, u => [Math.sin(u * PI * 2) * 0.11, 0.075 + Math.max(0, Math.cos(u * PI * 2)) * 0.012, Math.cos(u * PI * 2) * 0.125 - 0.008], [0, 0.075, -0.008], 0.03, c, 150, [0, 0, 0]);
-      for (const s of [-1, 1]) { P.raw(ball(0.05, s * 0.108, 0.0, -0.015, 0.4, 1.35, 1), c); } P.raw(ball(0.06, 0, 0.005, -0.115, 1.4, 1.1, 0.4), c); break;
+      for (const s of [-1, 1]) P.raw(sheet(6, 8, (u, v) => [s * (0.114 - v * v * 0.028), 0.06 - v * 0.14, (u - 0.5) * 0.14 * (1 - 0.7 * v * v) - 0.015 + v * v * 0.02], q => new THREE.Vector3(0, q.y, q.z), 0.012), c); P.raw(ball(0.06, 0, 0.005, -0.115, 1.4, 1.1, 0.4), c); break;
     }
     case 'spectra': P.raw(helmetShell({ brow: 0.038, ear: -0.026, nape: -0.045, r: 0.135, tall: 0.126, flare: 0.007 }), p).raw(helmetBand(), shade(c, 0.78));
       for (const s of [-1, 1]) P.raw(line([[s * 0.118, 0.0, 0.03], [s * 0.096, -0.06, 0.045], [s * 0.05, -0.112, 0.06], [0, -0.126, 0.068]], 0.005), 0x1c1d1c); break;
@@ -132,9 +140,9 @@ export function worldPack(P: Part, pk: Item, off: number) {
     const x = s * 0.085, q = z(0.235), pts: V3[] = [[0, 0.22, 0], [0.058, 0.17, 0], [0.072, 0.05, 0], [0.05, -0.09, 0], [0.008, -0.2, 0], [0, -0.27, 0], [-0.008, -0.2, 0], [-0.05, -0.09, 0], [-0.072, 0.05, 0], [-0.058, 0.17, 0], [0, 0.22, 0]];
     P.raw(line(pts.map(([a, b]) => [x + a, b, q]), 0.0085, 40), 0xa0713e); for (let i = 0; i < 6; i++) { const y = 0.16 - i * 0.055, w = [0.11, 0.136, 0.14, 0.124, 0.1, 0.062][i]; P.box(w, 0.004, 0.004, x, y, q, 0xd8cdb0); } for (const a of [-0.03, 0, 0.03]) P.box(0.003, 0.34, 0.003, x + a, 0.0, q, 0xd8cdb0); P.box(0.15, 0.018, 0.012, x, 0.06, q - 0.008, 0x2a241c); } }
   else if (pk.shape === 'skis') { backpack(P, p, 1, off); const q = z(0.235); for (const s of [-1, 1]) {
-    const x = s * 0.2; P.box(0.062, 1.3, 0.014, x, 0.2, q + 0.07, 0xdfe2e0, 0, 0, s * 0.045).box(0.05, 0.12, 0.012, x - s * 0.032, 0.895, q + 0.052, 0xdfe2e0, -0.3, 0, s * 0.045).box(0.068, 0.1, 0.022, x, 0.12, q + 0.06, 0x2a2c2c).box(0.064, 0.025, 0.018, x - s * 0.012, 0.44, q + 0.07, 0x8a2a24, 0, 0, s * 0.045);
-    P.cyl(0.006, 0.006, 1.15, s * 0.14, 0.12, q + 0.1, 0x8a8c88, 0, 0, s * 0.06, 6).cyl(0.012, 0.012, 0.09, s * 0.107, 0.69, q + 0.1, 0x1c1c1c, 0, 0, s * 0.06, 6); P.raw(torus(0.035, 0.005, s * 0.173, -0.42, q + 0.1, 1, 1, 0, 0, 14), 0x2a2c2c); }
-    P.box(0.42, 0.022, 0.014, 0, 0.15, q + 0.045, 0x33342b); }
+    const x = s * 0.12; P.box(0.055, 1.14, 0.013, x, 0.16, q + 0.07 + s * 0.004, 0xdfe2e0, 0, 0, s * 0.14).box(0.042, 0.11, 0.011, x - s * 0.087, 0.773, q + 0.054, 0xdfe2e0, -0.3, 0, s * 0.14).box(0.062, 0.09, 0.022, x, 0.1, q + 0.058, 0x2a2c2c, 0, 0, s * 0.14);
+    P.cyl(0.006, 0.006, 1.05, s * 0.2, 0.07, q + 0.1, 0x8a8c88, 0, 0, s * 0.06, 6).cyl(0.012, 0.012, 0.09, s * 0.169, 0.58, q + 0.1, 0x1c1c1c, 0, 0, s * 0.06, 6); P.raw(torus(0.032, 0.005, s * 0.23, -0.42, q + 0.1, 1, 1, 0, 0, 14), 0x2a2c2c); }
+    P.box(0.28, 0.022, 0.014, 0, 0.15, q + 0.045, 0x33342b); }
   else if (pk.shape === 'rope') { backpack(P, p, 1.2, off); const q = z(0.25); for (let i = 0; i < 5; i++) P.raw(torus(0.088 - (i % 2) * 0.008, 0.009, (i % 3 - 1) * 0.008, 0.02 + (i - 2) * 0.007, q - i * 0.004, 1, 1.25, H + (i % 2) * 0.06), i % 2 ? 0xc03a26 : 0xd9622c);
     P.box(0.03, 0.06, 0.02, 0, 0.125, q - 0.016, 0x22231d).cyl(0.012, 0.012, 0.55, 0.19, 0.0, z(0.1), 0x8a8c90, 0, 0, -0.08, 8).box(0.17, 0.022, 0.014, 0.205, 0.28, z(0.1), 0x3a3c40, 0, 0, -0.08).box(0.05, 0.035, 0.012, 0.275, 0.26, z(0.1), 0x3a3c40, 0, 0, -0.5).cyl(0.002, 0.012, 0.06, 0.168, -0.3, z(0.1), 0x3a3c40, PI, 0, -0.08, 6); }
   else if (pk.shape === 'furroll') { const q = z(0.07); P.raw(ball(0.12, 0, -0.06, q, 1.05, 1.15, 0.62, 0, 0, 14), p).raw(new THREE.CylinderGeometry(0.062, 0.062, 0.4, 14).rotateZ(H).translate(0, 0.14, q), p);
@@ -191,7 +199,7 @@ function skirt(s: Sculpt, k: { zone: 'own'; color: number }, b: Build, D: Detail
   const top = 1.04, n = Math.round(16 * D.q), w = Math.max(b.hip, b.waist * 0.96), from = band ? 1 - band.height / (top - o.hem) : 0;
   for (const side of [1, -1]) {
     const thigh = side > 0 ? BONE.thighL : BONE.thighR;
-    s.tube(Array.from({ length: n }, (_, i) => { const t = from + (1 - from) * i / (n - 1), y = top - (top - o.hem) * t, g = o.off + o.flare * t * t + (band ? 0.004 : 0); return { x: side * (0.056 + 0.022 * t) * w, y, z: 0, w: (0.106 + g) * w, f: 0.108 * w + g, b: 0.11 * w + g, bone: [BONE.pelvis, thigh, Math.min(0.9, Math.max(0, (0.98 - y) * 4))] as Bones }; }), Math.round(26 * D.q), k, { exp: 2.5, ends: [false, false], paint: band?.paint ? a => band.paint!(a) : undefined, shape: a => 0.004 * Math.sin(a * 7 + side) });
+    s.tube(Array.from({ length: n }, (_, i) => { const t = from + (1 - from) * i / (n - 1), y = top - (top - o.hem) * t, g = o.off + o.flare * t * t + (band ? 0.004 : 0); return { x: side * (0.056 + 0.022 * t) * w, y, z: 0, w: (0.106 + g) * w, f: 0.108 * w + g, b: 0.126 * w + g, bone: [BONE.pelvis, thigh, Math.min(0.9, Math.max(0, (0.98 - y) * 4))] as Bones }; }), Math.round(26 * D.q), k, { exp: 2.5, ends: [false, false], paint: band?.paint ? a => band.paint!(a) : undefined, shape: a => 0.004 * Math.sin(a * 7 + side) });
   }
 }
 const front = (b: Build, off: number) => 0.113 * b.chest + b.bust * 0.022 + Math.max(0, b.waist - 1) * 0.1 + off;
@@ -202,7 +210,7 @@ export function worldBody(on: On, L: Record<string, Item>, b: Build, D: Detail) 
   if (coat) {
     const [s, k] = on(cloth), dark = trim(cloth, 0.62), hemmed = coat.band ?? edge;
     bodyShell(s, b, D, k, coat.off, 0.965, 1.468);
-    for (const side of [1, -1] as const) sleeve(s, b, D, side, k, { loose: 1, swell: coat.swell });
+    for (const side of [1, -1] as const) sleeve(s, b, D, side, k, { loose: 0.35, swell: coat.swell });
     // the hem, and on reindeer clothes the bands of pale and dark skin sewn round it
     skirt(s, k, b, D, coat);
     if (hemmed !== undefined) {
