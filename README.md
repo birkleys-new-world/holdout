@@ -29,6 +29,8 @@ Then double-click `Host game.cmd` (or `npm run host`). Your own page opens as th
 - Keep your own `#host=` address to yourself: whoever has it can start games and use the dev tools. Friends get the `#join=` link.
 - `npm run host -- --local` hosts without a public link, for testing with several tabs.
 
+The menu also has an optional **Tutorial** (short lessons on the keys and features) and a **Shooting range**. Both work alone or while you wait in the co-op lobby, where you stay connected and can ready up from the bar at the top; the game starting closes them.
+
 ## How it is organised
 
 - `src/sim/` is the whole game with no graphics: movement, guns, ballistics, zombies, destruction, loot, the day and night cycle. It advances in fixed 60 Hz steps from plain `PlayerInput` objects, and runs in Node (that is how the tests work).

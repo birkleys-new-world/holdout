@@ -46,8 +46,13 @@ import { apart, eye as viewer, look, up } from './view/storeys.ts';
 import { ACTIONS, LEVELS, opt, settings, SETTINGS, TABS } from './settings.ts';
 import { SettingsMenu } from './view/settingsmenu.ts';
 import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
+import { Practice, type PracticeMode } from './sim/practice.ts';
+import { practiceHash, PracticeScreen } from './view/practice.ts';
+import { PracticeHost } from './view/practicehost.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
+/** Set when this page is the practice yard, in the menu's frame or on its own: no connection, no camp. */
+const practiceMode = practiceHash(location.hash);
 const SH = 29;
 /** How far out the wheel goes: further the higher you are. */
 const farthest = () => 29 + Math.max(0, game?.focus.y ?? 0) * 3;
@@ -72,15 +77,15 @@ const press = (c: string) => { held.add(c); tapped.add(c); };
 /** A key or mouse button went down. `c` is what it does, by the key that does it to begin with, so this never sees a changed key. */
 function pressed(c: string) {
   if (!game || !c) return; const ui = game.panels;
-  if (game.story.key(c)) return;
+  if (game.story.key(c)) { if (c === 'KeyJ') game.practice?.signal('journal'); return; }
   if (c === 'KeyN') { const l = placeables(game.p), i = ui.placing ? l.indexOf(ui.placing) + 1 : 0; if (!l.length) game.hud.message('Nothing to place: make something from your pack (Tab)'); ui.placing = l[i] ?? null; if (ui.placing) ui.closeAll(); return; }
   if (ui.placing) { if (c === 'KeyR') { game.turn = (game.turn + 1) % turnsOf(ui.placing); return; } if (c === 'Escape') { ui.placing = null; return; } }
   if (c === 'Escape' && game.wheel.kind) { game.wheel.cancel(); return; }
   if (c === 'Escape') { if (!ui.closeAll()) setPaused(true); return; }
-  if (c === 'Tab') { ui.togglePack(game.p); return; }
-  if (c === 'KeyM') { ui.map = !ui.map; ui.pack = false; return; }
-  if (c === 'Backquote') { if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
-  if (c === 'KeyQ') { if (canWheel()) { ui.placing = null; heldG = -1; const no = game.wheel.open('items', game.p); if (no) game.hud.message(no); } return; }
+  if (c === 'Tab') { ui.togglePack(game.p); if (ui.pack) game.practice?.signal('pack'); return; }
+  if (c === 'KeyM') { ui.map = !ui.map; ui.pack = false; if (ui.map) game.practice?.signal('map'); return; }
+  if (c === 'Backquote') { if (game.practice) game.hud.message('No dev tools in practice'); else if (game.rep && !net!.host) game.hud.message('Only the host has dev tools'); else ui.dev = !ui.dev; return; }
+  if (c === 'KeyQ') { if (canWheel()) { ui.placing = null; heldG = -1; const no = game.wheel.open('items', game.p); if (no) game.hud.message(no); else game.practice?.signal('wheel'); } return; }
   if (c === 'KeyG') { if (canWheel() && !game.wheel.kind) heldG = 0; return; }
   if (c === 'KeyK') { const it = game.p.inv.find(i => i.id === 'pills'); if (it) ui.queue.push({ c: 'use', uid: it.uid }); else game.hud.message('No painkillers'); return; }
   if (c === 'KeyL') { ui.queue.push({ c: 'repack' }); return; }
@@ -90,7 +95,7 @@ function pressed(c: string) {
   if (c === 'Home') { if (ui.map) ui.sheet.home(); return; }
   if (ui.map && (c === 'Equal' || c === 'Minus')) { ui.sheet.zoom(c === 'Equal' ? 1 : -1); return; }
   if (c === 'Equal' || c === 'Minus') { zoomBy(c === 'Equal' ? -2 : 2); return; }
-  if (c === 'Mouse1') { if (!game.scoped && game.p.alive) low = opt('down') === 'hold' || !low; return; }
+  if (c === 'Mouse1') { if (!game.scoped && game.p.alive) { low = opt('down') === 'hold' || !low; if (low) game.practice?.signal('low'); } return; }
   if (c === 'Mouse2' && opt('aim') === 'tap' && !ui.placing && held.has(c)) { held.delete(c); return; }
   press(c);
   if (c === 'KeyC') { crouch = opt('crouch') === 'hold' || !crouch; prone = false; }
@@ -110,7 +115,7 @@ function dropKeys() { held.clear(); heldG = -1; game?.wheel.cancel(); if (opt('c
 /** Turns of the wheel, away from the ground when positive. Through the scope it changes the magnification. */
 function zoomBy(n: number) {
   if (game?.scoped) { game.power = clamp(game.power - Math.sign(n), 0, POWERS.length - 1); game.setFov(); return; }
-  const most = farthest(); zoom = clamp(Math.min(zoom, most) + n * 1.4 * opt('zoom') / 100, 12, most);
+  const most = farthest(); zoom = clamp(Math.min(zoom, most) + n * 1.4 * opt('zoom') / 100, 12, most); if (playing) game?.practice?.signal('zoom');
 }
 const typing = (e: Event) => (e.target as HTMLElement).tagName === 'INPUT', ctrlUsed = () => ACTIONS.some(a => settings.keyOf(a.key).startsWith('Control'));
 addEventListener('keydown', e => {
@@ -127,8 +132,13 @@ let locked = false; document.addEventListener('pointerlockchange', () => { if (d
 addEventListener('mousedown', e => { if (e.button === 1 && playing) e.preventDefault(); /* no autoscroll: the middle button aims down */ if (game?.wheel.kind) { if (e.button === 0) letGo(); else game.wheel.cancel(); return; } if (!playing || (e.target as HTMLElement).id !== 'view') return; if (e.button > 2) e.preventDefault(); if (game?.rep && !game.p.alive) game.rep.nextWatch(); else pressed(settings.action('Mouse' + e.button)); });
 addEventListener('mouseup', e => { if (playing && e.button > 2) e.preventDefault(); /* the side buttons go back a page */ released(settings.action('Mouse' + e.button)); });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { const n = Math.sign(e.deltaY); if (game?.wheel.kind) { game.wheel.scroll(n); return; } if (game?.scoped || !(e.target as HTMLElement).closest('#pack, #devpanel, #settings, #mapwrap')) zoomBy(opt('flip') ? -n : n); }, { passive: true });
-addEventListener('blur', () => { dropKeys(); if (playing && game && !game.sim.over && !game.rep) setPaused(true); });
+addEventListener('wheel', e => { const n = Math.sign(e.deltaY); if (game?.wheel.kind) { game.wheel.scroll(n); return; } if (game?.scoped || !(e.target as HTMLElement).closest('#pack, #devpanel, #settings, #mapwrap, #pcard')) zoomBy(opt('flip') ? -n : n); }, { passive: true });
+addEventListener('blur', () => {
+  dropKeys();
+  // In the frame, a click on the bar above is not going away: pause only when the whole tab has lost the keyboard.
+  if (game?.practice && parent !== window) { setTimeout(() => { if (playing && !parent.document.hasFocus()) setPaused(true); }, 200); return; }
+  if (playing && game && !game.sim.over && !game.rep) setPaused(true);
+});
 
 const canvas = $('view') as HTMLCanvasElement;
 const audio = new Audio();
@@ -139,6 +149,7 @@ const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w 
 
 class Game {
   cars: CarView;
+  practice: Practice | null;
   missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
@@ -154,7 +165,7 @@ class Game {
   setScope(on: boolean) {
     if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
     if (on === this.scoped) return;
-    this.scoped = on; document.body.classList.toggle('scoped', on);
+    this.scoped = on; document.body.classList.toggle('scoped', on); if (on) this.practice?.signal('scope');
     if (on) { const p = this.p; this.look.yaw = p.gunYaw; this.look.pitch = clamp(p.gunPitch, -0.85, 0.45); this.drift.yaw = this.drift.pitch = 0; void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
     else if (document.pointerLockElement) document.exitPointerLock();
     this.setFov();
@@ -171,10 +182,11 @@ class Game {
   }
   /** Set in co-op: our copy of the server's game. */
   rep: Replica | null; id: number; friends = new Map<number, PlayerView>();
-  constructor(seed: number, rep: Replica | null = null) {
-    this.rep = rep; this.id = rep?.id ?? 1;
-    const sim = this.sim = rep?.sim ?? new Sim(seed), { scene } = this;
+  constructor(seed: number, rep: Replica | null = null, practice: Practice | null = null) {
+    this.rep = rep; this.id = rep?.id ?? 1; this.practice = practice;
+    const sim = this.sim = rep?.sim ?? practice?.sim ?? new Sim(seed), { scene } = this;
     if (!rep) sim.addPlayer(this.id);
+    practice?.begin(this.p);
     this.pipe = new Pipeline(canvas, sim); this.cars = new CarView(scene, sim); this.missions = new MissionView(scene);
     scene.background = new THREE.Color(0x070a0e); scene.fog = new THREE.Fog(0x070a0e, 26, 60);
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
@@ -314,7 +326,7 @@ class Game {
   frame(dt: number, run: boolean) {
     if (this.slowmo && !net) dt *= 0.25;
     const { sim, p, rep } = this;
-    if (heldG >= 0 && (heldG += dt) > HOLD_G) { heldG = -1; if (canWheel()) this.wheel.open('throw', p, this.hud.throws); }
+    if (heldG >= 0 && (heldG += dt) > HOLD_G) { heldG = -1; if (canWheel()) { this.wheel.open('throw', p, this.hud.throws); if (this.wheel.kind) this.practice?.signal('throwwheel'); } }
     if (this.wheel.kind && !canWheel()) this.wheel.cancel(); this.wheel.update(p);
     this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (run) {
@@ -323,6 +335,7 @@ class Game {
         this.acc -= TICK;
         const inp = this.readInput(); this.override?.(inp);
         if (rep) rep.step(inp); else sim.step(new Map([[this.id, inp]]));
+        this.practice?.tick(inp);
         tapped.clear(); slot = -1; const eye = this.eye;
         for (const e of sim.events) {
           if (e.t === 'shot' && !e.quiet) (e.p === this.id ? this.me : this.friends.get(e.p))?.fire(big(e.weapon));
@@ -332,7 +345,7 @@ class Game {
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
           this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
-          if (e.t === 'over') setTimeout(() => showDeath(this), 1700);
+          if (e.t === 'over' && !this.practice) setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
       }
@@ -407,7 +420,8 @@ class Game {
 function setPaused(v: boolean) {
   if (v) game?.setScope(false); playing = !v; dropKeys(); tapped.clear(); if (!v) menu.close();
   document.body.classList.toggle('playing', playing);
-  $('menu').classList.toggle('show', v); if (game) game.panels.closeAll(); $('start').textContent = game && game.sim.tick > 5 ? 'Resume' : 'Start';
+  $('menu').classList.toggle('show', v); if (game) game.panels.closeAll(); $('start').textContent = game && (game.practice || game.sim.tick > 5) ? 'Resume' : 'Start';
+  if (game && !game.rep && !game.practice && game.sim.tick > 5) document.body.classList.add('begun'); // a run is going: no practice from its pause menu
 }
 function showDeath(g: Game) {
   if (g !== game || g.ended) return; g.ended = true; const secs = g.rep ? g.rep.clock * TICK : g.sim.time;
@@ -429,6 +443,7 @@ settings.onChange(id => {
   if (id === 'keys') relabel(); else if (id === 'hud' || id === 'fps') pageLook(); else if (SETTINGS[id].tab === 'sound') audio.levels(); else if (SETTINGS[id].tab === 'graphics') game?.graphics();
 });
 relabel(); pageLook();
+addEventListener('storage', e => settings.sync(e.key, e.newValue)); // changed in the practice frame, or in the menu behind it
 menu.onTry = id => audio.sample(id);
 $('setbtn').addEventListener('click', () => { audio.start(); menu.show(); });
 // Dev tools for the settings: these only touch this computer, so they skip the simulation.
@@ -454,15 +469,33 @@ $('seed').addEventListener('keydown', e => { if (e.key === 'Enter') $('regen').c
 addEventListener('resize', () => game?.resize());
 
 await RAPIER.init();
-// The camp lobby: your survivor and squad behind the menu, the locker on the right.
-const camp = new Camp($('lobbycv') as HTMLCanvasElement, $('camptags'), $('menu'));
-const locker = new Locker($('locker'), look => { camp.wear(look); game?.me.wear(look); net?.send({ t: 'look', look }); }, on => net?.ready(on));
-camp.wear(locker.look);
+// The camp lobby: your survivor and squad behind the menu, the locker on the right. Practice has no camp (one WebGL context less).
+const camp: Camp | null = practiceMode ? null : new Camp($('lobbycv') as HTMLCanvasElement, $('camptags'), $('menu'));
+const locker = new Locker($('locker'), look => { camp?.wear(look); game?.me.wear(look); net?.send({ t: 'look', look }); }, on => net?.ready(on));
+camp?.wear(locker.look);
+// Practice opened over the menu. This page keeps the lobby; it goes quiet and draws nothing until the frame is gone.
+const practiceHost = new PracticeHost(isCoop, { ready: on => net?.ready(on), opened: () => { dropKeys(); void audio.ctx?.suspend(); }, closed: () => { void audio.ctx?.resume(); } });
+const openPractice = (m: PracticeMode) => { if (!document.body.matches('.ingame, .begun')) practiceHost.open(m); };
+$('tutbtn').addEventListener('click', () => openPractice('tutorial'));
+$('rangebtn').addEventListener('click', () => openPractice('range'));
+let pov: PracticeScreen | null = null;
 const hello = (g: Game) => { $('world').textContent = String(g.sim.map.seed); $('start').removeAttribute('disabled'); $('start').textContent = 'Start'; };
-if (isCoop) {
+if (practiceMode) {
+  const practice = new Practice(practiceMode), framed = parent !== window;
+  game = new Game(practice.sim.map.seed, null, practice); hello(game); document.body.classList.add('practice'); introDone = true;
+  const switchTo = (to: PracticeMode) => { playing = false; history.replaceState(null, '', `#practice=${to}`); location.reload(); };
+  const leave = () => { playing = false; if (framed) parent.postMessage({ holdout: 'practice', t: 'leave' }, location.origin); else location.href = location.pathname; };
+  pov = new PracticeScreen(practice, { switchTo, leave });
+  settings.onChange(id => { if (id === 'keys') pov!.refresh(); });
+  const other: PracticeMode = practiceMode === 'range' ? 'tutorial' : 'range';
+  $('pswitch').textContent = other === 'range' ? 'Shooting range' : 'Tutorial'; $('pswitch').addEventListener('click', () => switchTo(other)); $('pleave').addEventListener('click', leave);
+  addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start());
+  setPaused(false); window.focus();
+} else if (isCoop) {
   let rep: Replica | null = null;
   net = new Connection({
     start(seed, id, fresh) {
+      practiceHost.close(); document.body.classList.add('begun'); // before the world is built, so the yard's GPU memory is free
       menu.close();
       rep = new Replica(seed, id, net!.send);
       if (!fresh) { net!.send({ t: 'ready' }); return; } // joining a running game: straight in
@@ -477,10 +510,10 @@ if (isCoop) {
       setPaused(false); if (rep!.sim.over) showDeath(g);
     },
     snapshot(b) { rep?.receive(b); },
-    seats(s, go, live) { camp.squad(s, net!.you); locker.squad(s, net!.you, go, live); if (game) for (const x of s) game.friends.get(x.id)?.wear(x.look); },
-    lost(text) { if (game) game.hud.banner(text, ''); },
+    seats(s, go, live) { camp?.squad(s, net!.you); locker.squad(s, net!.you, go, live); practiceHost.squad(s, net!.you, go, live); if (game) for (const x of s) game.friends.get(x.id)?.wear(x.look); },
+    lost(text) { practiceHost.close(); if (game) game.hud.banner(text, ''); },
   });
-  addEventListener('pointerdown', () => audio.start()); addEventListener('keydown', () => audio.start()); // browsers want a click before any sound
+  const wake = () => { if (!practiceHost.isOpen) audio.start(); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake); // browsers want a click before any sound
 } else {
   // #seed= plays that world once (Play again, New world); a plain reload after that is a new random world.
   const asked = Number(/seed=(\d+)/.exec(location.hash)?.[1]); if (asked) history.replaceState(null, '', location.pathname);
@@ -488,7 +521,7 @@ if (isCoop) {
   setPaused(true);
 }
 $('introbtn').addEventListener('click', () => { void playIntro(); });
-void loadMotion('motion.bin');
+void loadMotion('motion.bin', practiceMode ? 'force-cache' : 'default'); // practice takes the copy the menu already fetched: it is big, and comes over the host's own line
 (window as any).holdout = { camp, get game() { return game; }, get net() { return net; }, play: () => setPaused(false), mouse, held, settings, audio };
 
 let last = performance.now(), due = 0, drawn = 0, fpsT = 0;
@@ -498,12 +531,13 @@ function loop(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   drawn++; if (now - fpsT >= 500) { if (opt('fps')) $('fpsno').textContent = `${Math.round(drawn * 1000 / (now - fpsT))} fps`; fpsT = now; drawn = 0; }
   // Before the run starts the menu sits over the camp instead of the world.
-  const lobby = $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
+  const lobby = !practiceMode && $('menu').classList.contains('show') && !document.body.classList.contains('ingame') && !(game && !game.rep && game.sim.tick > 5);
   document.body.classList.toggle('lobby', lobby);
-  if (lobby) { camp.frame(dt); return; }
+  if (lobby) { if (!practiceHost.isOpen) camp?.frame(dt); return; }
   const g = game; if (!g || (g.rep && !g.rep.live)) return;
   // After death the world keeps moving behind the results.
   g.frame(dt, playing || g.sim.over || !!g.rep);
+  pov?.update(gunOf(g.p).def.id, g.cam, g.p, g.panels.map);
 }
 requestAnimationFrame(loop);
-addEventListener('hashchange', () => { sessionStorage.removeItem('holdout.in'); location.reload(); }); // a seed typed into the address bar
+addEventListener('hashchange', () => { if (!practiceMode) sessionStorage.removeItem('holdout.in'); location.reload(); }); // a seed typed into the address bar; the practice frame shares the menu's session, so it leaves the seat alone

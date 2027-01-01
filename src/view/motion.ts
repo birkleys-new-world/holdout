@@ -62,7 +62,7 @@ export function readMotion(buf: ArrayBuffer) {
   const pick = (names: string[], also: string[] = []) => { const a = head.clips.filter(c => names.includes(c.set)), b = head.clips.filter(c => also.includes(c.set)); return new Set(raw, head.ch, head.fps, [...a, ...b], [...a.map(() => false), ...b.map(() => true)]); };
   readLying(head.lying); sets = { up: pick(['up', 'run'], ['run']), low: pick(['low']), limpL: pick(['limp']), limpR: pick([], ['limp']) };
 }
-export async function loadMotion(url: string) { try { const r = await fetch(url); if (r.ok) readMotion(await r.arrayBuffer()); } catch { /* the simple walk does until next time */ } }
+export async function loadMotion(url: string, cache: RequestCache = 'default') { try { const r = await fetch(url, { cache }); if (r.ok) readMotion(await r.arrayBuffer()); } catch { /* the simple walk does until next time */ } }
 
 /** One foot as it stands in the world. */
 interface Sole { /** ball of the foot */ p: Vector3; yaw: number; down: boolean; /** what is left of the jump from where it was to where the recording has it */ off: Vector3; offV: Vector3; /** where the recording has it, last time */ at: Vector3; offYaw: number; /** a step of its own, 0..1, to get back under the body */ step: number; ax: number; az: number; ayaw: number;
