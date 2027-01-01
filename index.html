@@ -91,6 +91,9 @@
   button { font: inherit; font-size: 20px; font-weight: 600; padding: 12px 34px; background: var(--amber); color: #17130a; border: 0; border-radius: 3px; cursor: pointer; } button:hover { background: #ffc877; } button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; } button:disabled { opacity: .5; }
   .keys { margin-top: 34px; display: grid; grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); gap: 7px 26px; color: #c9c5b5; font-size: 14.5px; }
   #team { display: grid; gap: 7px; width: 170px; } #team div { font-size: 14.5px; } #team b { font-weight: 600; } #team span { float: right; color: var(--dim); } #team span.bad { color: var(--red); font-weight: 600; } #team i { display: block; height: 3px; background: #000a; margin-top: 3px; } #team u { display: block; height: 100%; background: currentColor; }
+  /* Same wifi: the host's switch in the lobby, and the games found. */
+  #lan { margin: 18px 0; } #lan label { display: inline-flex; gap: 9px; align-items: center; cursor: pointer; } #lan input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--amber); } #lan small { display: block; color: var(--dim); font-size: 14px; margin-top: 8px; } #lan .row { margin-top: 6px; flex-wrap: nowrap; } #lan .row input { width: min(430px, 60vw); min-width: 0; } #lan .row button { flex: none; }
+  #lanbox { margin-top: 22px; max-width: 520px; } .inner > #lanbox:first-child { margin: 0 0 26px; } #lanbox h2 { font-size: 18px; font-weight: 600; color: var(--amber); margin: 0 0 8px; } #langames { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } #langames li { display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 12px; background: #0009; border: 1px solid #2c2f26; border-radius: 3px; min-height: 46px; } #langames b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } #langames small, #langames em { color: var(--dim); font-size: 14px; font-style: normal; white-space: nowrap; } #langames button { padding: 5px 18px; }
   .c1 { color: #f0b35a; } .c2 { color: #7fbde0; } .c3 { color: #9ccf74; } .c4 { color: #e29ac9; }
   #watching { position: absolute; left: 0; right: 0; bottom: 26%; text-align: center; font-size: 18px; } #watching small { display: block; font-size: 14.5px; color: var(--dim); margin-top: 4px; }
   .coop .solo { display: none !important; } #coop { display: none; } .coop #coop { display: block; } body:not(.joined) .in, body:not(.host) .hosting, .ingame .pre { display: none !important; } .coop:not(.ingame) #start { display: none; }
@@ -178,6 +181,7 @@
     <div class="row pre"><input id="name" placeholder="Your name" maxlength="16" autocomplete="off" spellcheck="false"><button id="joinbtn" class="second">Join</button></div>
     <ul id="seats" class="in"></ul>
     <div id="share" class="in hosting"><div class="row"><input id="sharelink" readonly><button id="copy" class="second">Copy link</button></div><span id="sharenote"></span></div>
+    <div id="lan" class="in hosting" hidden><label><input id="lanon" type="checkbox"> Play on this wifi</label><div id="lanbody"></div></div>
     <div class="row in hosting pre"><button id="go">Start game</button><input id="coseed" placeholder="Seed, or blank for random" maxlength="24" autocomplete="off" spellcheck="false"></div>
     <p id="costatus" class="pre"></p>
   </section>
@@ -185,6 +189,7 @@
   <div id="practicerow" class="row"><button id="tutbtn" class="second">Tutorial</button><button id="rangebtn" class="second">Shooting range</button><span>New here? The tutorial walks you through the keys. It is optional and you can leave any time.</span></div>
   <div id="pmenu" class="row"><button id="pswitch" class="second"></button><button id="pleave" class="second">Leave</button></div>
   <div class="row solo"><span>World <b id="world"></b></span><input id="seed" placeholder="Seed, or blank for random" maxlength="24" autocomplete="off" spellcheck="false"><button id="regen" class="second">New world</button></div>
+  <section id="lanbox" hidden><h2>Local games</h2><ul id="langames"></ul></section>
   <div class="keys">
     <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Move</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>C</kbd>Crouch</span><span><kbd>Z</kbd>Prone</span><span><kbd>X</kbd>Slow walk</span><span><kbd>Alt</kbd><kbd>A</kbd><kbd>D</kbd>Lean</span><span><kbd>Space</kbd>Vault fence or window</span>
     <span><kbd>LMB</kbd>Fire</span><span><kbd>RMB</kbd>Shoulder weapon</span><span><kbd>MMB</kbd>Aim down at the ground, on or off</span><span><kbd>R</kbd>Reload, keep magazine</span><span><kbd>R</kbd><kbd>R</kbd>Speed reload, drop it</span>
