@@ -1,14 +1,18 @@
 // The desktop app. It shows the home screen, runs the host's server (server/main.ts) in its own process so the world never
-// shares a thread with the window, and shows games in a locked-down window. Game pages can come from other people's PCs.
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess } from 'electron';
+// shares a thread with the window, and shows games in a locked-down window. Game pages can come from other people's PCs. It updates itself
+// from GitHub releases (update.ts).
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess } from 'electron';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import * as originalFs from 'original-fs'; // Electron's own fs treats app.asar as a folder, which breaks copying and renaming it
 import { Lan } from '../../server/lan.ts';
 import type { Room } from '../../src/net/room.ts';
 import { choosePort, findTunnel, gameUrl, joinLink, mayHave, parseArgs, PORT, softwareDrawing } from './rules.ts';
+import { applyUpdate, confirm, describe, fetchUpdate, handOver, logger, makeGate, netGet, parseApply, paths, remove, sources, staged, startup, testFeed, type Env, type NetRequest, type Proc, type State } from './update.ts';
 
 const SMOKE = parseArgs(process.argv).smoke, ROOT = app.getAppPath();
 // The home screen has its own address. With file:// pages stripped of their extra powers (see the fuses in build.ts) Electron can't open
@@ -21,6 +25,46 @@ let server: UtilityProcess | null = null, stopping: Promise<void> = Promise.reso
 const errors: string[] = [];
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const redact = (s: string) => s.replace(/(#host=)[\w-]+/g, '$1...');
+
+// --- updates ---
+// Only the packed app updates. Its folder is the one the exe is in. The log is in the real userData, also for the apply mode below.
+const FOLDER = dirname(process.execPath), APPLY = app.isPackaged ? parseApply(process.argv, FOLDER, process.pid) : null, UPDATES = app.isPackaged && !SMOKE && !APPLY;
+// Another release feed and the test switches work only together, for tools/updatecheck.ts, and are handed on through a restart.
+const FEED = testFeed(process.argv), TEST = FEED ? process.argv.filter(a => a.startsWith('--update-')) : [];
+const env: Env = { fs: originalFs, clock: { now: Date.now, setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t as NodeJS.Timeout) }, log: logger(originalFs, join(app.getPath('userData'), 'update.log')) };
+const proc: Proc = {
+  alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } },
+  spawn(exe, args, cwd) {
+    let gone = false; const c = spawn(exe, args, { cwd, detached: true, stdio: 'ignore' });
+    c.on('error', e => { gone = true; env.log(`could not start: ${e.message}`); }); c.on('exit', () => { gone = true; }); c.unref();
+    return { pid: c.pid, exited: () => gone, kill: () => void c.kill() };
+  },
+};
+const gate = makeGate();
+let update: State = { is: 'idle' }, checked = false, loaded = false, clicked = false;
+/** Once per start. */
+function checkForUpdate() {
+  if (checked || !UPDATES) return; checked = true;
+  const src = sources(FEED);
+  void fetchUpdate(env, { get: netGet(o => net.request(o) as unknown as NetRequest, src.allow), src, target: FOLDER, current: app.getVersion(), gate, on: s => { update = s; } });
+}
+/** The home screen's first question about updates means it really loaded. */
+function homeLoaded() {
+  if (loaded || !UPDATES) return; loaded = true;
+  if (TEST.includes('--update-test-no-ok') && process.argv.includes('--holdout-updated')) return; // the test's version that never comes up
+  env.log(`home screen loaded, version ${app.getVersion()}`);
+  void confirm(env, proc, FOLDER, app.getVersion()).catch(e => env.log(`after update: ${e instanceof Error ? e.message : e}`)).then(checkForUpdate);
+}
+/** 'Restart and update'. The staged files are checked again first. */
+async function applyNow() {
+  if (!UPDATES || busy || update.is !== 'ready') return; busy = true;
+  const version = update.version;
+  try {
+    await stopServer();
+    if (await staged(env, paths(FOLDER), app.getVersion()) && await handOver(env, proc, { target: FOLDER, self: process.pid, args: TEST })) { quitting = true; app.quit(); return; }
+    await remove(originalFs, paths(FOLDER).ready); update = { is: 'broken', version };
+  } catch (e) { env.log(`apply: ${e instanceof Error ? e.message : e}`); update = { is: 'broken', version }; } finally { if (!quitting) busy = false; }
+}
 
 // --- graphics ---
 // Laptops with two graphics chips: use the fast one (listed in Electron's command line switches).
@@ -79,7 +123,7 @@ function makeWindow(home: boolean) {
     width: 1280, height: 800, ...old?.getNormalBounds(), backgroundColor: '#07090b', title: home ? 'Holdout' : 'Holdout - Ctrl+Shift+Home: home screen, F11: full screen',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false, preload: home ? join(ROOT, 'preload.cjs') : undefined },
   });
-  atHome = home;
+  atHome = home; gate.set(home); // no downloading while a game is on: lag
   if (full) w.setFullScreen(true); else if (big) w.maximize();
   w.on('page-title-updated', e => e.preventDefault());
   w.on('closed', () => { if (win === w) win = null; });
@@ -147,6 +191,12 @@ handle('state', renderer => {
   const r = typeof renderer === 'string' ? renderer.slice(0, 300) : '', status = app.getGPUFeatureStatus();
   return { version: app.getVersion(), tunnel: !!tunnel(), notice, software: softwareDrawing(r) || /software|unavailable/.test(String(status.webgl2)) };
 });
+handle('update', () => {
+  homeLoaded();
+  if (TEST.includes('--update-click') && update.is === 'ready' && !clicked) { clicked = true; setTimeout(() => void win?.webContents.executeJavaScript('document.getElementById("apply").click()', true), 1500); }
+  return { text: describe(update, gate.paused), ready: update.is === 'ready' };
+});
+handle('apply', () => void applyNow());
 handle('games', () => games().map(g => ({ id: `${g.ip}:${g.port}`, name: g.name, info: `${g.players}/${g.max} players, ${g.playing ? 'playing' : 'in the lobby'}` })));
 handle('host', () => void play('host'));
 handle('solo', () => void play('solo'));
@@ -195,7 +245,13 @@ async function smoke() {
 
 // --- the app ---
 if (SMOKE) app.setPath('userData', mkdtempSync(join(tmpdir(), 'holdout-smoke-')));
-if (!app.requestSingleInstanceLock()) app.exit(SMOKE ? 1 : 0);
+if (APPLY) {
+  // Swapping the new version in: no window, no server, no single instance lock, and a userData of its own.
+  app.setPath('userData', mkdtempSync(join(tmpdir(), 'holdout-update-')));
+  if ('error' in APPLY) { env.log(APPLY.error); app.exit(1); }
+  else void applyUpdate(env, proc, { ...APPLY, self: process.pid, version: app.getVersion(), args: TEST }).then(r => app.exit(r === 'ok' ? 0 : 1), e => { env.log(`apply: ${e instanceof Error ? e.message : e}`); app.exit(1); });
+}
+else if (!app.requestSingleInstanceLock()) app.exit(SMOKE ? 1 : 0);
 else {
   Menu.setApplicationMenu(null);
   app.userAgentFallback = `${app.userAgentFallback} HoldoutDesktop/${app.getVersion()}`;
@@ -206,6 +262,13 @@ else {
   // The server process ends with this one, and on Windows its tunnel program ends with it (Node keeps children in a job that closes).
   process.on('uncaughtException', e => { console.error(redact(String(e.stack ?? e))); server?.kill(); app.exit(1); });
   void app.whenReady().then(async () => {
+    if (UPDATES) {
+      // A downloaded version is applied before the home screen opens; an interrupted update is finished or left to run.
+      const updated = process.argv.includes('--holdout-updated');
+      const next = await startup(env, proc, { target: FOLDER, current: app.getVersion(), updated }).catch(e => { env.log(`startup: ${e instanceof Error ? e.message : e}`); return 'run' as const; });
+      if (next === 'exit' || (next === 'apply' && await handOver(env, proc, { target: FOLDER, self: process.pid, args: TEST }))) { app.exit(0); return; }
+      if (!updated) setTimeout(checkForUpdate, 30_000); // in case the home screen never asks
+    }
     protocol.handle('holdout-app', req => { const page = Object.hasOwn(PAGES, bare(req.url)) ? PAGES[bare(req.url)] : null; return page ? new Response(readFileSync(join(ROOT, page[0])), { headers: { 'content-type': page[1] } }) : new Response(null, { status: 404 }); });
     session.defaultSession.setPermissionRequestHandler((_c, permission, done, details) => done(mayHave(permission, details.requestingUrl)));
     session.defaultSession.setPermissionCheckHandler((_c, permission, origin, details) => mayHave(permission, details.requestingUrl ?? origin));

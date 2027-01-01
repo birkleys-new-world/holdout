@@ -13,10 +13,13 @@ import { crc32, deflateSync } from 'node:zlib';
 import { build } from 'rolldown';
 import { unshippable } from './src/rules.ts';
 
-const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOT = join(HERE, '..'), OUT = join(HERE, 'out'), STAGE = join(OUT, 'stage');
+// HOLDOUT_TEST_VERSION is for the update test only: a second pack with that version, in a folder of its own.
+const TEST = process.env.HOLDOUT_TEST_VERSION;
+if (TEST && !/^\d+\.\d+\.\d+$/.test(TEST)) throw new Error('HOLDOUT_TEST_VERSION must look like 9.0.0');
+const HERE = fileURLToPath(new URL('.', import.meta.url)), ROOT = join(HERE, '..'), OUT = join(HERE, TEST ? 'out-test' : 'out'), STAGE = join(OUT, 'stage');
 const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
 // The version lives in the game's package.json and nowhere else.
-const version: string = read(join(ROOT, 'package.json')).version, electronVersion: string = read(join(HERE, 'package.json')).devDependencies.electron;
+const version: string = TEST || read(join(ROOT, 'package.json')).version, electronVersion: string = read(join(HERE, 'package.json')).devDependencies.electron;
 
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(STAGE, { recursive: true });
 execFileSync(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], { cwd: ROOT, stdio: 'inherit' });
@@ -25,7 +28,7 @@ cpSync(join(ROOT, 'dist'), join(STAGE, 'dist'), { recursive: true, filter: from 
 // node_modules is not shipped, so each program becomes one file. ws works without its two optional speed-ups.
 for (const [input, file] of [[join(ROOT, 'server/main.ts'), 'server.mjs'], [join(HERE, 'src/main.ts'), 'main.mjs']])
   // The app only wants a few constants from the game's protocol: without moduleSideEffects the whole simulation and its physics come along.
-  await build({ input, platform: 'node', external: ['electron', 'bufferutil', 'utf-8-validate'], treeshake: file === 'main.mjs' ? { moduleSideEffects: false } : true, output: { file: join(STAGE, file), format: 'esm' }, logLevel: 'warn' });
+  await build({ input, platform: 'node', external: ['electron', 'original-fs', 'bufferutil', 'utf-8-validate'], treeshake: file === 'main.mjs' ? { moduleSideEffects: false } : true, output: { file: join(STAGE, file), format: 'esm' }, logLevel: 'warn' });
 for (const f of ['preload.cjs', 'home.html', 'home.js']) cpSync(join(HERE, 'src', f), join(STAGE, f));
 writeFileSync(join(STAGE, 'package.json'), JSON.stringify({ name: 'holdout', productName: 'Holdout', version, type: 'module', main: 'main.mjs' }, null, 2));
 

@@ -8,6 +8,7 @@
 
   $('host').addEventListener('click', () => { $('notice').textContent = 'Starting'; void app.host(); });
   $('solo').addEventListener('click', () => { $('notice').textContent = 'Starting'; void app.solo(); });
+  $('apply').addEventListener('click', () => { $('apply').disabled = true; $('updatetext').textContent = 'Restarting to update'; void app.apply(); });
   $('joinform').addEventListener('submit', async e => {
     e.preventDefault();
     if (!await app.join($('link').value)) $('linkerror').textContent = 'That is not a Holdout link. It looks like https://some-words.trycloudflare.com/#join=... or, on this wifi, 192.168.1.20:5200.';
@@ -36,4 +37,12 @@
   };
   document.body.dataset.renderer = renderer; document.body.dataset.ready = '1';
   void poll();
+
+  let last = '';
+  const updates = async () => {
+    const u = await app.update(), key = JSON.stringify(u);
+    if (key !== last) { last = key; $('updatetext').textContent = u.text; $('update').classList.toggle('ready', u.ready); $('apply').hidden = !u.ready; $('apply').disabled = false; }
+    setTimeout(updates, 1000);
+  };
+  void updates();
 })();
