@@ -100,10 +100,10 @@ export function shell(o: Hat) {
 /** The band round an older one, for leaves and cigarettes. */
 export function helmetBand() { const g = new THREE.CylinderGeometry(0.1285, 0.1305, 0.02, 28, 1, true); g.scale(1.02, 1, 1.14); return g.translate(0, 0.058, -0.008); }
 /** Everything screwed and stuck to a modern helmet: rails, mount, patches, a light and the battery box at the back. */
-export function helmetKit(P: Part, p: Paint, high: boolean) {
-  const t = trim(p, 0.8), rail = high ? 0.052 : 0.036;
+export function helmetKit(P: Part, p: Paint, high: boolean, bearded = false) {
+  const t = trim(p, 0.8), rail = high ? 0.052 : 0.036, chin = bearded ? -0.163 : -0.144;
   for (const s of [-1, 1]) { P.raw(at(pad(0.13, 0.024, 0.014, { nx: 4, ny: 1 }), s * 0.127, rail, -0.012, s * H), DARK).raw(new THREE.BoxGeometry(0.012, 0.012, 0.05).translate(s * 0.133, rail + 0.004, 0.03), 0x2e3032).raw(at(pad(0.075, 0.05, 0.004, { nx: 3, ny: 2 }), s * 0.104, 0.118, -0.02, s * H, -0.75), t);
-    P.raw(tube([[s * 0.118, rail - 0.01, 0.035], [s * 0.097, -0.045, 0.045], [s * 0.05, -0.112, 0.055], [0, -0.124, 0.062]], 0.0052), DARK).raw(tube([[s * 0.118, rail - 0.01, -0.05], [s * 0.102, -0.04, -0.01], [s * 0.075, -0.09, 0.04]], 0.005), DARK); }
+    P.raw(tube([[s * 0.118, rail - 0.01, 0.035], [s * 0.097, -0.045, 0.045], [s * 0.055, chin + 0.018, 0.062], [0, chin, 0.068]], 0.0052), DARK).raw(tube([[s * 0.118, rail - 0.01, -0.05], [s * 0.102, -0.04, -0.01], [s * 0.075, -0.09, 0.04]], 0.005), DARK); }
   P.raw(new THREE.BoxGeometry(0.02, 0.02, 0.055).rotateY(0.1).translate(0.142, rail + 0.018, 0.05), DARK).raw(new THREE.BoxGeometry(0.05, 0.045, 0.016).rotateX(-0.28).translate(0, 0.088, 0.134), DARK).raw(at(pad(0.085, 0.055, 0.004, { nx: 3, ny: 2 }), 0, 0.162, -0.005, 0, -H), t);
   P.raw(at(pad(0.09, 0.062, 0.034, { puff: 0.006 }), 0, 0.06, -0.158, Math.PI), trim(p, 0.66)).raw(new THREE.BoxGeometry(0.026, 0.016, 0.03).translate(0.0, 0.158, -0.07), 0x33362f); // batteries, and a strobe on top
 }

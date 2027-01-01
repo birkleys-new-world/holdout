@@ -2,6 +2,7 @@
 // Geometry only, so tests can build every item in Node; camo textures are made lazily in the browser.
 import * as THREE from 'three';
 import { camoOf, resolveLook, type Item } from '../sim/cosmetics.ts';
+import { brim as hatBrim, crown, facepiece, HATS, rimOf, skull, SNUG } from './body.ts';
 import { backpack, backPanel, beltKit, cargo, carrier, headset, helmetBand, helmetKit, holster, kneePad, magPouch, nightVision, shell, trim } from './armor.ts';
 import { Kit } from './geo.ts';
 
@@ -56,7 +57,7 @@ const shade = (c: number, f: number) => new THREE.Color(c).multiplyScalar(f).get
 const col = (it: Item) => it.color ?? 0x555555;
 
 /** Helmets, and how close they sit round the skull. */
-const HARD = new Set(['ssh40', 'ssh68', 'm1', 'pasgt', 'mich', 'fast', 'dome', 'mk6', 'brodie', 'altyn', 'protec']), SNUG = 0.915;
+const HARD = new Set(['ssh40', 'ssh68', 'm1', 'pasgt', 'mich', 'fast', 'dome', 'mk6', 'brodie', 'altyn', 'protec']);
 // --- head (part 0). Frame: skull about ±0.09 x, ±0.115 y, ±0.1 z; the face looks down +z; the wearer's left is +x.
 export function head(P: Part, L: Record<string, Item>) {
   const skin = col(L.skin), h = L.head, f = L.face, e = L.eyes;
@@ -64,7 +65,7 @@ export function head(P: Part, L: Record<string, Item>) {
   
   
   // face
-  const fp = (c: number) => P.round(0.17, 0.16, 0.07, 0.03, 0, -0.012, 0.08, c);
+  const fp = (c: number) => P.raw(facepiece(), c);
   const eyes = (r: number, glass = GLASS, y = 0.022, x = 0.04) => { for (const s of [-1, 1]) P.cyl(r + 0.008, r + 0.008, 0.02, s * x, y, 0.118, DARK, H).cyl(r, r, 0.022, s * x, y, 0.12, glass, H); };
   const can = (x: number, y: number, z: number, ry: number, r = 0.04, len = 0.06) => P.cyl(r, r * 1.08, len, x, y, z, 0x3c3e3a, H, ry).cyl(r * 0.7, r * 0.7, len + 0.004, x, y, z, 0x2a2c2a, H, ry);
   if (!['stubble', 'beard', 'paint', 'balaclava', 'shemagh', 'bandana', 'skull'].includes(f.shape)) switch (f.shape) {
@@ -76,35 +77,40 @@ export function head(P: Part, L: Record<string, Item>) {
       for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) P.box(0.012, 0.012, 0.004, -0.075 + i * 0.03 + (j % 2) * 0.015, -0.1 + j * 0.028, 0.108 - j * 0.002, f.color2!); break;
     case 'bandana': P.round(0.192, 0.085, 0.212, 0.03, 0, -0.065, 0.003, col(f)).box(0.09, 0.06, 0.012, 0, -0.11, 0.1, col(f), -0.2, PI / 4, 0); break;
     case 'skull': P.round(0.192, 0.1, 0.212, 0.035, 0, -0.07, 0.003, col(f)); for (let i = 0; i < 5; i++) P.box(0.014, 0.03, 0.006, -0.04 + i * 0.02, -0.06, 0.109, f.color2!); P.box(0.03, 0.018, 0.006, 0, -0.03, 0.109, f.color2!).box(0.11, 0.01, 0.006, 0, -0.085, 0.109, f.color2!); break;
-    case 'gp5': P.round(0.2, 0.25, 0.218, 0.08, 0, 0, 0, col(f)); eyes(0.026, 0x9fc6d8); P.cyl(0.026, 0.03, 0.04, 0, -0.06, 0.12, 0x4a4f44, H).cyl(0.045, 0.045, 0.09, 0, -0.1, 0.16, 0x5b6450, H - 0.6); break;
+    case 'gp5': eyes(0.026, 0x9fc6d8); P.cyl(0.026, 0.03, 0.04, 0, -0.06, 0.12, 0x4a4f44, H).cyl(0.045, 0.045, 0.09, 0, -0.1, 0.16, 0x5b6450, H - 0.6); break;
     case 'pmk': fp(col(f)); eyes(0.022); can(0.095, -0.05, 0.05, 1.1); P.box(0.05, 0.04, 0.03, 0, -0.06, 0.12, DARK); break;
     case 'm17': fp(col(f)); eyes(0.028); P.round(0.05, 0.07, 0.05, 0.02, 0.07, -0.05, 0.09, DARK).round(0.05, 0.07, 0.05, 0.02, -0.07, -0.05, 0.09, DARK).box(0.04, 0.035, 0.03, 0, -0.065, 0.12, DARK); break;
     case 'm50': fp(col(f)); P.box(0.13, 0.055, 0.012, 0, 0.022, 0.118, GLASS).box(0.03, 0.03, 0.03, 0, -0.06, 0.12, DARK); can(0.095, -0.055, 0.06, 1.25, 0.035, 0.05); can(-0.095, -0.055, 0.06, -1.25, 0.035, 0.05); break;
     case 's10': fp(col(f)); eyes(0.024); can(0.09, -0.06, 0.07, 0.9); P.box(0.04, 0.04, 0.03, 0, -0.06, 0.12, DARK); break;
-    case 's6': P.round(0.196, 0.24, 0.214, 0.08, 0, -0.005, 0, 0x1a1a1c); fp(col(f)); eyes(0.024, 0x6a7e88); can(0.09, -0.06, 0.07, 0.9); break;
+    case 's6': fp(col(f)); eyes(0.024, 0x6a7e88); can(0.09, -0.06, 0.07, 0.9); break;
   }
   // headgear
   const brim = (r: number, y: number, p: Paint) => P.cyl(r, r, 0.012, 0, y, 0, p, 0, 0, 0, 20);
+  // soft hats follow the skull from their rim (HATS, body.ts) up; hair is pressed flat under the same line
+  const rim = rimOf(h.shape)!, out = hooded ? 0.004 : 0, soft = (off: number, p: Paint, more?: (a: number, y: number) => number) => P.raw(crown(rim, (a, y) => off + out + (more?.(a, y) ?? 0)), p);
+  const band = (off: number, high: number, p: Paint) => P.raw(crown(rim, () => off + out, { high }), p);
+  /** Something small pinned to the front or back of a hat, `up` from the rim. */
+  const pin = (a: number, up: number, off: number, w: number, hi: number, d: number, p: Paint, rx = 0) => { const at = skull(a, rim(a) + up, off + out); return P.box(w, hi, d, at[0], at[1], at[2], p, rx, a); };
   const hard = HARD.has(h.shape), hat = () => { switch (h.shape) {
-    case 'ssh40': P.raw(shell({ brow: 0.035, ear: -0.012, nape: -0.02, flare: 0.012 }), h); break;
-    case 'ssh68': P.raw(shell({ brow: 0.03, ear: 0.0, nape: -0.012, flare: 0.024, r: 0.126 }), h); break;
+    case 'ssh40': P.raw(shell({ ...HATS.ssh40, flare: 0.012 }), h); break;
+    case 'ssh68': P.raw(shell({ ...HATS.ssh68, flare: 0.024, r: 0.126 }), h); break;
     case 'm1': P.dome(0.128, 1.57, 0, 0.03, -0.005, h, 1, 0.95); brim(0.15, 0.028, h); if (h.camo) for (let i = 0; i < 6; i++) P.box(0.012, 0.012, 0.012, Math.sin(i) * 0.09, 0.12 + (i % 3) * 0.012, Math.cos(i) * 0.08, 0x3a4228); break;
-    case 'pasgt': P.raw(shell({ brow: 0.032, ear: -0.028, nape: -0.05, r: 0.133, tall: 0.122, flare: 0.014 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
-    case 'mich': P.raw(shell({ brow: 0.042, ear: 0.006, nape: -0.04, r: 0.132 }), h); helmetKit(P, h, false); break;
-    case 'fast': P.raw(shell({ brow: 0.044, ear: 0.046, nape: -0.036, r: 0.132 }), h); helmetKit(P, h, true); break;
-    case 'dome': P.raw(shell({ brow: 0.036, ear: -0.018, nape: -0.036, r: 0.13 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
-    case 'mk6': P.raw(shell({ brow: 0.036, ear: 0.0, nape: -0.035, r: 0.132, tall: 0.124, flare: 0.008 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
+    case 'pasgt': P.raw(shell({ ...HATS.pasgt, r: 0.133, tall: 0.122, flare: 0.014 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
+    case 'mich': P.raw(shell({ ...HATS.mich, r: 0.132 }), h); helmetKit(P, h, false, f.shape === 'beard'); break;
+    case 'fast': P.raw(shell({ ...HATS.fast, r: 0.132 }), h); helmetKit(P, h, true, f.shape === 'beard'); break;
+    case 'dome': P.raw(shell({ ...HATS.dome, r: 0.13 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
+    case 'mk6': P.raw(shell({ ...HATS.mk6, r: 0.132, tall: 0.124, flare: 0.008 }), h).raw(helmetBand(), shade(trim(h), 0.8)); break;
     case 'brodie': P.dome(0.12, 1.15, 0, 0.04, 0, h, 1, 1); brim(0.175, 0.088, h); break;
     case 'altyn': P.dome(0.136, 1.95, 0, 0.022, -0.005, h, 1, 0.95).box(0.2, 0.15, 0.016, 0, -0.01, 0.142, 0x3a4436).box(0.13, 0.02, 0.02, 0, 0.02, 0.152, LENS).box(0.21, 0.02, 0.03, 0, 0.068, 0.14, shade(col(h), 0.8)); break;
     case 'protec': P.dome(0.125, 1.42, 0, 0.042, -0.005, h, 1, 0.95); for (let i = -1; i <= 1; i++) P.box(0.012, 0.004, 0.05, i * 0.035, 0.165, 0.02, 0x111111); break;
-    case 'boonie': P.cyl(0.1, 0.108, 0.085, 0, 0.11, -0.004, h, 0, 0, 0, 16).cyl(0.11, 0.11, 0.02, 0, 0.08, -0.004, shade(typeof h.color === 'number' ? h.color : 0x666655, 0.8), 0, 0, 0, 16); brim(0.17, 0.068, h); break;
-    case 'cap': P.cyl(0.1, 0.104, 0.075, 0, 0.11, -0.006, h, 0, 0, 0, 16).box(0.15, 0.012, 0.085, 0, 0.078, 0.125, h.camo ? h : (h.color2 ?? col(h)), -0.12); if (h.id === 'ballcap') P.box(0.05, 0.035, 0.004, 0, 0.12, 0.1, shade(col(h), 0.8), -0.3); break;
-    case 'pilotka': P.box(0.08, 0.05, 0.215, 0, 0.13, 0, col(h)).box(0.09, 0.02, 0.22, 0, 0.11, 0, shade(col(h), 0.85)).box(0.02, 0.02, 0.004, 0, 0.125, 0.11, h.color2!); break;
-    case 'ushanka': P.round(0.226, 0.12, 0.238, 0.05, 0, 0.097, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, 0.112, -0.005, -0.005, col(h)).round(0.05, 0.13, 0.13, 0.02, -0.112, -0.005, -0.005, col(h)).round(0.22, 0.07, 0.05, 0.02, 0, 0.14, 0.11, shade(col(h), 1.1), 0.2).box(0.024, 0.024, 0.006, 0, 0.14, 0.138, h.color2!); break;
-    case 'beret': P.dome(0.12, PI, -0.02, 0.112, 0, h, 1.05, 0.32, 1, 0, -0.22).cyl(0.1, 0.1, 0.022, 0, 0.088, -0.004, shade(col(h), 0.7), 0, 0, 0, 16).box(0.026, 0.03, 0.008, 0.04, 0.1, 0.1, h.color2!); break;
-    case 'tanker': P.round(0.215, 0.2, 0.235, 0.08, 0, 0.04, -0.004, col(h)); for (let i = -1; i <= 1; i++) P.round(0.04, 0.03, 0.22, 0.012, i * 0.06, 0.14, -0.004, shade(col(h), 1.15)); P.round(0.04, 0.07, 0.07, 0.015, 0.11, 0, 0, DARK).round(0.04, 0.07, 0.07, 0.015, -0.11, 0, 0, DARK); break;
-    case 'beanie': P.dome(0.104, 1.7, 0, 0.04, -0.006, col(h), 1, 1.12).cyl(0.104, 0.104, 0.04, 0, 0.04, -0.006, shade(col(h), 1.12), 0, 0, 0, 16); break;
-    case 'headwrap': P.cyl(0.098, 0.098, 0.045, 0, 0.065, -0.006, col(h), 0, 0, 0, 16).box(0.03, 0.03, 0.03, 0, 0.065, -0.11, col(h)).box(0.02, 0.08, 0.006, 0.012, 0.02, -0.12, col(h), 0.2, 0, 0.1); break;
+    case 'boonie': { soft(0.011, h, (_a, y) => 0.005 * Math.max(0, y - 0.07) / 0.05); band(0.0125, 0.02, shade(typeof h.color === 'number' ? h.color : 0x666655, 0.8)); for (const g of hatBrim(rim, 0.01 + out, 0.048, 0.014)) P.raw(g, h); break; }
+    case 'cap': soft(0.0095, h, (a, y) => 0.009 * Math.max(0, Math.cos(a)) * Math.min(1, Math.max(0, y - 0.065) / 0.03)); pin(0, 0.002, 0.045, 0.125, 0.01, 0.08, h.camo ? h : (h.color2 ?? col(h)), 0.04); if (h.id === 'ballcap') pin(0, 0.028, 0.014, 0.048, 0.03, 0.004, shade(col(h), 0.8), -0.4); break;
+    case 'pilotka': soft(0.0095, col(h)); P.round(0.07, 0.045, 0.2, 0.018, 0, 0.122 + out, -0.004, col(h)); band(0.012, 0.016, shade(col(h), 0.85)); pin(0, 0.012, 0.016, 0.018, 0.018, 0.004, h.color2!); break;
+    case 'ushanka': soft(0.018, col(h), (_a, y) => 0.012 * Math.max(0, Math.min(1, (y - 0.04) / 0.04))); pin(0, 0.03, 0.035, 0.15, 0.052, 0.026, shade(col(h), 1.12), -0.15); pin(0, 0.03, 0.05, 0.022, 0.022, 0.006, h.color2!, -0.15); break;
+    case 'beret': soft(0.0095, col(h), (a, y) => 0.024 * Math.max(0, Math.min(1, (y - rim(a)) / 0.03)) * Math.max(0, Math.min(1, (0.12 - y) / 0.035)) * Math.max(0, 0.45 - Math.sin(a))); band(0.012, 0.014, shade(col(h), 0.6)); pin(0.5, 0.022, 0.018, 0.022, 0.028, 0.006, h.color2!); break;
+    case 'tanker': soft(0.016, col(h)); for (let i = -1; i <= 1; i++) P.round(0.032, 0.026, 0.19, 0.012, i * 0.048, 0.136 - Math.abs(i) * 0.016, -0.008, shade(col(h), 1.15)); for (const s of [-1, 1]) P.round(0.03, 0.07, 0.066, 0.014, s * 0.104, -0.002, -0.004, DARK); break;
+    case 'beanie': soft(0.0095, col(h), (_a, y) => 0.01 * Math.max(0, y - 0.07) / 0.05); band(0.0135, 0.032, shade(col(h), 1.12)); break;
+    case 'headwrap': soft(0.0095, col(h)); pin(Math.PI, 0.012, 0.018, 0.03, 0.028, 0.026, col(h)); pin(Math.PI - 0.15, -0.026, 0.026, 0.022, 0.075, 0.006, col(h), 0.2); break;
   } };
   if (hard) P.scaled(SNUG, 0.035, hat); else hat();
   // eyewear
@@ -120,7 +126,7 @@ export function head(P: Part, L: Record<string, Item>) {
     case 'quad': nv(-0.066, -0.024, 0.024, 0.066); break;
     case 'pvs7': P.round(0.11, 0.04, 0.06, 0.012, 0, 0.025, 0.13, e).cyl(0.02, 0.022, 0.05, 0, 0.022, 0.18, e, H); break;
   }
-  if (L.ears.shape === 'cups') headset(P, col(L.ears), h.shape === 'fast' ? 0.112 : h.shape === 'none' ? 0.1 : hard && h.shape !== 'mich' ? 0.088 : 0.109);
+  if (L.ears.shape === 'cups') headset(P, col(L.ears), h.shape === 'fast' || h.shape === 'tanker' || h.shape === 'ushanka' ? 0.117 : h.shape === 'none' ? 0.1 : hard && h.shape !== 'mich' ? 0.088 : 0.109);
 }
 
 /** What is strapped on over the clothes. heft: how much armour is really there, 0 a bare carrier .. 1 thick plates. */

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { resolveLook, type Item } from '../sim/cosmetics.ts';
 import { ALL_PARTS, HELMET, JOINTS, P, PARTS, VEST, type Pose } from '../sim/rig.ts';
-import { B, beard, BONES, boots, BUILDS, face, hair, hands, head, headRing, HINGE, OPT, PARENT, REST, Sculpt, shell, sleeve, strap, torso, trousers, wrap, type Build, type Detail } from './body.ts';
+import { B, beard, BONES, boots, BUILDS, face, hair, hands, HATS, head, headRing, HINGE, OPT, PARENT, REST, rimOf, Sculpt, shell, sleeve, strap, torso, trousers, wrap, type Build, type Detail } from './body.ts';
 import { arm, camoTexture, chest as chestKit, fighting, head as headKit, Part, pelvis as beltKit, shin as shinKit, thigh as thighKit, type Paint, type Worn } from './gear.ts';
 import { bootKit } from './armor.ts';
 import { Kit } from './geo.ts';
@@ -50,13 +50,13 @@ export function outfit(look: unknown, gear?: Gear): { camo: string; geo: THREE.B
   { const g = L.gloves.shape === 'gloves', [s, k] = on(g ? col(L.gloves) : skin); hands(s, D, k, 'grip', b, g ? dim(col(L.gloves), 0.8) : undefined); }
   // the head, and what hides it
   const f = L.face.shape, hood = f === 'balaclava' || f === 'gp5' || f === 's6', hs = L.head.shape;
-  { const [s, k] = on(skin); head(s, D, k, { nose: ['gp5', 's6', 'pmk', 'm17', 'm50', 's10'].includes(f) ? 0 : 1, brow: hood || hs === 'beanie' ? undefined : dim(hc, 0.8), slim: b.bust, ears: !hood, stub: f === 'stubble' ? [col(L.face), 0.42] : undefined }); }
-  if (f === 'balaclava') { const [s, k] = on(L.face.camo ? { camo: L.face.camo } : col(L.face)); mask(s, k.color); }
+  { const [s, k] = on(skin); head(s, D, k, { nose: ['gp5', 's6', 'pmk', 'm17', 'm50', 's10'].includes(f) ? 0 : 1, brow: hood ? undefined : dim(hc, 0.8), slim: b.bust, ears: !hood && !((HATS[hs]?.ear ?? 0) < -0.04), stub: f === 'stubble' ? [col(L.face), 0.42] : undefined }); }
+  if (hood) { const [s, k] = on(L.face.camo ? { camo: L.face.camo } : f === 's6' ? 0x1a1a1c : col(L.face)); mask(s, k.color, f !== 'balaclava'); }
   if (f === 'bandana' || f === 'skull') { const [s, k] = on(col(L.face)), bone = L.face.color2 ?? 0xffffff; wrap(s, D, k, { y0: -0.135, y1: -0.008, off: 0.007, folds: 0.0022, paint: f === 'skull' ? (a, y) => (Math.abs(a) < 0.7 && Math.abs(y + 0.062 - a * a * 0.02) < 0.016 || Math.abs(y + 0.024) < 0.007 && Math.abs(a) < 0.14 || Math.abs(a) < 0.95 && Math.abs(y + 0.1 - a * a * 0.03) < 0.007) ? bone : k.color : undefined }); }
   if (f === 'shemagh') { const [s, k] = on(col(L.face)), c2 = L.face.color2!; wrap(s, D, k, { y0: -0.175, y1: -0.02, off: 0.017, folds: 0.0055, paint: (a, y) => (Math.floor(a * 9 + 90) + Math.floor(y * 95 + 90)) % 3 === 0 ? c2 : k.color }); }
   if (f === 'paint') { const [s] = on(0); for (const [y, r, c] of [[0.05, 0.25, L.face.color2!], [0.002, -0.2, col(L.face)], [-0.035, 0.22, L.face.color2!]] as const) s.tube(Array.from({ length: 13 }, (_, i) => { const t = (i / 12 - 0.5) * 2, a = t * 1.1, e = REST[P.head]; return { x: e.x + Math.sin(a) * 0.081, y: e.y + y + t * r * 0.08, z: e.z + Math.cos(a) * 0.09, w: 0.0045, f: 0.011 * (1 - t * t * 0.7), b: 0.011 * (1 - t * t * 0.7), bone: [P.head, P.head, 0] as [number, number, number] }; }), 6, { zone: 'own', color: c }, { up: [0, 1, 0] }); }
   if (f === 'beard') { const [s] = on(0); beard(s, D, col(L.face), 0.016); }
-  if (!hood && L.hair && L.hair.shape !== 'none') { const [s] = on(0), open = hs === 'none' || hs === 'headwrap'; hair(s, D, { zone: 'own', color: hc }, L.hair.shape, !open); }
+  if (!hood && L.hair && L.hair.shape !== 'none') { const [s] = on(0); hair(s, D, { zone: 'own', color: hc }, L.hair.shape, { rim: rimOf(hs), wrap: f === 'shemagh' ? -0.02 : f === 'bandana' || f === 'skull' ? -0.008 : undefined, mask: ['pmk', 'm17', 'm50', 's10'].includes(f), cups: L.ears.shape === 'cups', back: (L.top.camo === 'hoodie' ? 0.045 : 0) + (['carrier', 'bulky', 'slab'].includes(L.vest.shape) ? 0.035 : 0) }); }
   if (L.top.camo === 'hoodie') { const [s, k] = on(top); s.tube([-1, -0.85, -0.5, 0, 0.5, 0.85, 1].map(t => ({ x: t * 0.12, y: 1.475 - t * t * 0.02, z: -0.085 + t * t * 0.05, w: Math.sqrt(1.02 - t * t) * 0.05, f: Math.sqrt(1.02 - t * t) * 0.04, b: Math.sqrt(1.02 - t * t) * 0.04, bone: [P.chest, P.head, 0.1] as [number, number, number] })), 14, k); }
   // vests that follow the body
   { const [s, k] = on(vc), [w, wk] = on(typeof vc === 'number' ? dim(vc, 0.72) : 0x2a2b24);
@@ -79,10 +79,10 @@ export function outfit(look: unknown, gear?: Gear): { camo: string; geo: THREE.B
   });
   return [...sets].filter(([, s]) => s.count).map(([camo, s]) => ({ camo, geo: s.build() }));
 }
-/** A balaclava: the head again, a little bigger, with the eyes left open. */
-function mask(s: Sculpt, color: number) {
-  const f = face(0), ys = Array.from({ length: 34 }, (_, i) => -0.125 + i / 33 * 0.245), R = REST[P.head];
-  s.tube([[1.5, 0.07, 0.066, 0.068], [1.53, 0.061, 0.058, 0.064]].map(([y, w, a, b]) => ({ x: 0, y, z: 0, w, f: a, b, bone: [P.chest, P.head, 0.3] as [number, number, number] })).concat(ys.map(y => { const r = headRing(y, 0.0055); r.y += 0.005 * Math.max(0, y / 0.12); const k = Math.max(0, (-0.06 - y) / 0.065); r.w = Math.max(r.w, 0.064 * k); r.b = Math.max(r.b, 0.074 * k); r.f = Math.max(r.f, 0.07 * k); return r; })), 40, { zone: 'own', color }, { exp: 2.12, shape: (a, t, r) => { const y = r.y - R.y, x = Math.sin(a) * r.w; if (y < -0.12) return 0; return f(a, t, r) + (Math.cos(a) > 0 ? -0.02 * Math.exp(-Math.pow(x / 0.056, 6) - Math.pow((y - 0.024) / 0.0155, 4)) : 0); } });
+/** A balaclava, or the hood of a gas mask (`gas`: no eye slit, and fuller over the face for the lenses): the head again, a little bigger. */
+function mask(s: Sculpt, color: number, gas = false) {
+  const f = face(0, gas ? 0 : 1), ys = Array.from({ length: 34 }, (_, i) => -0.125 + i / 33 * 0.245), R = REST[P.head];
+  s.tube([[1.5, 0.07, 0.066, 0.075], [1.53, 0.062, 0.059, 0.076]].map(([y, w, a, b]) => ({ x: 0, y, z: 0, w, f: a, b, bone: [P.chest, P.head, 0.3] as [number, number, number] })).concat(ys.map(y => { const r = headRing(y, 0.0055); r.y += 0.005 * Math.max(0, y / 0.12); const k = Math.max(0, (-0.06 - y) / 0.065); r.w = Math.max(r.w, 0.064 * k); r.b = Math.max(r.b, 0.074 * k, y < -0.03 ? 0.081 * Math.min(1, (-0.03 - y) / 0.028) : 0); r.f = Math.max(r.f, 0.07 * k); return r; })), 40, { zone: 'own', color }, { exp: 2.12, shape: (a, t, r) => { const y = r.y - R.y, x = Math.sin(a) * r.w, front = Math.cos(a) > 0; if (y < -0.12) return 0; return f(a, t, r) + (!front ? 0 : gas ? 0.014 * Math.exp(-Math.pow(x / 0.07, 4) - Math.pow((y + 0.015) / 0.065, 4)) : -0.02 * Math.exp(-Math.pow(x / 0.056, 6) - Math.pow((y - 0.024) / 0.0155, 4))); } });
 }
 
 /** Where the bones that only the eye sees are: hands, feet and toes. */

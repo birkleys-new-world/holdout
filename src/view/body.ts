@@ -223,22 +223,105 @@ export function head(S: Sculpt, D: Detail, skin: Skin, o: { gaunt?: number; /** 
   S.tube(rings([[0, 1.5, -0.006, 0.062, 0.058, 0.06, P.chest, P.head, 0.1], [0, 1.535, 0, 0.054, 0.05, 0.056, P.chest, P.head, 0.4], [0, 1.575, 0.004, 0.051, 0.048, 0.06, P.chest, P.head, 0.8], [0, 1.605, 0.008, 0.052, 0.046, 0.068, P.head, P.head, 0]], Math.round(8 * D.q) + 1), Math.round(18 * D.q), skin);
 }
 
-/** Hair as a shell over the skull. `line`: where it starts, by angle from the front; `thick`: how far it stands off. `under`: only what shows below a hat. */
-export function hair(S: Sculpt, D: Detail, skin: Skin, how: string, under = false) {
+/** The lowest line a hat covers, by height in the head frame: over the brow, at the sides, at the nape. `hard` ones are drawn SNUG, shrunk about y 0.035. */
+export interface HatRim { brow: number; ear: number; nape: number; hard?: boolean }
+export const SNUG = 0.915;
+export const HATS: Record<string, HatRim> = {
+  ssh40: { brow: 0.035, ear: -0.012, nape: -0.02, hard: true }, ssh68: { brow: 0.03, ear: 0, nape: -0.012, hard: true }, pasgt: { brow: 0.032, ear: -0.028, nape: -0.05, hard: true }, mich: { brow: 0.042, ear: 0.006, nape: -0.04, hard: true }, fast: { brow: 0.044, ear: 0.046, nape: -0.036, hard: true }, dome: { brow: 0.036, ear: -0.018, nape: -0.036, hard: true }, mk6: { brow: 0.036, ear: 0, nape: -0.035, hard: true },
+  m1: { brow: 0.03, ear: 0.03, nape: 0.03, hard: true }, brodie: { brow: 0.09, ear: 0.09, nape: 0.09, hard: true }, altyn: { brow: 0.03, ear: -0.028, nape: -0.028, hard: true }, protec: { brow: 0.06, ear: 0.06, nape: 0.06, hard: true },
+  cap: { brow: 0.062, ear: 0.042, nape: 0.012 }, boonie: { brow: 0.062, ear: 0.044, nape: 0.016 }, beanie: { brow: 0.057, ear: 0.035, nape: -0.012 }, headwrap: { brow: 0.062, ear: 0.042, nape: 0 }, pilotka: { brow: 0.07, ear: 0.064, nape: 0.05 }, beret: { brow: 0.064, ear: 0.048, nape: 0.022 }, ushanka: { brow: 0.056, ear: -0.058, nape: -0.046 }, tanker: { brow: 0.056, ear: -0.064, nape: -0.05 },
+};
+/** A hat nobody has measured yet. */
+const ANY_HAT: HatRim = { brow: 0.055, ear: 0.02, nape: -0.025 };
+/** Height of the rim at an angle round the head (0 the face), as it is worn. */
+export function rimOf(shape: string): ((a: number) => number) | undefined {
+  if (shape === 'none') return; const o = HATS[shape] ?? ANY_HAT;
+  return a => { const k = (Math.cos(a) + 1) / 2, w = Math.abs(wrapA(a)), side = o.ear < -0.04 ? sm(w, 1.05, 1.4) * (1 - sm(w, 2.0, 2.5)) : Math.pow(Math.abs(Math.sin(a)), 1.6), y = (o.nape + (o.brow - o.nape) * k * k * (3 - 2 * k)) * (1 - side) + o.ear * side; return o.hard ? 0.035 + (y - 0.035) * SNUG : y; };
+}
+/** A point `off` out from the skull (the same section as head()), in the head's own frame. */
+export function skull(a: number, y: number, off: number): [number, number, number] {
+  const s = Math.sin(a), c = Math.cos(a), e = 2 / 2.12, h = clamp(y, -0.125, 0.12);
+  return [Math.sign(s) * Math.pow(Math.abs(s), e) * Math.max(0, HW(h) + off), y, Math.sign(c) * Math.pow(Math.abs(c), e) * Math.max(0, (c > 0 ? HF(h) : HB(h)) + off)];
+}
+/** A surface from rows of `n + 1` points going round (angle rising), lower rows first, so that it faces out. */
+function sheet(rows: [number, number, number][][]) {
+  const n = rows[0].length, idx: number[] = [], g = new THREE.BufferGeometry();
+  for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j; idx.push(a, a + 1, a + n, a + 1, a + n + 1, a + n); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(rows.flat(2), 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const round = (n: number, f: (a: number) => [number, number, number]) => Array.from({ length: n + 1 }, (_, j) => f(j / n * PI * 2 - PI));
+/** A soft hat: the skull again, `off` further out, from its rim up to the crown (or only `high` up from the rim, for a band). */
+export function crown(rim: (a: number) => number, off: (a: number, y: number) => number, o: { high?: number } = {}) {
+  const n = 32, m = 11, lift = (a: number, y: number): [number, number, number] => { const d = off(a, y), p = skull(a, y, d); p[1] += d * sm(y, 0.05, 0.12); return p; };
+  const rows = [round(n, a => skull(a, rim(a) + 0.002, 0.001))]; // the edge, turned in
+  for (let i = 0; i <= m; i++) rows.push(round(n, a => { const r = rim(a); return lift(a, r + (o.high ?? 0.12 - r) * Math.sin(i / m * PI / 2)); }));
+  if (o.high === undefined) rows.push(round(n, () => [0, 0.12 + off(0, 0.12), 0]));
+  else rows.push(round(n, a => skull(a, rim(a) + o.high!, 0.002)));
+  return sheet(rows);
+}
+/** The brim of a bush hat: out from the rim and a little down, with an underside. */
+export function brim(rim: (a: number) => number, off: number, out: number, drop: number) {
+  const n = 32, at = (d: number, dy: number) => round(n, a => { const p = skull(a, rim(a), off + d); p[1] += dy; return p; });
+  const top = [at(out, -drop), at(out * 0.5, -drop * 0.35), at(0, 0.008)], under = [at(0, 0.002), at(out * 0.5, -drop * 0.35 - 0.006), at(out, -drop)];
+  return [sheet(top), sheet(under)];
+}
+/** The face of a gas mask: over nose, mouth and chin, sealed round the edge. */
+export function facepiece() {
+  const rows: [number, number, number][][] = [], n = 20, m = 16;
+  const row = (y: number, f: (a: number, k: number) => [number, number, number]) => Array.from({ length: n + 1 }, (_, j) => { const a = (j / n * 2 - 1) * 1.3; return f(a, 1 - Math.pow(Math.abs(a) / 1.3, 4)); });
+  rows.push(row(-0.135, a => { const p = skull(a, -0.125, -0.012); p[1] = -0.135; return p; })); // under the chin
+  for (let i = 0; i <= m; i++) { const y = -0.133 + i / m * 0.201; rows.push(row(y, (a, k) => skull(a, y, 0.005 + 0.015 * k * (i === m || i === 0 ? 0.6 : 1)))); }
+  rows.push(row(0.07, a => skull(a, 0.07, 0.001)));
+  return sheet(rows);
+}
+
+/** What lies on top of the hair and presses it flat. */
+export interface Cover { /** a hat's rim */ rim?: (a: number) => number; /** the top of a scarf or gaiter */ wrap?: number; /** a gas mask over the face */ mask?: boolean; /** ear cups */ cups?: boolean; /** what hangs down has to clear this much more behind */ back?: number }
+
+/** Hair as a shell over the skull. `line`: where it starts, by angle from the front; `thick`: how far it stands off. Under a hat it lies flat and swells out again below the rim. */
+export function hair(S: Sculpt, D: Detail, skin: Skin, how: string, cover: Cover = {}) {
   const R = REST[P.head], hy = (a: number) => { const w = Math.abs(wrapA(a)); return w < 0.6 ? 0.07 - w * 0.008 : w < 0.95 ? 0.065 - (w - 0.6) * 0.1 : w < 1.4 ? 0.03 - (w - 0.95) * 0.12 : -0.024 - Math.min(1, w - 1.4) * 0.045; };
   const T: Record<string, number> = { buzz: 0.004, short: 0.013, messy: 0.02, long: 0.018, tail: 0.011, bun: 0.011, curly: 0.03, mohawk: 0.003, fringe: 0.012, side: 0.015 }, th = T[how]; if (th === undefined) return;
-  const ys = HY.filter(y => y > -0.085 && (!under || y < 0.045)), top = 0.12;
+  const { rim } = cover, top = 0.12;
+  /** The most the hair may stand off at this place. */
+  const room = (a: number, y: number) => {
+    const w = Math.abs(wrapA(a)); let k = 1;
+    if (rim) k = Math.min(k, 0.003 + Math.max(0, rim(a) - 0.01 - y) * 0.9);
+    if (cover.wrap !== undefined) k = Math.min(k, 0.002 + Math.max(0, y - cover.wrap - 0.006) * 0.9);
+    if (cover.mask) k = Math.min(k, 0.002 + Math.max(0, w - 1.35) * 0.06 + Math.max(0, y - 0.072) * 0.9);
+    if (cover.cups) k = Math.min(k, 0.004 + Math.max(0, Math.abs(w - 1.65) - 0.4) * 0.05 + Math.max(0, Math.abs(y) - 0.048) * 0.8);
+    return k;
+  };
+  const ys = HY.filter(y => y > -0.085);
   const shape: Shape = (a, _t, r) => {
     const y = r.y - R.y, w = Math.abs(wrapA(a)), line = hy(a), on = sm(y, line - 0.009, line + 0.003); let k = th * (0.22 + 0.78 * sm(y, line, line + 0.05)) * (0.55 + 0.55 * sm(y, 0.01, 0.1));
     if (how === 'messy') k += 0.008 * Math.sin(a * 7 + y * 60) + 0.005 * Math.sin(a * 13 - y * 90); if (how === 'curly') k += 0.006 * Math.sin(a * 11 + Math.sin(y * 110) * 2) * Math.cos(y * 95);
     if (how === 'mohawk') k = 0.003 + 0.038 * Math.exp(-Math.pow(Math.sin(a) * HW(y) / 0.013, 2)) * sm(y, 0.0, 0.08); if (how === 'fringe') k *= 1 - sm(y, 0.045, 0.062); if (how === 'side') k += 0.009 * Math.max(0, Math.sin(a)) * sm(y, 0.03, 0.1) - 0.004 * Math.max(0, -Math.sin(a));
     if (how !== 'buzz' && how !== 'mohawk') k += 0.0016 * Math.sin(a * 21 + Math.sin(y * 45) * 1.5); if (how === 'short') k += 0.005 * (1 - sm(w, 0.5, 1.1)) * sm(y, 0.06, 0.09);
-    return on * (k + 0.0125) - 0.011;
+    return on * (Math.max(0, Math.min(k, room(a, y))) + 0.0125) - 0.011;
   };
-  S.tube(ys.map(y => { const r = headRing(y); r.y += th * 0.85 * sm(y, 0.05, top); return r; }), Math.round(44 * D.q), skin, { shape: (a, t, r) => r.w < 0.004 ? 0 : shape(a, t, { ...r, y: r.y - th * 0.85 * sm(r.y - R.y, 0.05, top + th * 0.85) }), exp: 2.12, paint: (a, _t, r) => { const c = new THREE.Color(skin.color ?? 0xffffff); return c.multiplyScalar(0.8 + 0.24 * Math.sin(a * 23 + r.y * 40) * Math.sin(a * 9)).getHex(); } });
-  if (how === 'long') S.tube(rings([[0, 1.69, -0.052, 0.082, 0.02, 0.062, P.head, P.head, 0], [0, 1.6, -0.058, 0.086, 0.018, 0.05, P.head, P.head, 0], [0, 1.52, -0.075, 0.084, 0.018, 0.034, P.head, P.chest, 0.45], [0, 1.44, -0.1, 0.075, 0.018, 0.026, P.head, P.chest, 0.8], [0, 1.37, -0.108, 0.05, 0.01, 0.014, P.chest, P.chest, 0]], Math.round(14 * D.q)), Math.round(20 * D.q), skin, { shape: (a, t) => 0.004 * Math.sin(a * 9 + t * 5) });
-  if (how === 'tail') S.tube(rings([[0, 1.7, -0.095, 0.016, 0.014, 0.014, P.head, P.head, 0], [0, 1.695, -0.125, 0.021, 0.018, 0.018, P.head, P.head, 0], [0, 1.64, -0.15, 0.027, 0.02, 0.02, P.head, P.head, 0], [0, 1.56, -0.148, 0.022, 0.016, 0.016, P.head, P.chest, 0.3], [0, 1.5, -0.14, 0.006, 0.006, 0.006, P.head, P.chest, 0.5]], 12), 10, skin);
-  if (how === 'bun') S.tube([-1, -0.8, -0.4, 0, 0.4, 0.8, 1].map(t => ({ x: 0, y: R.y + 0.075 + t * 0.034, z: R.z - 0.098, w: Math.sqrt(1.01 - t * t) * 0.036, f: Math.sqrt(1.01 - t * t) * 0.03, b: Math.sqrt(1.01 - t * t) * 0.032, bone: [P.head, P.head, 0] })), 12, skin);
+  const lift = (y: number) => rim ? 0 : th * 0.85 * sm(y, 0.05, top);
+  const paint = (a: number, _t: number, r: Ring) => new THREE.Color(skin.color ?? 0xffffff).multiplyScalar(0.8 + 0.24 * Math.sin(a * 23 + r.y * 40) * Math.sin(a * 9)).getHex();
+  S.tube(ys.map(y => { const r = headRing(y); r.y += lift(y); return r; }), Math.round(44 * D.q), skin, { shape: (a, t, r) => r.w < 0.004 ? 0 : shape(a, t, { ...r, y: r.y - lift(r.y - R.y - (rim ? 0 : th * 0.85 * sm(r.y - R.y, 0.05, top + th * 0.85))) }), exp: 2.12, paint });
+  const nape = rim?.(PI);
+  if (how === 'long') { // a curtain round the sides and back of the head, its front edge tucked into the neck, falling to the shoulders
+    const back = cover.back ?? 0, keys = [[0.07, 0.079, 0.089, 0, 0], [0.03, 0.094, 0.108, -0.006, 0], [-0.02, 0.095, 0.108, -0.008, 0], [-0.07, 0.09, 0.08, -0.028, 0.05], [-0.12, 0.088, 0.062, -0.052, 0.3], [-0.17, 0.082, 0.05, -0.078 - back, 0.65], [-0.215, 0.066, 0.034, -0.092 - back, 0.85], [-0.245, 0.034, 0.014, -0.096 - back, 1]];
+    const at = curve(keys.map(k => [-k[0], k[1]])), deep = curve(keys.map(k => [-k[0], k[2]])), mid = curve(keys.map(k => [-k[0], k[3]])), hold = curve(keys.map(k => [-k[0], k[4]])), n = Math.round(18 * D.q);
+    S.tube(Array.from({ length: n }, (_, i) => { const y = 0.07 - 0.315 * i / (n - 1); return { x: 0, y: R.y + y, z: mid(-y), w: at(-y), f: Math.max(0.004, 0.012 - y * 0.05), b: deep(-y), bone: [P.head, P.chest, clamp(hold(-y), 0, 1)] as [number, number, number] }; }), Math.round(28 * D.q), skin, { exp: 2.2, paint, shape: (a, _t, r) => {
+      const y = r.y - R.y, w = Math.abs(wrapA(a)); if (r.w < 0.01) return 0;
+      // pressed in wherever something lies over it, never inside the skull where it shows
+      const s2 = Math.sin(a) ** 2, h = Math.min(y, 0.07), most = room(a, y) + 0.002, over = sm(y, -0.075, -0.025) * Math.max(0, s2 * (r.w - HW(h) - most) + (1 - s2) * (r.b - (r.z - R.z) - HB(h) - most)), front = 1 - sm(w, 1.05, 1.45);
+      return 0.004 * Math.sin(a * 11 + y * 40) * sm(-y, 0.03, 0.12) - over - front * r.w * 0.45;
+    } });
+  }
+  if (how === 'tail') { // tied where the hat lets it out
+    const y = Math.min(0.06, (nape ?? 1) - 0.018), z = -(HB(Math.max(y, -0.07)) + 0.002), d = R.y + y;
+    S.tube(rings([[0, d + 0.004, z + 0.008, 0.014, 0.012, 0.012, P.head, P.head, 0], [0, d - 0.004, z - 0.024, 0.021, 0.018, 0.018, P.head, P.head, 0], [0, d - 0.055, z - 0.046, 0.027, 0.02, 0.02, P.head, P.head, 0], [0, d - 0.125, z - 0.044, 0.022, 0.016, 0.016, P.head, P.chest, 0.3], [0, d - 0.18, z - 0.036, 0.006, 0.006, 0.006, P.head, P.chest, 0.5]], 12), 10, skin, { paint });
+  }
+  if (how === 'bun' && (nape === undefined || nape > -0.005)) { // under a hat that comes low there is no room for one
+    const y = Math.min(0.075, (nape ?? 1) - 0.032), z = -(HB(y) + 0.002);
+    S.tube([-1, -0.8, -0.4, 0, 0.4, 0.8, 1].map(t => ({ x: 0, y: R.y + y + t * (rim ? 0.027 : 0.034), z: R.z + z, w: Math.sqrt(1.01 - t * t) * 0.036, f: Math.sqrt(1.01 - t * t) * 0.03, b: Math.sqrt(1.01 - t * t) * 0.032, bone: [P.head, P.head, 0] })), 12, skin, { paint });
+  }
 }
 /** A beard hugging the jaw. */
 export function beard(S: Sculpt, D: Detail, color: number, thick: number, opt?: number) {
