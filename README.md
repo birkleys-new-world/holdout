@@ -4,6 +4,10 @@ A tactical top-down 3D zombie survival game. Runs in the browser: TypeScript, Th
 
 ## Run it
 
+On Windows, double-click `Setup.bat`: it installs Node, Git, cloudflared and the game files, then starts hosting.
+
+By hand:
+
 ```
 npm install
 npm run dev      # then open http://localhost:5199
