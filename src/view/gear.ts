@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { camoOf, resolveLook, type Item } from '../sim/cosmetics.ts';
 import { backpack, backPanel, beltKit, cargo, carrier, headset, helmetBand, helmetKit, holster, kneePad, magPouch, nightVision, shell, trim } from './armor.ts';
 import { Kit } from './geo.ts';
+import { worldCamo, worldEyes, worldHead, worldPack, worldPatch } from './worldgear.ts';
 
 export type Paint = number | { camo?: string; color?: number };
 export interface PartGeo { solid: THREE.BufferGeometry; camo: { id: string; geo: THREE.BufferGeometry }[] }
@@ -105,6 +106,7 @@ export function head(P: Part, L: Record<string, Item>) {
     case 'tanker': P.round(0.215, 0.2, 0.235, 0.08, 0, 0.04, -0.004, col(h)); for (let i = -1; i <= 1; i++) P.round(0.04, 0.03, 0.22, 0.012, i * 0.06, 0.14, -0.004, shade(col(h), 1.15)); P.round(0.04, 0.07, 0.07, 0.015, 0.11, 0, 0, DARK).round(0.04, 0.07, 0.07, 0.015, -0.11, 0, 0, DARK); break;
     case 'beanie': P.dome(0.104, 1.7, 0, 0.04, -0.006, col(h), 1, 1.12).cyl(0.104, 0.104, 0.04, 0, 0.04, -0.006, shade(col(h), 1.12), 0, 0, 0, 16); break;
     case 'headwrap': P.cyl(0.098, 0.098, 0.045, 0, 0.065, -0.006, col(h), 0, 0, 0, 16).box(0.03, 0.03, 0.03, 0, 0.065, -0.11, col(h)).box(0.02, 0.08, 0.006, 0.012, 0.02, -0.12, col(h), 0.2, 0, 0.1); break;
+    default: worldHead(P, h);
   } };
   if (hard) P.scaled(SNUG, 0.035, hat); else hat();
   // eyewear
@@ -119,6 +121,7 @@ export function head(P: Part, L: Record<string, Item>) {
     case 'bino': nv(-0.034, 0.034); break;
     case 'quad': nv(-0.066, -0.024, 0.024, 0.066); break;
     case 'pvs7': P.round(0.11, 0.04, 0.06, 0.012, 0, 0.025, 0.13, e).cyl(0.02, 0.022, 0.05, 0, 0.022, 0.18, e, H); break;
+    default: worldEyes(P, e);
   }
   if (L.ears.shape === 'cups') headset(P, col(L.ears), h.shape === 'fast' ? 0.112 : h.shape === 'none' ? 0.1 : hard && h.shape !== 'mich' ? 0.088 : 0.109);
 }
@@ -146,6 +149,7 @@ export function chest(P: Part, L: Record<string, Item>, w: Worn) {
     case 'sack': P.round(0.27, 0.3, 0.17, 0.08, 0, -0.04, -0.2 - off, pc).cyl(0.03, 0.06, 0.06, 0, 0.13, -0.2 - off, pc).box(0.02, 0.3, 0.012, 0.1, 0.04, -0.12 - off, WEB); break;
     case 'radio': P.box(0.25, 0.3, 0.12, 0, 0.0, -0.18 - off, pc).box(0.25, 0.02, 0.122, 0, 0.12, -0.18 - off, DARK); for (let i = 0; i < 3; i++) P.cyl(0.015, 0.015, 0.03, -0.07 + i * 0.05, 0.165, -0.2 - off, DARK); P.cyl(0.004, 0.007, 0.95, 0.09, 0.62, -0.2 - off, 0x1a1a1a, -0.12); break;
     case 'hydra': P.round(0.22, 0.3, 0.06, 0.02, 0, 0.02, -0.14 - off, pc).cyl(0.008, 0.008, 0.3, 0.08, 0.1, 0.02, DARK, 0.4); break;
+    default: worldPack(P, pk, off);
   }
 }
 /** Wearing armour, they carry the rest of a fighting kit too: padded belt, thigh rig, knee pads. */
@@ -166,6 +170,7 @@ export function shin(P: Part, L: Record<string, Item>, w: number) { if (fighting
 // --- upper arm: the patch.
 export function arm(P: Part, L: Record<string, Item>) {
   const pt = L.patch; if (pt.shape === 'none') return;
+  if (worldPatch(P, L)) return;
   const x = 0.068, y = 0.05, a = col(pt), b = pt.color2!;
   if (pt.shape === 'flag3') P.box(0.006, 0.018, 0.075, x, y + 0.018, 0, a).box(0.006, 0.018, 0.075, x, y, 0, b).box(0.006, 0.018, 0.075, x, y - 0.018, 0, 0xd52b1e);
   else if (pt.shape === 'flagus') { for (let i = 0; i < 5; i++) P.box(0.006, 0.0105, 0.075, x, y + 0.021 - i * 0.0105, 0, i % 2 ? (a === 0xb22234 ? 0xffffff : 0x7a7a66) : a); P.box(0.007, 0.025, 0.032, x, y + 0.012, 0.021, b); }
@@ -200,6 +205,7 @@ export function camoTexture(id: string) {
     else if (c.style === 'chip' || c.style === 'leaf') for (let i = 0; i < (c.style === 'chip' ? 30 : 60); i++) { const x = rnd() * S, y = rnd() * S, r = c.style === 'chip' ? 2 + rnd() * 4 : 1.5 + rnd() * 3; wrap((dx, dy) => { g.beginPath(); g.ellipse(x + dx, y + dy, r, r * (0.5 + rnd() * 0.5), rnd() * PI, 0, PI * 2); g.fill(); }); }
     else if (c.style === 'telnyashka') for (let y = 0; y < S; y += 16) g.fillRect(0, y, S, 8);
     else if (c.style === 'check') { g.globalAlpha = 0.55; for (let y = 0; y < S; y += 32) g.fillRect(0, y, S, 12); for (let x = 0; x < S; x += 32) g.fillRect(x, 0, 12, S); g.globalAlpha = 1; }
+    else if (c.style === 'splinter' || c.style === 'fleck') worldCamo(g, c.style, k, rnd, S);
   });
   // a little grime so nothing looks fresh off the shelf
   for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.08})`; g.fillRect(rnd() * S, rnd() * S, 2, 2); }

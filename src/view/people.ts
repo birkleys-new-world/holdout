@@ -6,6 +6,7 @@ import { B, beard, BONES, boots, BUILDS, face, hair, hands, head, headRing, HING
 import { arm, camoTexture, chest as chestKit, fighting, head as headKit, Part, pelvis as beltKit, shin as shinKit, thigh as thighKit, type Paint, type Worn } from './gear.ts';
 import { bootKit } from './armor.ts';
 import { Kit } from './geo.ts';
+import { worldBody, worldHide } from './worldgear.ts';
 
 const NOISE = `float ph(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
 float pn(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(ph(i),ph(i+vec3(1,0,0)),f.x),mix(ph(i+vec3(0,1,0)),ph(i+vec3(1,1,0)),f.x),f.y),mix(mix(ph(i+vec3(0,0,1)),ph(i+vec3(1,0,1)),f.x),mix(ph(i+vec3(0,1,1)),ph(i+vec3(1,1,1)),f.x),f.y),f.z); }`;
@@ -39,6 +40,7 @@ function kitted(L: Record<string, Item>, gear?: Gear): Worn {
 }
 export function outfit(look: unknown, gear?: Gear): { camo: string; geo: THREE.BufferGeometry }[] {
   const L = { ...resolveLook(look) }, worn = kitted(L, gear), b: Build = BUILDS[L.build?.id] ?? BUILDS.average, D: Detail = { q: 1 }, sets = new Map<string, Sculpt>(), col = (i: Item) => i.color ?? 0x555555;
+  worldHide(L);
   const on = (p: Paint): [Sculpt, { zone: 'own'; color: number }] => { const camo = typeof p === 'number' ? '' : p.camo ?? '', c = camo ? 0xffffff : typeof p === 'number' ? p : p.color ?? 0x555555; let s = sets.get(camo); if (!s) sets.set(camo, s = new Sculpt()); return [s, { zone: 'own', color: c }]; };
   const dim = (c: number, f: number) => new THREE.Color(c).multiplyScalar(f).getHex();
   const top: Paint = L.top.camo ? { camo: L.top.camo } : 0x4a5140, pants: Paint = L.pants.camo ? { camo: L.pants.camo } : 0x3c3a33, skin = col(L.skin), v = L.vest, vc: Paint = v.camo ? { camo: v.camo } : col(v), hc = L.haircol?.color ?? 0x2f2016;
@@ -48,6 +50,7 @@ export function outfit(look: unknown, gear?: Gear): { camo: string; geo: THREE.B
   { const pad = fighting(L), [s, k] = on(pad ? typeof vc === 'number' ? dim(vc, 0.92) : vc : 0x2a2822); if (pad) shell(s, b, D, k, 0.02, 0.958, 1.018); else shell(s, b, D, k, 0.007, 0.985, 1.022); s.rigid(new Kit().box(0.045, 0.034, 0.01, 0, 0.055, 0.118 * Math.max(1, b.waist), 0x8a8a7a).build(), P.pelvis, k); }
   { const [s, k] = on(col(L.boots)); boots(s, D, k, { tall: L.boots.shape === 'tallboots', low: L.boots.id === 'sneakers', band: L.boots.color2, sole: L.boots.id === 'sneakers' ? 0xb8b4aa : 0x161412 }); if (L.boots.shape !== 'tallboots') for (const f of [B.footL, B.footR]) { const t = new Part(); bootKit(t, col(L.boots), L.boots.id === 'sneakers' ? 0xe8e4da : dim(col(L.boots), 0.45)); const [q, c] = on(0); q.rigid(t.build().solid, f, c); } }
   { const g = L.gloves.shape === 'gloves', [s, k] = on(g ? col(L.gloves) : skin); hands(s, D, k, 'grip', b, g ? dim(col(L.gloves), 0.8) : undefined); }
+  worldBody(on, L, b, D);
   // the head, and what hides it
   const f = L.face.shape, hood = f === 'balaclava' || f === 'gp5' || f === 's6', hs = L.head.shape;
   { const [s, k] = on(skin); head(s, D, k, { nose: ['gp5', 's6', 'pmk', 'm17', 'm50', 's10'].includes(f) ? 0 : 1, brow: hood || hs === 'beanie' ? undefined : dim(hc, 0.8), slim: b.bust, ears: !hood, stub: f === 'stubble' ? [col(L.face), 0.42] : undefined }); }
