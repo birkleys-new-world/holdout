@@ -60,6 +60,12 @@ const SCRIPTS: Record<string, (r: Rig) => void> = {
   takedown: r => { r.go(0, -7); r.look(0, -8); r.run(1); r.tap({ shove: true }, 1); },
   grenade: r => { r.go(-5, -8); r.look(-5, -17, 0.3); r.run(1); r.tap({ nade: true }, 5); },
   bottle: r => { signal(r, 'throwwheel'); r.look(-12, 5, 0.3); r.run(1); r.tap({ lure: true }, 4); },
+  bodies: r => {
+    const body = () => [...r.sim.gore.bodies.values()].find(b => Math.hypot(b.x + 3, b.z - 10) < 3)!;
+    r.go(-3, 11); r.look(-3, 10, 0.2); r.run(1); r.tap({ use: true }); assert.ok(r.p.haul, 'took hold');
+    r.run(1, { mz: 1 }); assert.ok(body().z > 10.5, 'dragged along'); r.tap({ use: true }); assert.equal(r.p.haul, 0); assert.equal(r.pr.view().n, 1, 'let go');
+    r.look(body().x, body().z, 0.2); r.run(0.5); r.hold(2.6, { use: true });
+  },
   search: r => { r.go(-8, 13.2); r.look(-8, 12, 0.4); r.run(1); r.tap({ use: true }, 4); assert.equal(r.pr.view().n, 1, 'searched'); signal(r, 'pack'); },
   bandage: r => { r.tap({ bandage: true }, 6); },
   pills: r => { const it = r.p.inv.find(i => i.id === 'pills')!; r.run(0.05, { cmds: [{ c: 'use', uid: it.uid }] }); r.run(4); },
@@ -75,7 +81,7 @@ const SCRIPTS: Record<string, (r: Rig) => void> = {
 
 test('contract and lesson list', () => {
   const r = setup('tutorial'), v = r.pr.view();
-  assert.equal(v.index, 0); assert.equal(v.total, Object.keys(SCRIPTS).length); assert.ok(v.total >= 22 && v.total <= 30);
+  assert.equal(v.index, 0); assert.equal(v.total, Object.keys(SCRIPTS).length); assert.ok(v.total >= 22 && v.total <= 32);
   assert.equal(v.chapters.reduce((a, c) => a + c.count, 0), v.total);
   const ids = new Set<string>();
   for (let i = 0; i < v.total; i++) { r.pr.goto(i); const l = r.pr.view(); ids.add(l.id); assert.ok(l.title && l.text && l.of >= 1); }

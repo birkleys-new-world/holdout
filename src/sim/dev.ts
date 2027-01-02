@@ -17,6 +17,7 @@ import { FORCED } from './weather.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
 import { PLANT, type PlantName } from './plants.ts';
 import { openNotes } from './story.ts';
+import { WHYS } from './gore.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
@@ -24,8 +25,10 @@ import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
 
+/** How often the 'why' button has been pressed. */
+let asked = 0;
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
 const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
@@ -88,6 +91,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'fuel': for (const g of sim.builds.list.values()) if (g.kind === 'generator') { g.fuel = POWER.tank; sim.builds.moved.set(g.id, g); } break;
     case 'page': { const t = openNotes(sim).sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0]; if (t) { const s = sim.openNear(t.x, t.z); sim.teleport(p, s.x, s.z); } break; }
     case 'god': sim.dev.god = !sim.dev.god; break;
+    case 'gore': gore(sim, p, String(a), b); break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;
     case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; unhurt(p); break;
@@ -249,6 +253,24 @@ function toWater(sim: Sim, p: Player, where: string) {
     }
   }
   sim.emit({ t: 'msg', p: p.id, text: 'No river found near here' });
+}
+
+/** The dead and their smell (gore.ts). */
+function gore(sim: Sim, p: Player, a: string, b?: number) {
+  const G = sim.gore, s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+  const lay = (ahead: number, side: number, quiet = false) => { const q = sim.openNear(p.x + s * ahead + c * side, p.z + c * ahead - s * side); G.corpse(q.x, q.z, quiet); };
+  const nearest = () => G.near(p.x, p.z, 30);
+  switch (a) {
+    case 'kill': case 'quiet': for (let i = 0, n = Math.min(30, b ?? 1); i < n; i++) lay(3 + (i / 3 | 0) * 1.1, (i % 3 - 1) * 1.1, a === 'quiet'); break;
+    case 'pile': for (let i = 0; i < 6; i++) lay(3 + (i % 2) * 0.5, (i % 3 - 1) * 0.4); break;
+    case 'haul': { G.release(p); const q = nearest(); if (!q) break; q.x = p.x; q.z = p.z; G.grab(p, q); break; } // straight to your feet
+    case 'burn': { const q = nearest(); if (q) G.light(q); break; }
+    case 'wash': G.wash(); break;
+    case 'clear': G.clear(); break;
+    case 'age': G.age(Math.max(0, b ?? 60), false); break;
+    case 'sniff': for (let i = 0, n = Math.min(30, b ?? 6); i < n; i++) { const q = sim.findSpot(p.x, p.z, 18, 28); if (q) spawnZombie(sim, 'walker', q.x, q.z, false); } break;
+    case 'why': G.tell(p.id, WHYS[asked++ % WHYS.length], p.x + s * 12, p.z + c * 12, true); break;
+  }
 }
 
 /** The vehicle buttons. False for one it doesn't know. */

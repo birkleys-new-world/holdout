@@ -13,12 +13,14 @@ export interface Now {
   /** Signals from the screen since it started. */ got: Set<Signal>;
   /** Hits landed this tick: shouldered ones, and head shots. */ hits: number; aimed: number; heads: number;
   boards: number; builds: number; searched: boolean;
+  /** The dead put down for this lesson: any of them alight, or burnt up. */ burning: boolean;
 }
 export interface Lesson {
   id: string; title: string; text: string; of?: number;
   goal?: (s: Record<string, number>) => { x: number; z: number };
   /** Changes to the standard kit. */ setup?: (p: Player) => void;
   /** Extra targets for this lesson. */ dummies?: Dummy[];
+  /** Dead ones already lying about. */ bodies?: { x: number; z: number }[];
   /** Things that get topped up when they run out. */ need?: [ItemId, number][];
   n: (t: Now) => number;
 }
@@ -87,6 +89,11 @@ export const CHAPTERS: { name: string; lessons: Lesson[] }[] = [
       n: t => add(t, 'n', t.events.some(e => e.t === 'explosion') ? 1 : 0) },
     { id: 'bottle', title: 'Lure and choose', text: 'Hold <kbd>G</kbd> to see what you can throw. Press <kbd>U</kbd> to toss a bottle: the dead go to the noise.', of: 2, need: [['bottle', 3], ['frag', 1]],
       n: t => { if (t.got.has('throwwheel')) t.s.a = 1; if (t.events.some(e => e.t === 'break' && e.mat === 'glass')) t.s.b = 1; return (t.s.a ?? 0) + (t.s.b ?? 0); } },
+  ] },
+  { name: 'The dead', lessons: [
+    { id: 'bodies', title: 'Bodies draw more', text: 'Blood and bodies smell, and others come to it. Tap <kbd>E</kbd> at the body to drag it off, and <kbd>E</kbd> again to let go. Then hold <kbd>E</kbd> on it to burn it with a fuel can.', of: 2,
+      goal: at(-3, 10), bodies: [{ x: -3, z: 10 }], need: [['fuel', 1]],
+      n: t => { if (t.p.haul) t.s.held = 1; else if (t.s.held) t.s.a = 1; if (t.burning) t.s.b = 1; return (t.s.a ?? 0) + (t.s.b ?? 0); } },
   ] },
   { name: 'Hands and healing', lessons: [
     { id: 'search', title: 'Search and carry', text: 'Press <kbd>E</kbd> at the toolbox and wait while you search it. Then <kbd>Tab</kbd> opens your backpack.', of: 2, goal: at(-8, 13),

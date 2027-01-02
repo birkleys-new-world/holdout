@@ -46,6 +46,7 @@ export class Practice {
   private index = 0; private wait = 0; private finished = false; private done = new Set<number>(); private n = 0;
   /** What the lesson handed out, to notice if any of it has been thrown away. */ private handed: string[] = [];
   private s: Record<string, number> = {}; private got = new Set<Signal>();
+  /** The bodies the lesson put down, and whether one has been set alight. */ private laid: number[] = []; private lit = false;
   private kind: TargetKind = 'still'; private slide = 0;
   private score = { shots: 0, hits: 0, heads: 0, downs: 0, best: 0 }; private streak = 0; private flying: Flying[] = [];
 
@@ -88,7 +89,10 @@ export class Practice {
     if (this.handed.some(id => p.melee?.id !== id && !p.guns.some(g => g?.def.id === id))) return this.goto(this.index); // gave it away: start the lesson again
     this.supply(p, 1, 1); this.top(L);
     const box = sim.containers[this.yard.loot.id];
-    const now: Now = { p, i: input, events: sim.events, s: this.s, got: this.got, hits, aimed, heads, boards: sim.st.boardCount(this.yard.board), builds: sim.builds.list.size, searched: box.searched && !box.gone };
+    // The lesson's own dead: noted when they burn, and put back if they are all gone before it is done.
+    this.lit ||= this.laid.some(id => !!sim.gore.bodies.get(id)?.burn);
+    if (L.bodies && !this.laid.some(id => sim.gore.bodies.has(id))) this.lay(L);
+    const now: Now = { burning: this.lit, p, i: input, events: sim.events, s: this.s, got: this.got, hits, aimed, heads, boards: sim.st.boardCount(this.yard.board), builds: sim.builds.list.size, searched: box.searched && !box.gone };
     const of = L.of ?? 1;
     this.n = Math.max(0, Math.min(of, L.n(now)));
     if (this.n >= of) { this.done.add(this.index); this.wait = TICKED; }
@@ -167,6 +171,8 @@ export class Practice {
     this.targets = this.targets.filter(t => t.lane);
     for (const t of this.targets) { this.drop(t); this.raise(t); }
     for (const d of l.dummies ?? []) this.add(d, false);
+    sim.gore.clear(); sim.corpses.forEach(c => { for (const b of c.bodies ?? []) if (b) sim.world.removeRigidBody(b); }); sim.corpses.length = 0;
+    this.lit = false; this.laid = []; this.lay(l);
     this.flying = [];
   }
   private restock(k: Crate, fresh: boolean) {
@@ -175,6 +181,7 @@ export class Practice {
     c.items = k.fill(); c.searched = !fresh; this.sim.touched.add(c.id);
   }
 
+  private lay(l: Lesson) { this.laid = (l.bodies ?? []).map(b => this.sim.gore.corpse(b.x, b.z)); }
   private add(d: Dummy, lane: boolean) { const t: Target = { ...d, lane, z_: null, wait: 0, head: 0, hp: 0 }; this.targets.push(t); this.raise(t); }
   private drop(t: Target) { if (t.z_?.alive) this.sim.removeZombie(t.z_); t.z_ = null; t.wait = 0; }
   private raise(t: Target) {
@@ -215,7 +222,8 @@ export class Practice {
     }
     if (this.p) this.p.detect = 0;
     for (let i = sim.corpses.length - 1; i >= 0; i--) {
-      const c = sim.corpses[i]; if (sim.time - c.born < CORPSE) continue;
+      const c = sim.corpses[i]; if (sim.time - c.born < CORPSE || this.laid.includes(c.zid)) continue;
+      if (c.zid) sim.gore.forget(c.zid); // no body, nothing to drag
       for (const b of c.bodies ?? []) if (b) sim.world.removeRigidBody(b);
       sim.corpses.splice(i, 1);
     }
