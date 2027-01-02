@@ -1,3 +1,4 @@
+import type { Dog } from './dog.ts';
 import type { MarkKind } from './atlas.ts';
 import type { Body } from './gore.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -53,7 +54,7 @@ export const emptyInput = (): PlayerInput => ({
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
-export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task } | { kind: 'site'; s: Site }
+export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task } | { kind: 'site'; s: Site } | { kind: 'dog'; dog: Dog }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank } | { kind: 'car'; c: Car }
   | { kind: 'body'; b: Body } | { kind: 'rope'; u: Built; up: boolean } | { kind: 'pole' } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
 
@@ -375,6 +376,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
     if (d < 1.9 && s < bs) { bs = s; best = i(); }
   };
   for (const g of sim.ground) consider(g.x, g.z, () => ({ kind: 'item', g }), -0.2);
+  for (const d of sim.dogs.list) if (d.state !== 'dead' && (d.state !== 'lead' || d.by === p.id)) consider(d.x, d.z, () => ({ kind: 'dog', dog: d }), d.state === 'lead' ? 0.3 : -0.3); // your own on the rope gives way to doors and boxes
   for (const c of sim.containers) if (!c.gone) consider(c.x, c.z, () => ({ kind: 'loot', c }), c.searched && !c.items.length ? 0.6 : -0.1);
   for (const d of sim.st.doors) if (d.alive) {
     const a = d.cells[0], b = d.cells[d.cells.length - 1];
@@ -415,6 +417,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const cell = cellAt(p.x + i * 0.5, p.z + j * 0.5); if (cell >= 0 && sim.st.holed(cell)) consider(cellX(cell), cellZ(cell), () => ({ kind: 'wall', cell }), 0.25); }
   // The dead come last of all: anything else there is to do wins.
   if (!best) for (const b of sim.gore.bodies.values()) if (!b.burn && !b.by) consider(b.x, b.z, () => ({ kind: 'body', b }));
+  if (!best) { const d = sim.dogs.list.find(d => d.state === 'lead' && d.by === p.id && Math.hypot(d.x - p.x, d.z - p.z) < 2.5); if (d) return { kind: 'dog', dog: d }; } // it walks behind you: E with nothing else there lets go
   return best;
 }
 
@@ -956,6 +959,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
       else if (held && it.u.wear && countOf(p.inv, fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u: it.u }; p.reload = null; }
       else if (first && it.u.wear) say(sim, p, `You need ${ITEMS[fix].name.toLowerCase()} to repair this`);
+    } else if (it.kind === 'dog') { // stray: take the rope. led: let go. at home: tap to hush, hold to move house
+      const d = it.dog;
+      if (d.state === 'home') { if (tap) decide(sim, () => sim.dogs.hush(d)); else if (first) decide(sim, () => sim.dogs.take(p, d)); }
+      else if (hit('use')) { p.useT = -1; decide(sim, () => d.state === 'lead' ? sim.dogs.release(d) : sim.dogs.take(p, d)); }
     } else if (strippable(it.c)) { // empty: tap to use it for storage, hold to break it up
       if (tap) p.open = it.c.id; else if (held) { p.action = { kind: 'salvage', t: 0, dur: 2, box: it.c }; p.reload = null; }
     } else if (hit('use')) {

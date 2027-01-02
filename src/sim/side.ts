@@ -91,7 +91,7 @@ export function renderLore(t: LoreT, r: Rng, at: Poi, town: string, id: string):
 }
 
 /** A clear spot within a place: open ground, preferably indoors, away from boxes (their E prompt) and other pages. */
-function spotIn(sim: Sim, r: Rng, q: { x: number; z: number; r: number }, taken: { x: number; z: number }[], boxes: Container[], rmin = 1, rmax = Math.min(14, q.r)) {
+export function spotIn(sim: Sim, r: Rng, q: { x: number; z: number; r: number }, taken: { x: number; z: number }[], boxes: Container[], rmin = 1, rmax = Math.min(14, q.r)) {
   const near = taken.filter(u => Math.abs(u.x - q.x) < rmax + 4 && Math.abs(u.z - q.z) < rmax + 4), bx = boxes.filter(c => Math.abs(c.x - q.x) < rmax + 4 && Math.abs(c.z - q.z) < rmax + 4);
   let best: { x: number; z: number; s: number } | null = null;
   for (let k = 0; k < 50; k++) {

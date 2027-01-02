@@ -21,7 +21,7 @@ class Seat {
   /** Their page reports what arrived, and how often we send to suit their line. */
   acks = false; pace = new Pace();
   queue: { i: PlayerInput; shown: number }[] = []; ack = 0; idle = 0; low = 1e9; extra = 0; watch = 0; last = emptyInput();
-  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]';
+  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]'; dogs = ''; /* nothing sent yet: the first snapshot trims what the full one listed */
   constructor(id: number, token: string, name: string, host: boolean) { this.id = id; this.token = token; this.name = name; this.host = host; }
   tell(m: ToClient) { this.link?.send(brief(m)); }
 }
@@ -112,7 +112,7 @@ export class Room {
     let p = sim.players.get(seat.id);
     if (!p) { p = sim.addPlayer(seat.id); }
     p.name = seat.name; p.away = false;
-    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]';
+    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]'; seat.dogs = '';
     const full = brief({ t: 'full', ...this.full() });
     seat.pace.reset(seat.acks); seat.pace.sent(sim.tick, full.length, false); seat.link?.send(full);
   }
@@ -202,7 +202,7 @@ export class Room {
   private full(): Full {
     const sim = this.sim!, st = sim.st, pub: Full['pub'] = {}; for (const p of sim.players.values()) pub[p.id] = packPublic(p);
     return {
-      tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive && !(sim.floors.bars.has(b.cell) && st.plan.get(b.cell)!.every(q => !q.alive))).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
+      dg: sim.dogs.wire(0, 0, Infinity), tick: sim.tick, check: fingerprint(sim), broken: st.blocks.filter(b => !b.alive && !(sim.floors.bars.has(b.cell) && st.plan.get(b.cell)!.every(q => !q.alive))).map(b => b.id), hurt: st.blocks.filter(b => b.alive && b.hp < b.maxHp).map(b => [b.id, b.hp]),
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear || d.lock === 2 || (d.roll && !d.target)).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), c: [...sim.garage.known].map(sim.garage.wire), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), pl: sim.plants.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
@@ -239,6 +239,7 @@ export class Room {
     const gear = JSON.stringify(packGear(p)); if (gear !== s.gear) { s.gear = gear; o.gear = JSON.parse(gear); }
     o.busy = packBusy(p);
     const an = sim.wild.wire(eye.x, eye.z, NEAR), ak = brief(an); if (ak !== s.animals) { s.animals = ak; o.an = an; }
+    const dg = sim.dogs.wire(eye.x, eye.z, NEAR), dk = brief(dg); if (dk !== s.dogs) { s.dogs = dk; o.dg = dg; }
     const h = this.head(), hk = brief({ ...h, T: 0, drop: !!h.drop, call: h.call && h.call.r }); if (hk !== s.head || sim.tick - s.headT >= 30) { s.head = hk; s.headT = sim.tick; o.h = h; }
     const { busy, ...rest } = o, tail = brief(rest); // the player's own timers keep full precision
     w.text(tail); w.text(busy ? JSON.stringify(busy) : '');

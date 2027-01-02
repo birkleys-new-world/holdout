@@ -239,6 +239,22 @@ export const SCREAM = { sight: 20, stand: 9, carry: 45, frenzy: 22, time: 8, spe
 /** Riot gear on the armoured ones. thru: how much of a hit gets past it; heavy: the same for hits of 100 or more (the hunting rifle); blast: for explosions. */
 export const ARMOR = { helmet: 100, vest: 260, thru: 0.12, heavy: 0.6, blast: 0.5 };
 
+/** The base dog (dog.ts). Metres and seconds. */
+export const DOG = {
+  hp: 70, heal: 0.2,        // walkers hit for about a dozen; it mends slowly while the house is quiet
+  looks: 6,                 // coats the screen can draw
+  chance: 1 / 3, away: 110, // strays: one later tile in three, and on the first tile this far from the start
+  whine: [9, 17], callsTo: 40, // a stray calls this often when someone is this close
+  heel: 1.4, trot: 2, speed: 5.6, rope: 14, car: 6, // following on the rope; further than `rope` and it slips
+  stroll: 0.8,              // its pace about the house
+  near: 16, far: 34,        // anything within `near` is barked at; things that are coming, within `far` (weather shortens it)
+  gap: 4, grow: 1.8, mostGap: 24, fresh: 5, calm: 6, breath: 0.8, // bouts: first gap, how it stretches, its longest; a newcomer can bring the next one forward; quiet this long and it forgets
+  alarmGap: 1.6,            // inside the house it does not let up
+  barkNoise: 22, alarmNoise: 30, // it can be heard, by them too
+  hushFor: 60,
+  lunge: 8,                 // how close one has to be to go for a dog on the rope
+};
+
 // Rapier collision groups: membership in the high 16 bits, filter in the low 16.
 export const G = { WORLD: 1, PLAYER: 2, ZOMBIE: 4, PROP: 8, DEBRIS: 16, RAGDOLL: 32, NADE: 64, OPAQUE: 128, /** the slope under a staircase: people walk it flat (floors.ts), loose things roll down it */ RAMP: 256 };
 export const groups = (member: number, filter: number) => ((member << 16) | filter) >>> 0;

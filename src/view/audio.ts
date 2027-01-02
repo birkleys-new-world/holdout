@@ -6,6 +6,9 @@ import { flat, level, onto, STOREY } from '../sim/levels.ts';
 import { opt } from '../settings.ts';
 import type { SimEvent } from '../sim/sim.ts';
 import { carries } from '../sim/sirens.ts';
+import { DOG_CALLS, warning } from './dogcalls.ts';
+import type { DogSound } from '../sim/dog.ts';
+export { DOG_CALLS };
 
 /** Footsteps for each GROUND type. */
 const STEPS = ['step_leaf', 'step_stone', 'step_dirt', 'step_stone', 'step_wood', 'step_stone', 'step_stone', 'step_leaf', 'step_dirt', 'step_leaf', 'step_dirt', 'step_dirt', 'step_stone'];
@@ -18,7 +21,7 @@ const GROUPS: Record<Exclude<Group, 'world'>, string> = {
 };
 const GROUP = new Map(Object.entries(GROUPS).flatMap(([g, l]) => l.split(' ').map(n => [n, g as Group] as const)));
 /** Which volume slider an event goes by. */
-const groupOf = (e: SimEvent): Group => GROUP.get(e.t === 'sound' ? e.id : e.t) ?? 'world';
+const groupOf = (e: SimEvent): Group => e.t === 'dog' ? warning(e.say) ? 'alerts' : 'world' : GROUP.get(e.t === 'sound' ? e.id : e.t) ?? 'world';
 interface Out { node: AudioNode; t: number; far: number }
 
 export class Audio {
@@ -81,13 +84,14 @@ export class Audio {
   }
   /** Metres to a sound, storeys counted. */
   private far(x: number, z: number) { return Math.hypot(flat(x) - flat(this.px), z - this.pz, (level(x) - level(this.px)) * STOREY); }
-  private at(x: number, z: number, vol: number, wet = 0.3): Out | null {
+  /** reach: how far it goes before it has faded much. clear: the dullest that distance and walls may make it (Hz). */
+  private at(x: number, z: number, vol: number, wet = 0.3, reach = 6, clear = 0): Out | null {
     const c = this.ctx; if (!c || c.state !== 'running') return null;
-    const dx = flat(x) - flat(this.px), d = this.far(x, z), g = vol / (1 + (d / 6) ** 1.7);
+    const dx = flat(x) - flat(this.px), d = this.far(x, z), g = vol / (1 + (d / reach) ** 1.7);
     const v = g * (opt(this.group) / 100) ** 1.6; if (g < 0.004 || v < 0.0005) return null;
     const node = c.createGain(); node.gain.value = v;
     const pan = c.createStereoPanner(); pan.pan.value = Math.max(-0.85, Math.min(0.85, dx / 12));
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(500, 16000 / (1 + d * 0.16)) * (d > 1.5 && this.occluded(x, z) ? 0.22 : 1);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(clear, Math.max(500, 16000 / (1 + d * 0.16)) * (d > 1.5 && this.occluded(x, z) ? 0.22 : 1));
     node.connect(lp); lp.connect(pan); pan.connect(this.master); const s = c.createGain(); s.gain.value = wet; pan.connect(s); s.connect(this.verb);
     return { node, t: c.currentTime, far: d };
   }
@@ -134,6 +138,25 @@ export class Audio {
     this.nz(to, rnd(0.05, 0.08), 'lowpass', rnd(240, 380), 100, rnd(0.3, 0.55)); // the weight landing
     if (Math.random() < 0.45) this.nz(to, rnd(0.05, 0.13), 'bandpass', rnd(1400, 3600), rnd(900, 1800), rnd(0.06, 0.16), 0.8, gap * rnd(0.4, 1), 0.02); // a scuff now and then
     if (Math.random() < 0.3 && !wood) this.play(to, 'step_dirt', rnd(0.1, 0.25), rnd(1.1, 1.4), gap * 0.6); // loose grit
+  }
+  /** The base dog, one whole bout at a time, from DOG_CALLS. Warnings carry: across a house and the yard, and through walls. */
+  private dog(x: number, z: number, say: DogSound) {
+    const far = warning(say), o = far ? this.at(x, z, say === 'alarm' ? 1.5 : 1.7, 0.35, 15, 1600) : this.at(x, z, say === 'whine' ? 0.8 : 0.55, 0.3, say === 'whine' || say === 'die' ? 11 : 6, say === 'whine' ? 1300 : 0); if (!o) return;
+    const call = DOG_CALLS[say], { dur, f0, f1, vol } = call;
+    const throat = this.ctx!.createBiquadFilter(); throat.type = 'peaking'; throat.frequency.value = say === 'alarm' ? 1500 : say === 'bark' ? 520 : 1100; throat.Q.value = 1.1; throat.gain.value = 9; throat.connect(o.node);
+    const v = { ...o, node: throat as AudioNode };
+    for (const t of call.at) {
+      const p = rnd(0.95, 1.05);
+      if (far) { // a hard start, a chest note under it and the bite of breath over it
+        this.tone(v, dur, 'sawtooth', f0 * p, f1 * p, 0.45 * vol, t, 0.012); this.tone(v, dur, 'triangle', f0 * p * 0.5, f1 * p * 0.5, 0.7 * vol, t, 0.015);
+        this.nz(v, dur * 0.7, 'bandpass', f0 * 4.5, f1 * 3, 0.9 * vol, 1.2, t, 0.008);
+      } else if (say === 'whine') { this.tone(v, dur * 0.55, 'sine', f0 * p, f1 * p, vol * 0.6, t, 0.09); this.tone(v, dur * 0.6, 'sine', f1 * p, f0 * p * 0.85, vol * 0.6, t + dur * 0.45, 0.06); }
+      else if (say === 'die') { const drop = 1 - t * 0.28; this.tone(v, dur, 'triangle', f0 * p * drop, f1 * p * drop, vol * (1 - t * 0.4), t, 0.08); } // each whimper lower and weaker
+      else if (say === 'yelp') { this.tone(v, dur, 'sawtooth', f0 * p, f1 * p, vol * 0.5, t, 0.005); this.tone(v, dur, 'sine', f0 * p * 1.5, f1 * p, vol * 0.4, t, 0.005); }
+      else { this.tone(v, dur, 'triangle', f0 * p, f1 * p, vol, t, 0.03); this.nz(v, dur * 1.3, 'bandpass', 900, 500, vol * (say === 'hush' ? 1.4 : 0.5), 0.9, t, 0.03); } // a huff, or a soft boof
+    }
+    if (say === 'alarm') for (let t = 0, end = call.at[call.at.length - 1] + dur; t < end; t += 0.033) this.nz(v, 0.03, 'bandpass', rnd(380, 900), 300, rnd(0.25, 0.6), 2, t, 0.004); // the snarl, right through
+    if (say === 'happy') for (let i = 0; i < 7; i++) this.nz(o, 0.1, 'bandpass', i % 2 ? 1500 : 2300, 900, i % 2 ? 0.25 : 0.4, 1, 0.3 + i * 0.16, 0.035); // panting
   }
   /** A small bird somewhere near: two or three thin notes. */
   chirp(x: number, z: number) { const o = this.at(x, z, 0.09, 0.3), f = rnd(2600, 4200); for (let i = 0, n = 2 + (Math.random() * 3 | 0); i < n; i++) this.tone(o, 0.06, 'sine', f * rnd(0.9, 1.15), f * rnd(1.05, 1.35), 0.35, i * rnd(0.09, 0.13), 0.01); }
@@ -315,6 +338,7 @@ export class Audio {
       case 'blockFix': break;
       case 'cans': { const o = this.at(e.x, e.z, 1, 0.3); for (let i = 0; i < 9; i++) { const t = i * 0.085 + rnd(0, 0.06), f = rnd(1500, 2900); this.tone(o, 0.13, 'triangle', f, f * 0.93, 0.34, t); this.tone(o, 0.06, 'square', f * 1.52, f * 1.4, 0.07, t); if (i % 2) this.play(o, 'hitmetal', 0.45, rnd(1.7, 2.3), t); } break; }
       case 'step': { if (e.wet) { this.splash(e.x, e.z, e.loud, e.wet); break; } const now = performance.now(); if (now - this.lastStep < 120) break; this.lastStep = now; this.footstep(e.x, e.z, e.loud); break; }
+      case 'dog': this.dog(e.x, e.z, e.say); break;
       case 'flush': { const o = this.at(e.x, e.z, 0.7, 0.3); for (let i = 0; i < e.n * 3; i++) this.nz(o, 0.06, 'bandpass', rnd(500, 1100), 300, 0.7, 1.2, i * 0.055 + rnd(0, 0.03)); for (let i = 0; i < 3; i++) this.tone(o, 0.16, 'sawtooth', rnd(820, 980), 520, 0.16, 0.05 + i * 0.24); break; }
       case 'crashing': { const o = this.at(e.x, e.z, 0.8, 0.25); for (let i = 0; i < 7; i++) { this.nz(o, 0.11, 'bandpass', rnd(1800, 4200), 900, 0.6 - i * 0.06, 0.6, i * 0.13 + rnd(0, 0.04)); if (i % 2 === 0) this.nz(o, 0.05, 'lowpass', 500, 120, 0.9, 0.7, i * 0.13); } break; }
       case 'ping': { const o = this.at(this.px, this.pz, 0.5, 0.3); this.tone(o, 0.12, 'sine', e.kind === 'danger' ? 520 : 780, e.kind === 'danger' ? 500 : 780, 0.35); this.tone(o, 0.18, 'sine', e.kind === 'danger' ? 520 : 1040, e.kind === 'danger' ? 480 : 1040, 0.3, 0.11); break; }

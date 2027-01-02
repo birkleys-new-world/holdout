@@ -12,7 +12,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 37;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 38;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -179,6 +179,7 @@ export type WireProp = [id: number, kind: string, x: number, y: number, z: numbe
 export interface Head { day: number; night: boolean; T: number; kills: number; dev: Sim['dev']; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
 export interface Tail {
   /** animals near this player, when they changed */ an?: import('../sim/wildlife.ts').WireAnimal[];
+  /** dogs near this player, and the one at home or on the rope, when they changed */ dg?: import('../sim/dog.ts').WireDog[];
   ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; /** cars that changed */ c?: WireCar[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[]; /** stairs broken or rebuilt */ st?: number[];
   /** bodies and blood that changed (gore.ts) */ go?: GoreWire;
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
@@ -186,7 +187,7 @@ export interface Tail {
   t?: [i: number, j: number, c: number][];
   /** the squad's map, whole, when it changed */ m?: AtlasWire; /** the mission, the same way */ mi?: MissionWire; /** the side quests, the same way */ qs?: QuestWire; /** plants that were flattened, cut or burnt: cell, state... */ pl?: number[];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; qs: QuestWire; h: Head; pub: Record<number, Public>; /** footprints and blood already there (tracks.ts) */ tk: number[]; /** bodies and blood stains */ go: GoreWire; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { dg: import('../sim/dog.ts').WireDog[]; tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; qs: QuestWire; h: Head; pub: Record<number, Public>; /** footprints and blood already there (tracks.ts) */ tk: number[]; /** bodies and blood stains */ go: GoreWire; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

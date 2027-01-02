@@ -455,6 +455,27 @@ Line pressure: 0.` },
 ];
 
 // ── side lore: loose single pages ──
+// ── the dog somebody left ──
+export const DOG_NAMES = ['Belka', 'Naida', 'Dymka', 'Zhuchka', 'Taiga', 'Vyuga', 'Umka', 'Sonya'];
+/** Found beside a stray, by whoever had her last. {dog} is her name; the rest as for any scrap. */
+export const DOG_NOTES: { form: Form; title: string; by: string; text: string }[] = [
+  { form: 'note', title: 'Tied to the fence with fishing line', by: '{full}',
+    text: `Her name is {dog}. I can't take her on the boat, they count mouths.
+She has slept inside our door all her life. A deep bark in bouts means somebody is coming up the road. If she starts screaming and doesn't stop, they are already in the house. Get up.
+She hasn't been wrong yet. Please put a roof over her.` },
+  { form: 'letter', title: 'For whoever finds {dog}', by: '{short}',
+    text: `She won't walk with a stranger until there is a rope in it. Then she will, as far as a house. Once she decides it is hers you will not get her over the step again.
+When she barks at the window and you've already seen what she sees, lay your hand on her head. She'll be quiet about the street for a minute. About indoors she will not be quiet for anybody.` },
+  { form: 'journal', title: 'Page from a school exercise book', by: '{first}, {here}',
+    text: `{dog} woke us again. Barked twice, waited, barked. Twenty minutes later there were three of them at the gate and Papa had the shutters up.
+On Sunday it was the other noise, the high one, without a breath in it. One was in the pantry.
+Papa says she is worth more than the rifle. Mama says she eats less.` },
+  { form: 'note', title: 'Cardboard with a nail hole', by: 'A neighbour of {neighbourF}',
+    text: `This is {dog}. She was {neighbourF}'s, and {neighbourF} is not coming back for her.
+I tried to keep her but I have no house now, only the truck, and she howls in it. She is a house dog. Give her walls and she will mind them: barking when they come, and a noise you won't mistake when they get in.
+Talk to her. She was talked to.` },
+];
+
 export const LORE: LoreT[] = [
   { key: 'graffiti', form: 'scrawl', at: ['town', 'garage', 'gas', 'store'], title: 'Spray paint on a garage door', by: 'Unsigned',
     text: `{daughter}: WE WENT TO {town}. MAMA

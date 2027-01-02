@@ -22,12 +22,14 @@ import { Quests } from './quests.ts';
 import { settle } from './loot.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
+import { Dogs, type DogSound } from './dog.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { newStory, placeStory, type Story } from './story.ts';
 import { placeSide } from './side.ts';
+import { placeDog } from './dog.ts';
 import { damageZombie, paceOf, sendZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Tracks } from './tracks.ts';
 import { Builds, type Built } from './builds.ts';
@@ -138,6 +140,7 @@ export type SimEvent =
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
   | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
   | { t: 'flush'; x: number; z: number; n: number } | { t: 'crashing'; x: number; z: number }
+  | { t: 'dog'; id: number; say: DogSound; x: number; z: number }
   | { t: 'plane'; x: number; z: number; yaw: number } | { t: 'bolt'; x: number; z: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
@@ -209,7 +212,7 @@ export class Sim {
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
-  missions = new Missions(this); quests = new Quests(this); plants = new Plants(this); wild!: Wildlife;
+  missions = new Missions(this); quests = new Quests(this); plants = new Plants(this); wild!: Wildlife; dogs = new Dogs(this);
   /** Footprints and drips of blood, laid by each copy of the game for itself (tracks.ts). */
   tracks = new Tracks();
   /** Markers, Xs and hints on the squad's map. */
@@ -243,7 +246,7 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
-    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); this.stream.thin(0, 0, this.map.pois, this.map.buildings); } else this.stream.born = null;
+    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); placeDog(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); this.stream.thin(0, 0, this.map.pois, this.map.buildings); } else this.stream.born = null;
     if (this.endless) this.quests.place();
     this.dropAt = CYCLE.day(1) * 0.45;
   }
@@ -267,7 +270,7 @@ export class Sim {
     this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
-    placeSide(this, i, j, tilePois, t.c, t.c1);
+    placeSide(this, i, j, tilePois, t.c, t.c1); placeDog(this, i, j, tilePois, t.c, t.c1);
     this.raise(t, m.buildings); this.atlas.tile(t, tilePois); this.stream.thin(i, j, tilePois, m.buildings);
     return t;
   }
@@ -751,7 +754,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) this.wild.update(dt); this.tracks.update(this, dt);
+    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) { this.wild.update(dt); this.dogs.update(dt); } this.tracks.update(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];

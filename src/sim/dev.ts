@@ -27,7 +27,7 @@ import { flatKey } from './flats.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'lootbox' | 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
+export type DevOp = 'lootbox' | 'water' | 'dog' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
 
 /** How often the 'why' button has been pressed. */
 let asked = 0;
@@ -245,6 +245,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'drop': sim.drop = null; sim.callDrop(); break;
     case 'water': toWater(sim, p, String(a)); break;
+    case 'dog': if (sim.auth) kennel(sim, p, String(a)); break;
     case 'wild': { // 'birds' or 'deer' ahead of you; 'goto' one that is already about
       if (a === 'goto') { const w = sim.wild.list.find(q => q.state === 0 && Math.hypot(q.x - flat(p.x), q.z - p.z) > 20); if (w) sim.teleport(p, w.x + 20, w.z); else sim.emit({ t: 'msg', p: p.id, text: 'No animals about. Spawn some' }); break; }
       const kind = a === 'deer' ? 'deer' : 'birds', far = kind === 'deer' ? 22 : 12;
@@ -259,6 +260,27 @@ const EXAMPLE: Record<Place, [ContainerKind, string?]> = {
   farm: ['wardrobe'], rural: ['wardrobe'], town: ['wardrobe'], flat: ['wardrobe'], police: ['gunlocker'], military: ['gunlocker'], hospital: ['medcab'], clinic: ['medcab'], pharmacy: ['medshelf'],
   hunting: ['gunlocker'], shop: ['toolshelf', 'diy'], school: ['locker'], fire: ['hatch'], industry: ['toolbox'], wild: ['duffel'], nurseflat: ['medcab'], vaultflat: ['gunlocker'], holdout: ['gunlocker'],
 };
+
+/** The dog buttons: 'stray' ahead of you, 'home' one in this building, 'near' or 'inside' to set it off, 'kill', 'goto'. */
+function kennel(sim: Sim, p: Player, a: string) {
+  const K = sim.dogs, say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), mine = K.list.find(d => d.state === 'home' || d.state === 'lead');
+  const house = (d: { x: number; z: number }) => K.buildingAt(d.x, d.z);
+  if (a === 'stray') { const s = sim.openNear(flat(p.x) + Math.sin(p.yaw) * 3, p.z + Math.cos(p.yaw) * 3); K.add(s.x, s.z); return; }
+  if (a === 'goto') { const d = K.list.filter(d => d.state === 'stray').sort((x, y) => Math.hypot(x.x - flat(p.x), x.z - p.z) - Math.hypot(y.x - flat(p.x), y.z - p.z))[0]; if (d) sim.teleport(p, d.x + 2, d.z); else say('No stray about'); return; }
+  if (a === 'kill') { const d = mine ?? K.list.find(d => d.state !== 'dead'); if (d) K.hurt(d, 1e4); return; }
+  if (a === 'home') {
+    const b = !level(p.x) && house(p); if (!b) { say('Stand inside a building, on the ground floor'); return; }
+    const spots: { x: number; z: number }[] = []; for (let x = b.x0 + 0.75; x < b.x1; x += 0.5) for (let z = b.z0 + 0.75; z < b.z1; z += 0.5) if (K.den(b, x, z)) spots.push({ x, z });
+    const off = (q: { x: number; z: number }) => Math.hypot(q.x - p.x, q.z - p.z); spots.sort((x, y) => off(x) - off(y));
+    if (!spots.length) { say('No room for a dog in here'); return; }
+    if (!sim.containers.some(c => c.kind === 'bench' && !c.gone && !sim.worldBox(c.id) && c.x > b.x0 && c.x < b.x1 && c.z > b.z0 && c.z < b.z1)) { const q = spots[spots.length - 1], c = sim.addContainer('bench', q.x, q.z, 0, []); c.searched = true; sim.emit({ t: 'container', c }); }
+    if (mine) K.remove(mine);
+    const q = spots.find(q => off(q) > 0.8) ?? spots[0], d = K.add(q.x, q.z); K.take(p, d); return; // on the rope and indoors: it settles on the next tick
+  }
+  const d = K.home, b = d && house(d); if (!d || !b) { say('No dog at home: use "home" first'); return; }
+  if (a === 'near') for (let i = 0, n = 3; i < 60 && n > 0; i++) { const t = i * 2.4, r = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 5 + i % 5, x = (b.x0 + b.x1) / 2 + Math.sin(t) * r, z = (b.z0 + b.z1) / 2 + Math.cos(t) * r; if (!sim.nav.isOpen(x, z) || sim.indoors(x, z)) continue; spawnZombie(sim, 'walker', x, z, true); n--; }
+  if (a === 'inside') { let best: { x: number; z: number } | null = null, far = 0; for (let x = b.x0 + 0.75; x < b.x1; x += 0.5) for (let z = b.z0 + 0.75; z < b.z1; z += 0.5) { const g = Math.hypot(x - d.x, z - d.z); if (g > far && K.den(b, x, z) && Math.hypot(x - p.x, z - p.z) > 1) { far = g; best = { x, z }; } } if (best) spawnZombie(sim, 'walker', best.x, best.z, false); }
+}
 
 /** To the nearest river: its shallows, the deep middle, or the bank. */
 function toWater(sim: Sim, p: Player, where: string) {

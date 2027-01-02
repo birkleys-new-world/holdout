@@ -29,6 +29,7 @@ import { FireView } from './view/fire.ts';
 import { Weather } from './view/weather.ts';
 import { WaterView } from './view/water.ts';
 import { WildlifeView } from './view/wildlife.ts';
+import { DogView } from './view/dog.ts';
 import { feltBy } from './sim/exposure.ts';
 import { TrackView } from './view/tracks.ts';
 import { Hud } from './view/hud.ts';
@@ -155,7 +156,7 @@ const big = (w: string) => heavy(weapon(w as GunId));
 class Game {
   cars: CarView;
   practice: Practice | null;
-  missions: MissionView; quests: QuestView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; dead: DeadView; me: PlayerView; fx: Fx; gore: GoreView; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
+  missions: MissionView; quests: QuestView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; dead: DeadView; me: PlayerView; fx: Fx; gore: GoreView; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; dogs: DogView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -199,7 +200,7 @@ class Game {
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
     this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.dead = new DeadView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
-    this.fx = new Fx(scene); this.gore = new GoreView(scene, this.fx); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio);
+    this.fx = new Fx(scene); this.gore = new GoreView(scene, this.fx); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio); this.dogs = new DogView(scene);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
     this.panels = new Panels(sim, () => this.ping()); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
@@ -352,7 +353,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake * (e.quiet ? 0.75 : 1), q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
+          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.dogs.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over' && !this.practice) setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -378,6 +379,7 @@ class Game {
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.dead.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     this.water.update(run ? dt : 0, sim.time, this.focus.x, this.focus.z); this.animals.update(sim, run ? dt : 0, sim.time, this.visible, this.focus.x, this.focus.z, this.day < 0.35);
+    this.dogs.update(sim, run ? dt : 0, sim.time, this.visible, a, p.id, off);
     this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.dead.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
     this.gore.update(sim, run ? dt : 0, this.focus.x, this.focus.z, this.day, sky.rain, eye, this.fx); audio.flies(run ? this.gore.swarms : []);
     if (run) for (const q of sim.players.values()) if (q.haul && q.alive) audio.drag(q.id, q.x, q.z, q.speed);
