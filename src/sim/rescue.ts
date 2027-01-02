@@ -1,14 +1,13 @@
 // Bringing a lost friend back: find a radio, call for help, hold the place until the plane comes.
 import { cluttered } from './furniture.ts';
 import { endStory, readyEnding } from './story.ts';
-import { CYCLE, type ZType } from './config.ts';
+import { DEAD } from './config.ts';
 import { makeGun, makeItem } from './items.ts';
 import type { Player } from './player.ts';
 import type { Sim } from './sim.ts';
-import { spawnZombie } from './zombies.ts';
 
 export interface Radio { id: number; x: number; z: number; yaw: number; poi: number }
-export interface Call { r: number; t: number; alone: number; spawned: number; end?: string }
+export interface Call { r: number; t: number; alone: number; /** how many have set out for it */ came: number; end?: string }
 export const RADIO_AT = new Set(['police', 'military', 'clinic', 'warehouse', 'hospital']);
 export const CALL = { time: 60, radius: 13, giveUp: 30, fall: 7 };
 
@@ -33,9 +32,9 @@ export const lost = (sim: Sim) => [...sim.players.values()].filter(p => !p.alive
 export function startCall(sim: Sim, r: Radio) {
   const end = lost(sim).length ? null : readyEnding(sim);
   if (sim.call || (!lost(sim).length && !end)) return;
-  sim.call = { r: r.id, t: 0, alone: 0, spawned: 0, end: end?.id };
-  if (end) sim.banner(end.call ?? 'They answered', `Hold the radio for ${CALL.time} seconds. They heard it out there too`);
-  else sim.banner('Help is coming', `Stay near the radio for ${CALL.time} seconds. You weren’t the only ones listening`);
+  sim.call = { r: r.id, t: 0, alone: 0, came: 0, end: end?.id };
+  if (end) sim.banner(end.call ?? 'They answered', `Hold the radio for ${CALL.time} seconds. Every one of them in earshot is on its way`);
+  else sim.banner('Help is coming', `Stay near the radio for ${CALL.time} seconds. Any of them that can hear it will come`);
   sim.emit({ t: 'sound', id: 'radio', x: r.x, z: r.z }); sim.noise(r.x, r.z, 80);
 }
 export function updateCall(sim: Sim, dt: number) {
@@ -44,10 +43,7 @@ export function updateCall(sim: Sim, dt: number) {
   if (near) { c.t += dt; c.alone = 0; } else if ((c.alone += dt) > CALL.giveUp) { sim.call = null; sim.banner('Signal lost', 'Nobody stayed with the radio'); return; }
   if (sim.tick % 120 === 0) { sim.noise(r.x, r.z, 70); sim.emit({ t: 'sound', id: 'radio', x: r.x, z: r.z }); }
   const crew = [...sim.players.values()].filter(p => p.alive && !p.away).length, want = (9 + 3 * sim.day) * (1 + 0.4 * (crew - 1)) * Math.min(1, c.t / (CALL.time * 0.8));
-  if (c.spawned < want && sim.zombies.length < 150 && sim.tick % 12 === 0) {
-    const s = sim.findSpot(r.x, r.z, 28, 40), type: ZType = rng.next() < CYCLE.runners(sim.day + 1) ? 'runner' : 'walker';
-    c.spawned++; if (s) spawnZombie(sim, type, s.x, s.z, true);
-  }
+  if (sim.tick % 60 === 0) c.came += sim.stream.draw(r.x, r.z, Math.ceil(want - c.came), DEAD.call); // whoever is out there: where it is empty, fewer come
   if (c.t < CALL.time) return;
   sim.call = null;
   if (c.end) { endStory(sim, c.end); sim.emit({ t: 'plane', x: r.x, z: r.z, yaw: rng.range(0, 6.28) }); return; }
@@ -59,7 +55,7 @@ export function updateCall(sim: Sim, dt: number) {
 function dropIn(sim: Sim, p: Player, x: number, z: number) {
   Object.assign(p, {
     alive: true, down: 0, helped: 0, downs: 0, hp: 80, stamina: 100, bleed: 0, pain: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, dope: 0, mend: 0, winded: false, air: CALL.fall, crouch: 0, prone: 0, lean: 0, yawVel: 0, stumble: 0, fallen: 0,
-    guns: [null, null, makeGun('pistol')], cur: 2, nextGun: -1, swap: 0, pump: 0, reload: null, light: sim.phase === 'night',
+    guns: [null, null, makeGun('pistol')], cur: 2, nextGun: -1, swap: 0, pump: 0, reload: null, light: false,
     inv: [makeItem('pistolMag'), makeItem('pistolMag'), makeItem('pistolMag'), makeItem('pistolMag'), makeItem('bandage', 2)], pack: null, vest: null,
   });
   sim.teleport(p, x, z);

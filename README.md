@@ -78,9 +78,9 @@ The menu also has an optional **Tutorial** (short lessons on the keys and featur
 
 ## Testing quickly
 
-Press `` ` `` or F1 in game for dev tools: skip time, set the day, start a horde, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The buttons are lists in `src/view/devpanel.ts`; what they do is in `src/sim/dev.ts`. The main menu takes a seed, and `#seed=4` in the address does the same.
+Press `` ` `` or F1 in game for dev tools: skip time, set the day, start the night, count the dead nearby, make a loud noise, spawn zombies, hand out gear, god mode, reveal the map, teleport. With the panel open, Shift-click on the map teleports there. The buttons are lists in `src/view/devpanel.ts`; what they do is in `src/sim/dev.ts`. The main menu takes a seed, and `#seed=4` in the address does the same.
 
-`CYCLE` in `config.ts` sets day and night length and horde size. `BOARD_HP`, `BRACE_HP` and `REPAIR_HP` in `structures.ts` set how long defences hold.
+`CYCLE` in `config.ts` sets day and night length, `NIGHT` what the dark does to the dead, and `DEAD` how many there are and where. `BOARD_HP`, `BRACE_HP` and `REPAIR_HP` in `structures.ts` set how long defences hold.
 
 Settings and keys live in `src/settings.ts`. Add a line to `SETTINGS` and read it with `opt('name')`, or a line to `ACTIONS` for a key: the menu (`src/view/settingsmenu.ts`), the search and saving pick it up by themselves. Game code always uses an action's original key name, and on-screen text can say `<kbd>R</kbd>` or "press R"; both are swapped for the player's own key.
 
@@ -95,10 +95,10 @@ Crows and deer are there for atmosphere and stealth only: there is no hunting, m
 ## Roadmap
 
 ### Phase 1: combat prototype (done)
-Movement, three guns with staged reloads, projectile ballistics, hit zones, dismemberment, ragdolls, destructible buildings, line of sight, noise, barricades, waves.
+Movement, three guns with staged reloads, projectile ballistics, hit zones, dismemberment, ragdolls, destructible buildings, line of sight, noise, barricades.
 
 ### Phase 1.5: open world (done)
-Seeded random worlds, day and night with growing hordes, searching and limited carry weight, map, special locations, supply drops, nailing doors shut, dev tools.
+Seeded random worlds, day and night, searching and limited carry weight, map, special locations, supply drops, nailing doors shut, dev tools.
 
 ### Phase 2: co-op (done)
 Server on the host's PC, join by link, predicted movement and shots, downed and revive, gear bags, radio rescue, reduced friendly fire, pings, spectating. Radio rescue numbers are in `src/sim/rescue.ts`, downed time is `DOWN` in `sim.ts`.
@@ -109,14 +109,14 @@ Weighty movement: momentum on starting, stopping and turning, gear weight that s
 ### Phase 3: a base worth keeping (in progress)
 1. Base building (done): break up furniture for planks, nails, scrap and cloth; a workbench indoors or on a flat roof makes a house your base; metal plates, wall mending, sandbags, barbed wire, spike strips and cans on a string within 18 m of it. Costs and strengths are in `src/sim/builds.ts`, plate strength is in `src/sim/structures.ts`.
 2. Power and light (done): fuel siphoned from cars and gas pumps, a noisy generator, up to four floodlights on cables. Run times, cable length and noise are in `POWER`, the light cone in `FLOOD`, both in `src/sim/builds.ts`.
-3. Special nights (done): fog, storm, blackout and brute siege, every other night from night 3, with a radio warning during the day. Which night comes when, and all their numbers, are in `src/sim/nights.ts`; the looks are in `src/view/weather.ts` and `src/view/post.ts`.
+3. Nights (done): nothing is spawned to attack you. The dead are already in the world, and any that reach you walked there. After dark they are faster, tougher and hit harder. The first nights are calm. There are more of them where there are more buildings, and more the further out you go, so a remote hut is safer than a house in town. Noise and light bring them; stay quiet, dark and out of sight and a night can pass without an attack. Numbers are in `NIGHT` and `DEAD` in `src/sim/config.ts`. Fog, storms and lightning are ordinary weather, by day or night (`src/sim/weather.ts`).
 4. On hold: saving (hardcore, one life per save) and light food and water
 
 Endless for now. A radio tower could become a way to win later.
 
 ### Phase 4: depth (in progress)
 Melee weapons are done. The rest, in order:
-1. New zombie types (done): the screamer calls the others and sends the near ones into a frenzy, the crawler lies in wait in the grass and slips under wire, the armoured one wears riot gear that has to be broken or bypassed. Numbers are in `ZOMBIES`, `SCREAM`, `ARMOR` and `CYCLE` in `src/sim/config.ts`.
+1. New zombie types (done): the screamer calls the others and sends the near ones into a frenzy, the crawler lies in wait in the grass and slips under wire, the armoured one wears riot gear that has to be broken or bypassed. Numbers are in `ZOMBIES`, `SCREAM` and `ARMOR` in `src/sim/config.ts`.
 2. Suppressors, attachments and more guns (done): revolver, double barrel, AKM and PKM (twelve more Russian guns came later, in four tiers: Crude, Civilian, Service, Military); suppressors that burn out, red dots, foregrips, weapon lights and bigger magazines, fitted from the pack. Numbers are in `WEAPONS` and `ATTACH` in `src/sim/config.ts`, finds in `rareFinds` in `src/sim/items.ts`.
 3. Injuries by body part (done): hits land on a part of the body. Legs slow you, arms shake your aim, the body costs stamina, the head blurs your sight. Bandages see to light wounds, splints to broken limbs, painkillers dull it all for a while, and friends can treat each other. A friend with a broken leg can be helped along (tap E), or dragged if both are broken. Rules and numbers are in `src/sim/injuries.ts` and `src/sim/carry.ts`.
 4. Malfunctions and magazine repacking (done): guns get dirty as they fire and jam more the longer they are neglected; R clears a jam, cloth cleans the gun, and L combines half-empty magazines. Rules and numbers are in `src/sim/upkeep.ts`.
@@ -131,8 +131,8 @@ The map (M) is `src/view/map.ts`: drag, wheel, click for markers, right click to
 
 ### Phase 5: world and polish
 - Vehicles (done): over half the cars are dead for good but can be stripped, nearly all the rest need repairs, and about one in a hundred just runs. Hold E at a car for its trunk and repairs (engine, battery, each tire, fuel, steel plates), tap E to get in once it runs, up to four of you. W and S drive, A and D steer, Space is the handbrake, F the headlights, V the horn. To shoot from any seat, hold right click to lean out of your window (the driver only with a pistol, and they cannot steer meanwhile): you cover your side, the front and the back, but not across the car, and zombies can grab you out there (`LEAN` in `src/sim/cars.ts`). Tires pop on spikes, wire, bullets and hard crashes; weak walls give way to a fast car; every zombie you hit slows you and wears the car; at zero it burns and blows up with most of its trunk. Every number for how it drives and what it survives is in `CAR` at the top of `src/sim/cars.ts`, repairs in `JOBS`; the looks are in `src/view/cars.ts`.
-- Missions (done): six kinds, a new one at most every two days. Tap E at any radio to hear one, tap again to take it, and be done by nightfall the next day. The strongbox (it has an alarm), heavy medicine (carry the crate, faster with a friend at the other end, or put it in a car), dead air (guard a relay), and three hard ones: the nest, the siren and the Butcher. Failing loses the reward; on the hard ones, or from day 6 on, the next night is also worse. Rules, places and rewards are in `src/sim/missions.ts`
-- Fields and plants (done): corn hides you standing, wheat and reeds crouched, long grass only lying down, and zombies are hidden in it the same way. Ones that haven't noticed you can't see you, but still hear and smell you; ones chasing you search where they lost you; a night horde is not fooled. Plants sway and rustle for anyone moving through, quieter if you creep. Feet and wheels leave trails, a machete or axe cuts a way, and fire runs through a whole field but stops at cut ground. Scarecrows, crashed tractors and bodies with loot are out there. Rules are in `src/sim/plants.ts`, where they grow in `src/sim/fields.ts`, how they look in `src/view/plants.ts`
+- Missions (done): six kinds, a new one at most every two days. Tap E at any radio to hear one, tap again to take it, and be done by nightfall the next day. The strongbox (it has an alarm), heavy medicine (carry the crate, faster with a friend at the other end, or put it in a car), dead air (guard a relay), and three hard ones: the nest, the siren and the Butcher. Failing only loses the reward. Rules, places and rewards are in `src/sim/missions.ts`
+- Fields and plants (done): corn hides you standing, wheat and reeds crouched, long grass only lying down, and zombies are hidden in it the same way. Ones that haven't noticed you can't see you, but still hear and smell you; ones chasing you search where they lost you. Plants sway and rustle for anyone moving through, quieter if you creep. Feet and wheels leave trails, a machete or axe cuts a way, and fire runs through a whole field but stops at cut ground. Scarecrows, crashed tractors and bodies with loot are out there. Rules are in `src/sim/plants.ts`, where they grow in `src/sim/fields.ts`, how they look in `src/view/plants.ts`
 - Towns and rooms (done): every town has its own streets (`src/sim/towns.ts`), woods run on across the 512 m tiles, and rooms are laid out like real ones, upstairs too (`src/sim/rooms.ts`; add a kind of room in `furnish`). More to search, but about as much to find as before. Heavy furniture stays put, beds and tables creep, chairs and crates move: `hold` in `PROPS` in `src/sim/sim.ts`, rules in `src/sim/furniture.ts`.
 - Big buildings (hospital, apartments, school, fire station, and one far-off mall in every world): planned storey by storey in `src/sim/plans.ts` (walls, doors, rooms, stairwells), placed by `BIGS` in `src/sim/worldgen.ts`, furnished by role in `src/sim/rooms.ts`. Flats can be locked: force the door (loud), or find the caretaker's keys on the ground floor. One of each on the starting map, and one in about a third of the later towns' tiles.
 - More building types

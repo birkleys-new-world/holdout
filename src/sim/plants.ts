@@ -26,7 +26,7 @@ export const HIDE = {
   lose: 1.2,                        // seconds out of sight among plants before a zombie that was after you loses you
   hunt: 3, search: 12, around: 5,   // how many spots it then looks at, for how long (s), and how far from where it last saw you
   loud: 1.25, brush: 0.3,           // walking through plants: footsteps carry this much further, plus this
-  creep: 0.45, zombie: 0.12, horde: 0.5, big: 0.9, // share of cells flattened by someone creeping, a zombie, one of the horde, a brute
+  creep: 0.45, zombie: 0.12, chase: 0.5, big: 0.9, // share of cells flattened by someone creeping, a zombie, one that is after you, a brute
 };
 /** The same number every time for a cell, so trails look ragged but the same for everyone. */
 export const cellHash = (c: number, k = 0) => { let h = Math.imul(c ^ (c >>> 11) ^ Math.imul(k + 1, 0x9e3779b1), 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -98,7 +98,7 @@ export class Plants {
       if (!low) for (const o of [1, -1, STRIDE, -STRIDE]) if (cellHash(c + o, 1) < 0.2) this.flatten(c + o);
     }
     for (const z of sim.zombies) if ((sim.tick + z.id) % 8 === 0 && z.vel > 0.1 && z.high < 0.5) {
-      const c = cellAt(z.x, z.z); if (this.standing(c) && cellHash(c, 2) < (z.type === 'brute' || z.type === 'butcher' ? HIDE.big : z.horde ? HIDE.horde : HIDE.zombie)) this.flatten(c);
+      const c = cellAt(z.x, z.z); if (this.standing(c) && cellHash(c, 2) < (z.type === 'brute' || z.type === 'butcher' ? HIDE.big : z.aware ? HIDE.chase : HIDE.zombie)) this.flatten(c);
     }
     if (sim.tick % 3 === 0) for (const c of sim.garage.live) {
       const m = c.m; if (!m || Math.hypot(m.vx, m.vz) < 0.6) continue;

@@ -56,7 +56,7 @@ function ragsOf(seed: number, type: string): Rags {
   return g;
 }
 
-export class HordeView {
+export class DeadView {
   private crowd: Crowd;
   pose = new Pose(); fade = new Map<number, number>();
   constructor(scene: THREE.Scene) { this.crowd = new Crowd(scene); }

@@ -240,15 +240,38 @@ export const GROUPS = {
 
 export const weapon = (id: GunId) => WEAPONS.find(w => w.id === id)!;
 
-/** The day/night cycle, in seconds. Days shrink, nights grow, hordes swell. n is the day number, from 1. */
+/** What full dark does to the dead, blended in by Sim.nightPower: every number is a multiplier, except memory. */
+export const NIGHT = {
+  ease: 12, fade: 14,  // seconds they take to get there after nightfall, and to lose it again before dawn
+  speed: { walker: 2.5, runner: 1, brute: 2.4, screamer: 1.9, crawler: 1.3, armored: 2.8, butcher: 1.5 } as Record<ZType, number>, // while after someone or something
+  dmg: 1.6, structure: 1.7, taken: 0.6, hear: 1.35, sight: 1.15,
+  memory: [9, 30] as [number, number], // seconds without a sight of you before they give up, by day and in the dark
+};
+/** How many dead there are and where, and how they get about when nobody is near. */
+export const DEAD = {
+  /** How crowded it is against what the map generator puts down: `near` within from metres of the start, 1 at mid, `far` from out on. */
+  near: 0.45, from: 70, mid: 250, far: 1.8, out: 1000,
+  /** And by kind of place: open country, lone huts and camps, everywhere else that is built. */
+  wild: 0.55, lone: 0.12, built: 1,
+  /** Share of them that is there on day n: the world fills up over the first week. */
+  fill: (n: number) => Math.min(1, 0.5 + 0.08 * (n - 1)),
+  /** Newcomers each morning: at most this many, this far from every player and base, and only where there is room under `fill`. */
+  arrive: (n: number) => Math.min(60, 16 + 4 * n), away: 130,
+  /** How far off the idle ones still answer a radio, an alarm or a falling crate, in metres. */
+  call: 180,
+  /** Walking while out of sight: share of their own pace. wait: seconds to find the way out of a building. */
+  pace: 0.55, wait: 5,
+};
+
+/** The day/night cycle, in seconds. Days shrink, nights grow, the dead get nastier. n is the day number, from 1. */
 export const CYCLE = {
   day: (n: number) => n === 1 ? 330 : Math.max(150, 310 - 20 * (n - 1)),
   night: (n: number) => Math.min(240, 110 + 12 * (n - 1)),
-  horde: (n: number) => 14 + 9 * (n - 1),
+  // Shares of the newcomers; the rest are walkers.
   runners: (n: number) => n < 2 ? 0 : Math.min(0.35, 0.05 + 0.035 * n),
-  brutes: (n: number) => n < 3 ? 0 : Math.floor(n / 2),
-  crawlers: (n: number) => n < 2 ? 0 : Math.min(0.14, 0.02 * n), // share of the horde, like runners
-  screamers: (n: number) => n < 3 ? 0 : Math.min(4, 1 + Math.floor((n - 3) / 3)),
-  armored: (n: number) => n < 4 ? 0 : Math.min(9, n - 3),
+  crawlers: (n: number) => n < 2 ? 0 : Math.min(0.14, 0.02 * n),
+  brutes: (n: number) => n < 3 ? 0 : Math.min(0.06, 0.01 * n),
+  screamers: (n: number) => n < 3 ? 0 : 0.03,
+  armored: (n: number) => n < 4 ? 0 : Math.min(0.08, 0.01 * n),
   warn: 45,        // dusk warning
 };

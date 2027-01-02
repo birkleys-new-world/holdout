@@ -1,9 +1,9 @@
-// What the weather looks like from the camera: rain, snow, lightning and lamps going out. Fog is drawn in post.ts, the ground in soil.ts.
+// What the weather looks like from the camera: rain, snow and lightning. Fog is drawn in post.ts, the ground in soil.ts.
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim.ts';
 import { opt } from '../settings.ts';
 import { STOREY } from '../sim/levels.ts';
-import { FOG } from '../sim/nights.ts';
+import { FOG } from '../sim/weather.ts';
 import type { Fx } from './fx.ts';
 import { SOIL, SoilMap } from './soil.ts';
 
@@ -18,7 +18,7 @@ const share = () => opt('simple') ? 0.25 : opt('quality') === 'low' ? 0.5 : opt(
 
 export class Weather {
   /** 0 to 1: how much of each is on screen. They follow the weather at the camera smoothly. storm: how overcast it is. */
-  fog = 0; storm = 0; rain = 0; snow = 0; wind = 0; gust = 0; out = 0; /** Brightness of the lightning right now. */ flash = 0;
+  fog = 0; storm = 0; rain = 0; snow = 0; wind = 0; gust = 0; /** Brightness of the lightning right now. */ flash = 0;
   /** Which way the wind blows, a unit vector on the map. */
   dx = 1; dz = 0;
   private boltT = 9; private far = 1; private fresh = true; private time = 0; private soil = new SoilMap();
@@ -38,8 +38,6 @@ export class Weather {
     });
     this.flakes = new THREE.Points(f, this.fmat); this.flakes.frustumCulled = false; this.flakes.renderOrder = 7; this.flakes.visible = false; scene.add(this.flakes);
   }
-  /** Lamps on the grid: 1 lit, 0 dead. They stutter on the way. */
-  get power() { return this.out <= 0 ? 1 : this.out >= 1 ? 0 : (1 - this.out) * (Math.random() < 0.35 ? 0.15 : 1); }
   /** Metres the fog lets you see. */
   get range() { return HAZE + (FOG.far - HAZE) * this.fog; }
   /** Thick enough that what lies beyond range is not drawn. */
@@ -47,14 +45,13 @@ export class Weather {
   bolt(d: number) { this.boltT = 0; this.far = Math.max(0.45, 1 - d / 220); }
   /** x, z: the camera focus. day: how light it is, 0 to 1. jump: the camera teleported, so take the new weather at once. */
   update(dt: number, x: number, z: number, day: number, fx: Fx, jump: boolean, inside: boolean) {
-    const { sim } = this, now = jump || this.fresh, step = now ? 9 : dt * 0.35, air = sim.air(x, z), storm = sim.force('storm'); this.fresh = false; this.time += dt;
+    const { sim } = this, now = jump || this.fresh, step = now ? 9 : dt * 0.35, air = sim.air(x, z); this.fresh = false; this.time += dt;
     this.rain = toward(this.rain, air.rain, step); this.snow = toward(this.snow, air.snow, step);
-    this.fog = toward(this.fog, air.fog * (1 - storm), step); // a storm night stays clear, so that its lightning shows everything
+    this.fog = toward(this.fog, air.fog, step);
     this.wind = toward(this.wind, air.wind, step); this.gust = toward(this.gust, air.gust, now ? 9 : dt * 0.8);
     const k = now ? 1 : Math.min(1, dt * 0.6), ax = this.dx + (air.dx - this.dx) * k, az = this.dz + (air.dz - this.dz) * k, l = Math.hypot(ax, az);
     if (l > 1e-3) { this.dx = ax / l; this.dz = az / l; } else { this.dx = air.dx; this.dz = air.dz; }
     this.storm = Math.min(1, Math.max(this.rain * (0.55 + 0.55 * this.wind), this.snow * (0.45 + 0.3 * this.wind)));
-    this.out = now ? sim.force('blackout') : toward(this.out, sim.force('blackout'), dt * 0.6);
     this.soil.update(sim, dt, x, z, now);
     // One strike: a flicker, then a longer glow that dies away.
     const t = this.boltT += dt; this.flash = this.far * (t < 0.07 ? 0.8 : t < 0.15 ? 0.3 : t < 0.9 ? (1 - (t - 0.15) / 0.75) ** 1.5 : 0);
