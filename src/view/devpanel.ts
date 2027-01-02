@@ -13,6 +13,7 @@ const T = (t: string, op: DevOp, a?: string | number, b?: number): Tool => ({ t,
 const flip = (t: string, op: keyof Sim['dev'] & DevOp): Tool => ({ t, op, on: op });
 const here = (t: string, op: string): Tool => ({ t, op, local: true });
 
+const gore = (t: string, a: string, b?: number) => T(t, 'gore' as DevOp, a, b); // gore-cast
 const TOGGLES = [flip('God mode', 'god'), flip('Unlimited stamina', 'stamina'), flip('Unlimited weight', 'weight'), flip('Endless ammo', 'ammo'), flip('Zombies ignore you', 'ghost')];
 const HANDY = [T('Heal', 'heal'), T('Full kit', 'kit'), T('Kill all zombies', 'killAll'), T('Skip to night', 'dusk'), T('Skip to next day', 'dawn')];
 /** Pick one of several: lit on the one in use. */
@@ -34,6 +35,11 @@ const SECTIONS: Section[] = [
   { name: 'Zombies', words: 'spawn', groups: [
     ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
     ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },
+  { name: 'Blood and bodies', words: 'gore scent smell corpse', groups: [
+    ['Make', [gore('Shot body ahead', 'kill', 1), gore('Six shot bodies', 'kill', 6), gore('Quiet kill', 'quiet', 1), gore('Six quiet kills', 'quiet', 6), gore('Pile of bodies', 'pile')]],
+    ['Do', [gore('Drag nearest', 'haul'), gore('Burn nearest', 'burn'), gore('Idle zombies nearby', 'sniff', 6), gore('Show a reason', 'why')]],
+    ['Tidy', [gore('Wash it all away', 'wash'), gore('Age by a minute', 'age', 60), gore('Clear all', 'clear')]],
+    ['Look', [here('Show how far it smells', 'reek')]]] },
   { name: 'Guns', words: 'weapons ammo', groups: [
     ['With ammo', WEAPONS.map(w => T(w.name, 'gun', w.id))],
     ['Fit to the gun in hand', [T('Suppressor', 'fit', 'suppressor'), T('Red dot', 'fit', 'reddot'), T('Foregrip', 'fit', 'foregrip'), T('Weapon light', 'fit', 'gunlight'), T('Bigger magazine', 'fit', 'mag'), T('Everything', 'fit', 'all'), T('Take all off', 'fit', 'none'), T('Wear out suppressor', 'fit', 'worn')]],
