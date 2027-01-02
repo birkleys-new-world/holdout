@@ -86,6 +86,13 @@ Settings and keys live in `src/settings.ts`. Add a line to `SETTINGS` and read i
 
 Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-op only the server decides them.
 
+## The base dog
+One stray waits on the starting map, a good walk from the start, with a note from its last owner close by; about one later map tile in three has another. It whines when you are near. **E** takes it on the rope, and **E** again lets go. Lead it into a building where you have placed a workbench and it settles there for good: it never goes out again, unless you put a workbench in another building and hold **E** on it to move house.
+
+At home it warns you by ear. Slow, deep, separate barks: something is coming. Fast, frantic barking without a gap: they are in the house. Barking is a noise like any other and can bring the dead. Tap **E** to hush it for a minute; it still sounds the alarm if they get in. Zombies in the house can kill it, and then it is gone. It needs no food. You can have one at a time.
+
+Numbers are in `DOG` in `src/sim/config.ts`, the rules in `src/sim/dog.ts`, the calls in `src/view/dogcalls.ts`. `sim.dogs.warning` is `''`, `'coming'` or `'inside'` on every copy of the game, for sleep to use. The dev tools have a "Base dog" row under "Water and wildlife", and `node tools/dogsheet.ts out.png` draws every pose without a browser.
+
 ## Water and wildlife
 
 Rivers and lakes can be waded, never swum, and nobody drowns. The deeper it is, the slower players and zombies move; you can't sprint or lie down out in the middle. Splashing is heard further than footsteps (creep or walk slowly to keep it down; rain covers some of it), water puts out fire and hides the smell of blood, and roads over rivers stay dry. Numbers are in `WADE` in `src/sim/water.ts`.
