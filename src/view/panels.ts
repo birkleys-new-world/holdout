@@ -3,7 +3,7 @@ import { flat } from '../sim/levels.ts';
 import { up } from './storeys.ts';
 import type { Camera } from 'three';
 import { type AttId } from '../sim/config.ts';
-import { benchAt, isPlaceable, type PlaceKind } from '../sim/builds.ts';
+import { benchAt, BUILDS, isPlaceable, type PlaceKind } from '../sim/builds.ts';
 import { countOf, ITEMS, type ItemId } from '../sim/items.ts';
 import type { Cmd, Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -16,7 +16,7 @@ import { settings } from '../settings.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Things you can put up, in the order N goes through them. */
-export const placeables = (p: Player) => (['benchkit', 'sandbag', 'wire', 'spikes', 'cans', 'generator', 'flood', 'rope'] as PlaceKind[]).filter(k => countOf(p.inv, k));
+export const placeables = (p: Player) => (Object.keys(BUILDS) as PlaceKind[]).filter(k => countOf(p.inv, k));
 
 export class Panels {
   /** What the player is about to put up. */
@@ -33,6 +33,9 @@ export class Panels {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]'); if (!b) return;
       e.preventDefault(); const uid = Number(b.dataset.uid), slot = Number(b.dataset.slot), a = b.dataset.act!, right = e.button === 2;
       if (a === 'tab') { this.view.tab = b.dataset.id as PackView['tab']; this.view.make = false; } else if (a === 'make') this.view.make = !this.view.make;
+      else if (a === 'group') this.view.group = b.dataset.id as PackView['group'];
+      else if (a === 'stash') { this.queue.push({ c: 'stashAll' }); this.stowed(); }
+      else if (a === 'kit') { const op = b.dataset.op as 'save' | 'wear' | 'clear'; this.queue.push({ c: 'kit', op, n: slot }); if (op === 'wear') this.stowed(); }
       else if (a === 'fit') this.queue.push({ c: 'use', uid, slot });
       else if (a === 'clean') this.queue.push({ c: 'clean', slot }); else if (a === 'repack') this.queue.push({ c: 'repack' });
       else if (a === 'car') this.queue.push({ c: 'car', job: b.dataset.job as CarJob, n: Number(b.dataset.n) });
@@ -47,6 +50,8 @@ export class Panels {
     this.tools = new DevPanel(sim, c => this.queue.push(c));
   }
   private open = false; private view: PackView = { tab: 'all', make: false }; private at = ''; private info = ''; private hover: Over | null = null; private loot = '';
+  /** Called when things are put away from the screen, for the sound of it. */
+  stowed: () => void = () => {};
   /** Keys changed: write the pages again. */
   fresh() { this.cache = this.info = ''; this.tools.draw(); }
   private tools: DevPanel;
@@ -66,7 +71,7 @@ export class Panels {
       // Rewriting a list would lose how far down it was scrolled.
       const put = (id: string, html: string) => { const l = $(id).querySelectorAll('.scroll'), top = [...l].map(x => x.scrollTop); $(id).innerHTML = settings.tags(html); $(id).querySelectorAll('.scroll').forEach((x, i) => { x.scrollTop = top[i] ?? 0; }); };
       const html = packPage(sim, p, this.view), loot = lootPage(sim, p);
-      if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot); $('loot').classList.toggle('wide', loot.includes('class="car"'));
+      if (html !== this.cache) put('packmain', this.cache = html); if (loot !== this.loot) put('loot', this.loot = loot); $('loot').classList.toggle('show', !!loot); $('loot').classList.toggle('wide', loot.includes('class="two'));
       const bar = $('loot').querySelector<HTMLElement>('.cb u'); if (bar) bar.style.width = p.action?.kind === 'car' ? `${Math.min(100, p.action.t / p.action.dur * 100)}%` : '0';
       const info = packInfo(sim, p, this.hover); if (info !== this.info) $('packinfo').innerHTML = settings.tags(this.info = info);
     }

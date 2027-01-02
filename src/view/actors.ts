@@ -22,6 +22,7 @@ import { blade, carried, ease, fromHand, GRIP, HOLDS, onFore, onGrip, planted, s
 import { grasp, leg, pointed, reach, round } from './limbs.ts';
 import { along, Down, down as lying, HIPS } from './prone.ts';
 import { motionReady, Mover } from './motion.ts';
+import type { Bed } from './sleep.ts';
 
 interface Look { cloth: THREE.Color; pants: THREE.Color; skin: THREE.Color; blood: number; apron?: boolean }
 const looks = new Map<number, Look>();
@@ -132,9 +133,25 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.hot = 0.7; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
+  /** Set while they are asleep: the bed they lie on (sleep.ts). */ bed: Bed | null = null;
+  /** On their back on a bed or slung in a hammock, nothing in their hands. */
+  private rest(b: Bed, p: Player, time: number) {
+    const x = ground(b.x), { z, yaw } = b, { pose } = this, breath = Math.sin(time * 1.3) * 0.018, sag = b.slung ? 1 : 0;
+    this.group.position.y = floorY(b.x, z); this.chute.visible = false; this.move.stop(); this.was = false; this.melt = this.deadT = this.bob = this.shiftX = this.shiftZ = this.flashT = 0; this.flash.visible = false;
+    for (const k in this.guns) this.guns[k].root.visible = false; for (const k in this.arms) this.arms[k].visible = false;
+    if ((p.vest?.id ?? null) !== this.gear.vest || (p.pack?.id ?? null) !== this.gear.pack) { this.gear = { vest: p.vest?.id ?? null, pack: p.pack?.id ?? null }; this.dress(); }
+    setRoot(pose, x, b.h + 0.13, z, yaw, -Math.PI / 2, 0); // on their back, head to the pillow
+    setJoint(pose, P.chest, sag * 0.28 + breath, 0, 0, 1); setJoint(pose, P.head, 0.18 + sag * 0.15, 0.35, 0, 1);
+    for (const [u, f, s] of [[P.uarmL, P.farmL, 1], [P.uarmR, P.farmR, -1]]) { setJoint(pose, u, -sag * 0.2, 0, s * 0.16, 1); setJoint(pose, f, -0.12 - sag * 0.25, 0, -s * 0.06, 1); }
+    setJoint(pose, P.thighL, -sag * 0.32, 0, 0.05, 1); setJoint(pose, P.shinL, sag * 0.2, 0, 0, 1); setJoint(pose, P.thighR, -sag * 0.32 - 0.12, 0, -0.04, 1); setJoint(pose, P.shinR, sag * 0.2 + 0.22, 0, 0, 1);
+    const e = this.fig.ends.follow(pose); pointed(pose, e, 0.3); for (const h of [B.handL, B.handR]) e.hang(pose, h); e.bent = [false, false]; this.fig.set(pose);
+    this.light.intensity = 0; this.light.shadow.autoUpdate = !this.light.shadow.map; this.beam.dir.w = 0;
+    this.gunPos.set(x, b.h + 0.4, z); this.muzzle.set(x, b.h + 0.4 + this.group.position.y, z);
+  }
   /** Carrying the medicine crate, and where that is drawn. */ laden = false; load = new THREE.Vector3(); loadYaw = 0;
   /** Set while they sit in a car: where the seat is drawn, which one, and how the car stands. */ out = 0; ride: { x: number; z: number; yaw: number; steer: number; seat: number } | null = null;
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
+    if (this.bed && p.alive && !(p.down > 0)) { this.rest(this.bed, p, time); return; }
     const car = p.alive ? this.ride : null, wheel = car?.seat === 0, o = this.out = car ? this.out + (p.ads - this.out) * Math.min(1, dt * 16) : 0, half = car ? Math.sign(SEATS[car.seat][0]) * LEAN.far * 0.8 * o : 0, gx = car ? car.x + Math.cos(car.yaw) * half : p.px + (p.x - p.px) * alpha + off.x, x0 = ground(gx), z0 = car ? car.z - Math.sin(car.yaw) * half : p.pz + (p.z - p.pz) * alpha + off.z, yaw = wheel ? car!.yaw + wrap(p.yaw - car!.yaw) * o : p.pyaw + wrap(p.yaw - p.pyaw) * alpha + off.yaw, flat = !p.alive || p.down > 0, idle = flat || p.air > 0;
     const rise = floorY(gx, z0) + p.high - (car ? 0 : sinkAt(gx, z0)); this.group.position.y = p.air * 1.5 + rise; this.chute.visible = p.air > 0; this.chute.position.set(x0, 0, z0); this.chute.rotation.set(Math.sin(time * 1.1) * 0.08, yaw, Math.cos(time * 1.4) * 0.08);
     if ((p.vest?.id ?? null) !== this.gear.vest || (p.pack?.id ?? null) !== this.gear.pack) { this.gear = { vest: p.vest?.id ?? null, pack: p.pack?.id ?? null }; this.dress(); } // what you find, you wear

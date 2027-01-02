@@ -31,6 +31,7 @@ import { feltBy } from './sim/exposure.ts';
 import { TrackView } from './view/tracks.ts';
 import { Hud } from './view/hud.ts';
 import { Panels, placeables } from './view/panels.ts';
+import { bedOf, SleepView } from './view/sleep.ts';
 import { FLOOD, isPlaceable, REACH, turnsOf, whyNot } from './sim/builds.ts';
 import { Wheel } from './view/wheel.ts';
 import { countOf, ITEMS } from './sim/items.ts';
@@ -164,7 +165,8 @@ class Game {
   override: ((i: PlayerInput) => void) | null = null;
   /** The rifle scope (Y): where it looks, magnification step, range under the crosshair, and the drift the gun adds (sway, recoil). */
   scoped = false; look = { yaw: 0, pitch: 0 }; power = 1; range = -1; drift = { yaw: 0, pitch: 0 }; private dir = new THREE.Vector3();
-  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && SCOPED.has(gunOf(p).def.id) && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
+  private sleeping = new SleepView(audio);
+  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && !p.sleep && SCOPED.has(gunOf(p).def.id) && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
   setScope(on: boolean) {
     if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
     if (on === this.scoped) return;
@@ -199,7 +201,7 @@ class Game {
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
-    this.panels = new Panels(sim, () => this.ping()); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
+    this.panels = new Panels(sim, () => this.ping()); this.panels.stowed = () => audio.stowed(); this.signs = new SignView(scene, sim); look(sim.floors, this.p.x, this.p.z, this.p.high, false); this.focus.set(viewer.x, viewer.base, this.p.z); this.graphics();
     this.world.update(0, 0, viewer.x, this.p.z, 0, true);
     audio.surface = (x, z) => sim.groundAt(cellAt(x, z));
     audio.occluded = (x, z) => !sim.canSee(this.eye.x, 1.5, this.eye.z, x, 1.5, z);
@@ -296,6 +298,7 @@ class Game {
     const mx = alt ? 0 : side, mz = +down('KeyS') - +down('KeyW'), l = Math.hypot(mx, mz) || 1;
     i.mx = mx / l; i.mz = mz / l; i.crouch = crouch; i.prone = prone; i.slow = walk; i.lean = alt ? side : 0; i.slot = slot;
     for (const k in KEYS) (i as any)[KEYS[k]] = down(k);
+    if (this.p.sleep && tapped.size) i.use = true; // any key gets you up
     if (this.panels.busy || this.wheel.kind) i.fire = i.ads = false;
     if (this.panels.queue.length) { i.cmds = this.panels.queue; this.panels.queue = []; }
     // Aim at whatever the cursor covers: a limb if it's on a zombie, else level with the gun.
@@ -348,7 +351,7 @@ class Game {
             const k = weapon(e.weapon as GunId).shake * (e.quiet ? 0.75 : 1), q = this.punch; q.x -= e.dx * k; q.z -= e.dz * k; q.jitter += k * 0.5;
             const l = Math.hypot(q.x, q.z), m = Math.max(k, 0.16); if (l > m) { q.x *= m / l; q.z *= m / l; } q.jitter = Math.min(q.jitter, m * 0.5); // automatic fire builds up, within reason
           }
-          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
+          this.world.onEvent(e); if (e.t === 'bolt') this.weather.bolt(apart(e.x, e.z, eye.x, eye.z)); if (e.t === 'blockBreak') this.pipe.wallBroke(e.b.cell); else if (e.t === 'blockFix') this.pipe.wallMended(); this.fx.onEvent(e, eye.x, eye.z); audio.onEvent(e); this.sleeping.onEvent(e, this.id); this.hud.onEvent(e, p, this.visible); this.story.onEvent(e, this.id, s => this.hud.message(s));
           if (e.t === 'over' && !this.practice) setTimeout(() => showDeath(this), 1700);
         }
         sim.events.length = 0;
@@ -367,9 +370,10 @@ class Game {
     this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
     this.world.plants.update(run ? dt : 0, sim.time, { x: ex, z }, this.weather, (a, b, v) => audio.rustle(a, b, v));
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
-    this.me.laden = sim.missions.hauling(p); this.me.ride = this.cars.seat(p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
+    this.me.laden = sim.missions.hauling(p); this.me.ride = this.cars.seat(p); this.me.bed = bedOf(sim, p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
+    this.sleeping.update(sim, p, dt, playing, this.pipe.renderer.domElement);
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
-    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.ride = this.cars.seat(q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
+    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.ride = this.cars.seat(q); v.bed = bedOf(sim, q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
     this.missions.update(sim, sim.time, id => id === p.id ? this.me : this.friends.get(id));
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.dead.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
@@ -382,7 +386,7 @@ class Game {
     // Camera leads towards the cursor; shouldering the weapon lets you look further out.
     // In a car it looks ahead, further the faster you go, and pulls back.
     const ride = sim.cars[eye.car]?.m, wheel = !!ride && eye.seat === 0, pace = ride ? Math.hypot(ride.vx, ride.vz) : 0; this.pull += ((ride ? 3 + pace * 0.42 : 0) - this.pull) * (1 - Math.exp(-dt * 1.4)); this.ahead.x += ((ride ? ride.vx * 0.5 : 0) - this.ahead.x) * (1 - Math.exp(-dt * 2.2)); this.ahead.z += ((ride ? ride.vz * (ride.vz > 0 ? 0.62 : 0.45) : 0) - this.ahead.z) * (1 - Math.exp(-dt * 2.2));
-    const lead = own && p.alive && !p.down ? wheel ? p.ads * 0.3 : 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
+    const lead = own && p.alive && !p.down && !p.sleep ? wheel ? p.ads * 0.3 : 0.16 + p.ads * 0.2 : 0, k = 1 - Math.exp(-dt * 7);
     const lx = clamp((onto(this.aim.x, ex) - ex) * lead, -6, 6), lz = clamp((this.aim.z - z) * lead, -5, 5);
     if (ride) { const f = 1 - Math.exp(-dt * 18); this.focus.x += (x + lx * 0.6 + this.ahead.x - this.focus.x) * f; this.focus.z += (z + lz * 0.6 + this.ahead.z - this.focus.z) * f; } else { this.focus.x += (x + lx + this.ahead.x - this.focus.x) * k; this.focus.z += (z + lz + this.ahead.z - this.focus.z) * k; } this.focus.y += (viewer.base - this.focus.y) * (1 - Math.exp(-dt * 11)); const fy = this.focus.y;
     const s = this.fx.shake ** 2 * 0.42 * opt('shake') / 100, sh = () => (Math.random() - 0.5) * 2 * s, el = [1.07, 0.22, 0.75][this.near], above = viewer.cut >= 0, dist = this.dist = this.near ? zoom * 0.24 : above ? zoom * 6 : Math.min(zoom, farthest()) + this.pull;

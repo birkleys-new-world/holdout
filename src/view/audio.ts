@@ -252,8 +252,17 @@ export class Audio {
     const r = this.rain, blow = Math.max(0, wind - 0.2) * 1.25;
     r.out.gain.setTargetAtTime(rain * (inside ? 0.05 : 0.042), now, 0.3); r.lp.frequency.setTargetAtTime(inside ? 850 : 5200, now, 0.2);
     r.wind.gain.setTargetAtTime((blow * blow * 0.16 + gust * 0.13) * (inside ? 0.35 : 1), now, 0.5); r.wf.frequency.setTargetAtTime((230 + 260 * wind + 300 * gust + rnd(-40, 40)) * (inside ? 0.55 : 1), now, 0.6);
-    const deaf = Math.max(0, snow - 0.2) * 1.25; this.muffle.frequency.setTargetAtTime(20000 * Math.pow(0.16, deaf), now, 0.8);
+    const deaf = Math.max(0, snow - 0.2) * 1.25; this.muffle.frequency.setTargetAtTime(Math.min(20000 * Math.pow(0.16, deaf), this.dozing ? 700 : 20000), now, this.dozing ? 0.8 : 0.4);
   }
+  /** Asleep: the world comes through dully (weather() sets the filter). */ dozing = false;
+  /** Lying down: canvas and a creak. */
+  lieDown() { const o = this.at(this.px, this.pz, 0.6, 0.2); if (!this.play(o, 'cloth', 0.6, 0.8)) this.nz(o, 0.3, 'bandpass', 2000, 900, 0.2, 1, 0, 0.1); this.play(o, 'cloth', 0.4, 0.7, 0.5); this.nz(o, 0.25, 'bandpass', 320, 560, 0.5, 9, 0.35, 0.05); this.nz(o, 1.4, 'bandpass', 500, 260, 0.18, 1.2, 0.9, 0.6); }
+  /** Waking: a sharp breath in when something woke you, a long one out when it did not. */
+  wake(startled: boolean) { this.dozing = false; const o = this.at(this.px, this.pz, 0.6, 0.2); if (startled) { this.nz(o, 0.4, 'bandpass', 600, 2300, 1.1, 1.8, 0, 0.3); this.nz(o, 0.5, 'bandpass', 1300, 500, 0.4, 1.4, 0.48, 0.12); } else this.nz(o, 1, 'bandpass', 900, 420, 0.35, 1.4, 0, 0.4); this.play(o, 'cloth', 0.45, 1.1, 0.15); }
+  /** Surgery: steel in a tray, cloth, and somebody breathing through it. */
+  surgery() { const o = this.at(this.px, this.pz, 0.6, 0.25); for (const [t, f] of [[0.1, 3100], [0.24, 4200], [1.5, 3600], [3.1, 2700], [3.22, 3900], [5.2, 3300], [6.9, 4100]]) { this.tone(o, 0.09, 'triangle', f, f * 0.96, 0.14, t); this.click(o, f, 0.25, t); } for (const t of [0.6, 2.2, 4.1, 6]) this.play(o, 'cloth', 0.4, 0.9, t); for (const t of [2.6, 5.6]) this.nz(o, 0.7, 'bandpass', 700, 420, 0.3, 1.6, t, 0.25); }
+  /** Putting things away: a few things set down on wood, and a lid. */
+  stowed() { const o = this.at(this.px, this.pz, 0.6, 0.2); this.play(o, 'cloth', 0.35, 1.3); for (let i = 0; i < 4; i++) { this.nz(o, 0.07, 'lowpass', rnd(900, 1600), 250, 0.7, 0.8, 0.08 + i * 0.11 + rnd(0, 0.03)); this.click(o, rnd(900, 1900), 0.35, 0.09 + i * 0.11); } this.tone(o, 0.14, 'sine', 120, 60, 0.7, 0.55); }
   casing(x: number, z: number, shell: boolean) { this.group = 'guns'; const o = this.at(x, z, 0.14, 0.15); if (shell) this.tone(o, 0.05, 'triangle', 620, 380, 0.5); else { this.tone(o, 0.07, 'sine', rnd(4200, 5400), 4000, 0.4); this.tone(o, 0.05, 'sine', rnd(5200, 6400), 5000, 0.25, 0.07); } this.group = 'world'; }
 
   onEvent(e: SimEvent) { if (!this.ctx) return; this.group = groupOf(e); this.hear(e); this.group = 'world'; }
