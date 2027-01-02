@@ -75,9 +75,10 @@ const open = (seed: number) => {
   const run = (secs: number, i: Partial<PlayerInput> = {}) => { for (let n = Math.max(1, Math.round(secs * 60)); n > 0; n--) sim.step(new Map([[1, { ...emptyInput(), ...i }]])); }; sim.dev.god = true; quiet();
   /** Stand in the corridor in front of a flat's door. */
   const go = (d: Door) => {
-    const b = block(sim), k = level(d.hx), m = b.plan!.sheets[k].marks.find(m => Math.hypot((m.x0 + 0.5) / 2 + k * OFF - d.hx, (m.z0 + 0.5) / 2 - d.hz) < 3)!;
+    const b = block(sim), k = level(d.hx), mid = { ax: (cellX(d.cells[0]) + cellX(d.cells[1])) / 2, az: (cellZ(d.cells[0]) + cellZ(d.cells[1])) / 2 }, off = (m: { x0: number; z0: number }) => Math.hypot((m.x0 + 0.5) / 2 + k * OFF - mid.ax, (m.z0 + 0.5) / 2 - mid.az);
+    const m = b.plan!.sheets[k].marks.reduce((a, q) => off(q) < off(a) ? q : a);
     const x = (m.x0 + 0.5) / 2 + k * OFF, z = (m.z0 + 0.5) / 2; sim.teleport(p, x, z); quiet(); for (const o of [...sim.props]) if (Math.hypot(o.body.translation().x - x, o.body.translation().z - z) < 2) sim.removeProp(o);
-    const at = { ax: (cellX(d.cells[0]) + cellX(d.cells[1])) / 2, az: (cellZ(d.cells[0]) + cellZ(d.cells[1])) / 2 }; run(0.3, at); return at;
+    run(0.3, mid); assert.equal(p.interact?.kind === 'door' && p.interact.d, d, 'facing the right door'); return mid;
   };
   let heard = 0; const old = sim.noise.bind(sim); sim.noise = ((x: number, z: number, r: number, ...a: []) => { heard = Math.max(heard, r); return old(x, z, r, ...a); }) as typeof sim.noise;
   return { sim, p, run, quiet, go, loudest: () => { const h = heard; heard = 0; return h; } };
