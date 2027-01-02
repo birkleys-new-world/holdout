@@ -7,6 +7,7 @@ import type { Sim } from '../sim/sim.ts';
 import { cellX, cellZ } from '../sim/structures.ts';
 import type { Fx } from './fx.ts';
 import { splatTexture } from './textures.ts';
+import { opt } from '../settings.ts';
 
 const MOST = 700, ASH = 2200, SEEN = 36, REACH = 5; // flames and burnt patches drawn at once; metres from the camera; metres one glow gathers flames from
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
@@ -90,6 +91,15 @@ export class FireView {
     const body = (x: number, z: number, id: number, tall: number, k: number) => { for (let i = 0; i < 3; i++) add(x + Math.sin(id + i * 2.1) * 0.14, 0.1 + i * 0.36 * tall, z + 0.24 + Math.cos(id + i * 2.1) * 0.08, 0.7, 0.95, k, (id * 0.37 + i * 0.31) % 1); shine(x, z, 5 * k); };
     for (const z of sim.zombies) if (z.fire > 0) { const k = seen(z.id); if (k > 0.05) body(z.x, z.z, z.id, z.crawl ? 0.2 : z.scale, k); }
     for (const p of sim.players.values()) if (p.fire > 0 && p.alive && !p.away) body(p.x, p.z, p.id, p.prone > 0.5 || p.down > 0 ? 0.15 : 1, Math.min(1, 0.35 + p.fire * 0.4));
+    // Bodies set alight: low flames along them and thick dark smoke. Their light comes out of the same few glows.
+    let lit = 0;
+    for (const b of sim.gore.bodies.values()) {
+      if (!(b.burn > 0) || lit >= 12 || Math.abs(flat(b.x) - fx) > SEEN || Math.abs(b.z - fz) > SEEN || !shown(b.x, b.z)) continue;
+      lit++; const k = Math.min(1, 0.25 + b.burn / 4);
+      for (let i = 0; i < 4; i++) add(b.x + Math.sin(b.id + i * 1.9) * 0.42, 0.04, b.z + Math.cos(b.id * 1.3 + i * 2.6) * 0.3, 0.8, 0.7 + 0.25 * (i % 3), k, (b.id * 0.37 + i * 0.27) % 1);
+      shine(b.x, b.z, 7 * k);
+      if (Math.random() < dt * (opt('quality') === 'lowest' ? 2.5 : 7)) parts.soft.add(b.x + rnd(-0.35, 0.35), 0.35, b.z + rnd(-0.25, 0.25), rnd(-0.05, 0.3), rnd(0.6, 1.2), rnd(-0.15, 0.1), rnd(0.3, 0.55), rnd(2, 3.4), 0x100e0d, 0.34 * k, -0.02, 0.5, 0.6);
+    }
     for (const n of sim.nades) if (n.lit) { const t = n.body.translation(); add(t.x, t.y, t.z, 0.35, 0.5, 1, 0.4); }
 
     glows.forEach((g, i) => {
