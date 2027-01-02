@@ -11,6 +11,7 @@ import { layTown } from './towns.ts';
 import { drawBig, frame, isBig, type Big, type BigKind } from './plans.ts';
 import { chooseFields, inside, sow } from './fields.ts';
 import type { Sown } from './plants.ts';
+import { uniqueNames } from './names.ts';
 import { hash01, MALL, mallOf, regionOf, riverOf, TILE, tileSeed, type Region } from './tiles.ts';
 
 /** Ground types stored per half-metre cell. 4 to 6 are indoors. */
@@ -635,6 +636,8 @@ export function generate(sim: Sim, seed: number, ti = 0, tj = 0): WorldMap {
     body: (x, z, yaw, q) => { sim.addContainer('body', x, z, yaw, rareFinds((rs ^ Math.imul(Math.round(x * 8), 73856093)) >>> 0, 'body', rollLoot(q, 'body'))); },
     pop: (x, z, crawler) => sim.stream.addPop(x, z, crawler ? 'crawler' : 'walker'),
   });
+
+  uniqueNames(seed, ti, tj, W.pois); // here W.pois holds this tile alone
 
   // --- start: a quiet house or cabin away from the worst of it (tile 0 only) ---
   if (!home0) return W;
