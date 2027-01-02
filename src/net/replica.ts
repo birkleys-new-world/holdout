@@ -166,6 +166,7 @@ export class Replica {
       case 'debris': sim.spawnDebris(...(e.a as Parameters<Sim['spawnDebris']>)); return;
       case 'ragdoll': {
         const z = this.byId.get(e.z); if (!e.gib) this.dead.set(e.z, this.clock + 300); if (!z) return;
+        if (z.held && !e.gib) z.held = 1; // a takedown leaves it where it was laid
         if (!old && near(z.x, z.z)) spawnRagdoll(sim, zombiePose(z), e.mask, z.scale, z.type, z.look, new Vector3(...e.v), e.part, new Vector3(...e.push), e.gib, e.gib ? 0 : z.id);
         if (e.gib) z.mask &= ~e.mask; else this.remove(z);
         return;
@@ -246,7 +247,7 @@ export class Replica {
       if (!z) z = this.add(from); else { z.px = z.x; z.pz = z.z; z.pyaw = z.yaw; }
       const x0 = onto(from.x, to.x); if (level(z.px) !== level(to.x)) z.px = onto(z.px, to.x); // changed storey on the stairs
       z.x = mix(x0, to.x); z.high = mix(from.high, to.high); z.z = mix(from.z, to.z); z.yaw = wrap(from.yaw + wrap(to.yaw - from.yaw) * k); z.phase = from.phase + wrap(to.phase - from.phase) * k;
-      z.gait = mix(from.gait, to.gait); z.raise = mix(from.raise, to.raise); z.attackT = to.attackT < from.attackT ? from.attackT : mix(from.attackT, to.attackT); z.staggerAmt = mix(from.stagger, to.stagger); z.flinchAmt = mix(from.flinch, to.flinch);
+      z.gait = mix(from.gait, to.gait); z.raise = mix(from.raise, to.raise); z.attackT = to.attackT < from.attackT ? from.attackT : mix(from.attackT, to.attackT); z.staggerAmt = mix(from.stagger, to.stagger); z.held = from.held ? mix(from.held, to.held || 1) : to.held; z.heldK = to.heldK; z.flinchAmt = mix(from.flinch, to.flinch);
       z.fdx = mix(from.fdx, to.fdx); z.fdz = mix(from.fdz, to.fdz); z.twist = mix(from.twist, to.twist); z.mask &= from.mask; z.hp = from.hp * ZOMBIES[z.type].hp;
       z.fire = from.burning ? 1 : 0;
       z.climb = from.climbing ? { t: to.climbing ? mix(from.climb, to.climb) : from.climb, x0: 0, z0: 0, x1: 0, z1: 0 } : null;
@@ -259,6 +260,7 @@ export class Replica {
       if (q === this.me) continue; const from = a.mates.get(q.id), to = b.mates.get(q.id) ?? from; if (!from || !to) continue;
       const old = from[0]; from[0] = onto(old, to[0]); const jump = Math.hypot(to[0] - from[0], to[1] - from[1]) > 4, v = from.map((x, i) => jump ? to[i] : ANGLE.has(i) ? wrap(x + wrap(to[i] - x) * k) : x + (to[i] - x) * k);
       from[0] = old; q.px = onto(q.x, to[0]); q.pz = q.z; q.pyaw = q.yaw; MATE_NUM.forEach((f, i) => { q[f] = v[i]; });
+      q.tdZ = to[MATE_NUM.indexOf('tdZ')]; q.tdK = to[MATE_NUM.indexOf('tdK')]; // names, not amounts: never in between
       let o = this.apart.get(q.id);
       if (this.me.carry === q.id) { o = { x: q.px - q.x, z: q.pz - q.z }; if (Math.hypot(o.x, o.z) < 4) this.apart.set(q.id, o); else o = undefined; } // stays where we have them
       else if (o) { const f = Math.exp(-TICK * 6); o.x *= f; o.z *= f; if (Math.hypot(o.x, o.z) < 0.01) this.apart.delete(q.id); }
@@ -277,7 +279,7 @@ export class Replica {
   private add(s: ZState): Zombie {
     const { sim } = this, rad = isBig(s.type) ? 0.36 : 0.25, body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(s.x, 0.9, s.z));
     const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setCollisionGroups(GROUPS.zombie), body);
-    const z = { id: s.id, type: s.type, alive: true, hunter: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
+    const z = { id: s.id, type: s.type, alive: true, hunter: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, held: 0, heldBy: 0, heldT: 0, heldK: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
     sim.zombies.push(z); this.byId.set(s.id, z); return z;
   }
   private remove(z: Zombie) { this.byId.delete(z.id); this.sim.removeZombie(z); }

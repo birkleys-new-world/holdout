@@ -3,13 +3,14 @@ import { depthAt, wadeSpeed } from './water.ts';
 import { stride } from './walks.ts';
 import { FLASH, mireAt, reach, heardRadius, scentRange, sightBetween, sightRange, soundAt } from './exposure.ts';
 import { gunOf, headOf, type Player } from './player.ts';
-import { hasAtt } from './items.ts';
+import { hasAtt, MELEE, type ItemId } from './items.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { ARMOR, ATTACH, GROUPS, isBig, NIGHT, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
 import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
+import { isClub, poseTaken, TD_KINDS, TD_STRIKE, tdSecs } from './takedown.ts';
 import type { Sim } from './sim.ts';
 import { isBed, lyingGap, sleeperIn } from './sleep.ts';
 import { SLEEP } from './config.ts';
@@ -37,6 +38,8 @@ export interface Zombie {
   /** Seconds it stays alight, and who lit it. */
   fire: number; lit: number;
   attackT: number; target: 'player' | 'structure' | 'scream' | 'dog' | null; bashCell: number; bashProp: number; struck: boolean;
+  /** Taken from behind: 0 not, else how far through it (0..1), by whose hand (0 once it is being finished), seconds so far and with what (takedown.ts). */
+  held: number; heldBy: number; heldT: number; heldK: number;
   stagger: number; staggerAmt: number;
   /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
   flinch: number; flinchAmt: number; fdx: number; fdz: number; twist: number; phase: number; gait: number; raise: number;
@@ -50,11 +53,11 @@ export interface Zombie {
   hist: PastZombie[];
 }
 /** The fields that shape a zombie's pose. */
-export type PoseState = Pick<Zombie, 'id' | 'type' | 'scale' | 'x' | 'z' | 'yaw' | 'phase' | 'gait' | 'raise' | 'attackT' | 'staggerAmt' | 'flinchAmt' | 'fdx' | 'fdz' | 'twist' | 'crawl' | 'mask' | 'high'> & { climb: { t: number } | null };
+export type PoseState = Pick<Zombie, 'id' | 'type' | 'scale' | 'x' | 'z' | 'yaw' | 'phase' | 'gait' | 'raise' | 'attackT' | 'held' | 'heldK' | 'staggerAmt' | 'flinchAmt' | 'fdx' | 'fdz' | 'twist' | 'crawl' | 'mask' | 'high'> & { climb: { t: number } | null };
 export type PastZombie = PoseState & { tick: number };
 function remember(sim: Sim, z: Zombie) {
   const h = z.hist[sim.tick & 31] ??= { id: z.id, type: z.type, scale: z.scale } as PastZombie;
-  h.tick = sim.tick; h.x = z.x; h.z = z.z; h.yaw = z.yaw; h.phase = z.phase; h.gait = z.gait; h.raise = z.raise; h.attackT = z.attackT; h.staggerAmt = z.staggerAmt;
+  h.tick = sim.tick; h.x = z.x; h.z = z.z; h.yaw = z.yaw; h.phase = z.phase; h.gait = z.gait; h.raise = z.raise; h.attackT = z.attackT; h.held = z.held; h.heldK = z.heldK; h.staggerAmt = z.staggerAmt;
   h.flinchAmt = z.flinchAmt; h.fdx = z.fdx; h.fdz = z.fdz; h.twist = z.twist; h.high = z.high; h.crawl = z.crawl; h.mask = z.mask; h.climb = z.climb ? { t: z.climb.t } : null;
 }
 
@@ -80,7 +83,7 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, hunter:
     id, type, alive: true, hunter, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0, mire: 1,
-    aware: hunter, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, trek: false, hunt: 0, sx: x, sz: z, veiled: 0, trail: 0, trailRest: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
+    aware: hunter, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, trek: false, hunt: 0, sx: x, sz: z, veiled: 0, trail: 0, trailRest: 0, attackT: 0, held: 0, heldBy: 0, heldT: 0, heldK: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: type === 'crawler' ? r.range(18, 40) : r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
@@ -101,6 +104,7 @@ export function poseAt(z: PoseState, out: Pose, x: number, zz: number, yaw: numb
     id: z.id, scale: z.scale, phase: z.phase, gait: z.gait, raise: z.raise,
     attack: z.attackT > 0 ? z.attackT / ZOMBIES[z.type].attack : 0, stagger: z.staggerAmt, crawl: z.crawl, climb: z.climb && !z.high ? z.climb.t : 0, mask: z.mask, low: z.type === 'crawler', scream: z.type === 'screamer',
   });
+  if (z.held) poseTaken(out, x, zz, yaw, z.scale, z.held, isClub(z.heldK), z.crawl || z.type === 'crawler');
   if (z.high) for (const p of out.p) p.y += z.high; // on its way up a wall
   return out;
 }
@@ -125,6 +129,7 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
   if (gear) sim.emit({ t: 'impact', x: pos.x, y: pos.y, z: pos.z, nx: -dir.x, ny: 0.3, nz: -dir.z, mat: 'metal', block: -1 });
   if (!gear || dmg >= 100) sim.emit({ t: 'blood', x: pos.x, y: pos.y, z: pos.z, dx: dir.x, dy: dir.y, dz: dir.z, amount: clamp(dmg / 45, 0.35, 1.4) });
   if (!sim.auth) return;
+  if (z.held && z.heldBy) return finishTakedown(sim, z); // already as good as dead: it was theirs
   if (gear) {
     const left = gear === HELMET ? z.helmet -= dmg : z.vest -= dmg;
     dmg *= blast ? ARMOR.blast : dmg >= 100 ? ARMOR.heavy : ARMOR.thru;
@@ -172,10 +177,39 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
   }
 }
 
+/** Take hold of it (player.ts decides who may): from now it makes no sound and can do nothing, and it dies when it reaches the ground. */
+export function seizeZombie(z: Zombie, p: Player, weapon: string) {
+  const k = Math.max(0, TD_KINDS.indexOf(weapon));
+  z.held = 0.001; z.heldBy = p.id; z.heldT = 0; z.heldK = k; z.target = null;
+  z.attackT = z.stagger = z.staggerAmt = z.flinch = z.flinchAmt = z.vel = z.sus = 0;
+  p.tdT = tdSecs(k); p.tdZ = z.id; p.tdK = k;
+}
+/** The kill itself, at the end, or at once if whoever it is goes down or away, or something else hits the body. */
+export function finishTakedown(sim: Sim, z: Zombie) {
+  const by = z.heldBy, p = sim.players.get(by), was = sim.shooter, heavy = MELEE[TD_KINDS[z.heldK] as ItemId]!.dmg >= 55;
+  z.heldBy = 0; if (p && p.tdZ === z.id) p.tdT = p.tdZ = 0;
+  if (z.heldT < tdSecs(z.heldK) * TD_STRIKE) sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: by });
+  // A heavy blade takes the head clean off.
+  z.limb.head = Math.min(z.limb.head, 1); z.hp = Math.min(z.hp, 1);
+  sim.shooter = by; sim.gore.quiet = true; // little blood spilt
+  damageZombie(sim, z, P.head, heavy ? 999 : 39 / toughness(sim), new Vector3(Math.sin(z.yaw), 0, Math.cos(z.yaw)), 0, false);
+  sim.gore.quiet = false; sim.shooter = was;
+}
+function taken(sim: Sim, z: Zombie, dt: number) {
+  const p = sim.players.get(z.heldBy), secs = tdSecs(z.heldK), strike = secs * TD_STRIKE, before = z.heldT;
+  z.heldT += dt; z.held = Math.min(1, z.heldT / secs);
+  z.body.setTranslation({ x: z.x, y: 0.9, z: z.z }, true); z.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  if (before < strike && z.heldT >= strike) sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: z.heldBy });
+  if (!p || !p.alive || p.down > 0 || p.away || p.tdZ !== z.id || z.heldT >= secs) return finishTakedown(sim, z);
+  // it turns its back square to them
+  if (!z.crawl) z.yaw = wrap(z.yaw + clamp(wrap(Math.atan2(z.x - onto(p.x, z.x), z.z - p.z) - z.yaw), -9 * dt, 9 * dt));
+}
+
 const up = new Vector3(0, 0.2, 0);
 /** Fire hurts it all over, whatever it wears. It knows where you are by the time it burns. */
 export function burnZombie(sim: Sim, z: Zombie, dmg: number) {
-  if (!z.alive) return; z.hp -= dmg * toughness(sim); if (!z.aware) { z.aware = true; z.lost = 0; }
+  if (!z.alive) return; if (z.held && z.heldBy) return finishTakedown(sim, z);
+  z.hp -= dmg * toughness(sim); if (!z.aware) { z.aware = true; z.lost = 0; }
   if (z.hp <= 0) killZombie(sim, z, P.chest, up, 0, false);
 }
 
@@ -214,7 +248,7 @@ export function updateZombies(sim: Sim, dt: number) {
   for (const p of sim.players.values()) {
     let m = 0;
     for (const z of sim.zombies) {
-      if (Math.abs(z.x - p.x) > 40 || Math.abs(z.z - p.z) > 40) continue;
+      if (z.held || Math.abs(z.x - p.x) > 40 || Math.abs(z.z - p.z) > 40) continue;
       m = Math.max(m, z.aware ? (z.sees && sim.prey(z.x, z.z).p === p ? 1 : z.hunter ? 0 : 0.7) : z.sus * 0.6);
     }
     if (m >= 1 && p.detect < 1 && p.alive && !p.down) sim.emit({ t: 'msg', p: p.id, text: 'Spotted!' });
@@ -226,6 +260,7 @@ const toNoise = (sim: Sim, z: Zombie) => Math.hypot(flat(sim.noiseAt!.x) - flat(
 function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const def = ZOMBIES[z.type], r = sim.rng;
   z.px = z.x; z.pz = z.z; z.pyaw = z.yaw;
+  if (z.held) { if (sim.auth) taken(sim, z, dt); return; }
   const t = z.body.translation(), lv = z.body.linvel();
   if (!z.climb) {
     z.x = t.x; z.z = t.z; const x = sim.floors.step(z.x, z.z);

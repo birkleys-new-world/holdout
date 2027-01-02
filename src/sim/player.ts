@@ -20,7 +20,8 @@ import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, lockOf, opensWith, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
 import { clearHead, isBed, lieDown, rising, slumber, sleeperIn, speedOf, spreadOf, swayOf, weary, whyNotSleep } from './sleep.ts';
-import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.ts';
+import { damageZombie, seizeZombie, staggerZombie, type Zombie } from './zombies.ts';
+import { TD_BESIDE, TD_NECK, tdGap } from './takedown.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built, type BuildKind } from './builds.ts';
@@ -90,6 +91,8 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
+  /** A takedown under way: seconds left (you are held in place), which zombie, and with what (takedown.ts). */
+  tdT: number; tdZ: number; tdK: number;
   /** The dead zombie you are dragging: its Body.id, or 0. Set by the server. */
   haul: number;
   action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'surgery' | 'pickup' | 'site' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task' | 'lie' | /** setting light to the dead: prop is the body's id */ 'burn'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
@@ -119,7 +122,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
     inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8)], melee: makeItem('knife'), pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
-    recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0, haul: 0,
+    recoilYaw: 0, recoilPitch: 0, bloom: 0, spread: 0, kick: 0, checkT: 0, known: 3, shoveT: 0, throwT: 0, detect: 0, canTD: 0, tdT: 0, tdZ: 0, tdK: 0, haul: 0,
     action: null, climb: null, body, col, last: emptyInput(), stepDist: 0, interact: null, muzzle: new Vector3(), aimDist: 5, grabbed: 0,
     lean: 0, prone: 0, yawVel: 0, steady: 0, stumble: 0, fallen: 0, kg: 0, high: 0, highV: 0, rope: 0, car: -1, seat: 0, aimY: 1.3, mule: false,
   };
@@ -482,7 +485,7 @@ export function throwNade(sim: Sim, id: number, owner: number, x: number, y: num
 /** An unaware zombie in front of you, close, with its back turned (or crawling): one you can kill quietly. */
 export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: boolean }): Zombie | null {
   for (const z of sim.zombies) {
-    if (z.aware || z.climb || z.type === 'butcher' || ((isBig(z.type) || z.mask & HELMET) && !m.brute)) continue;
+    if (z.held || z.aware || z.climb || z.type === 'butcher' || ((isBig(z.type) || z.mask & HELMET) && !m.brute)) continue;
     const dx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d > m.reach + 0.2 || Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) > 0.9) continue;
     const behind = Math.abs(wrap(Math.atan2(-dx, -dz) - z.yaw)) > 1.75;
@@ -494,6 +497,7 @@ export function takedownTarget(sim: Sim, p: Player, m: { reach: number; brute: b
 function strikeTarget(sim: Sim, p: Player, reach: number) {
   let best: Zombie | null = null, bd = reach + 0.25;
   for (const z of sim.zombies) {
+    if (z.held) continue;
     const dx = sim.floors.beside(z.x, z.z, p.x, p.z) - p.x, dz = z.z - p.z, d = Math.hypot(dx, dz);
     if (d < bd && Math.abs(wrap(Math.atan2(dx, dz) - p.yaw)) < 0.9) { bd = d; best = z; }
   }
@@ -530,9 +534,25 @@ export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, 
   } else if (p.high > 0) drop(sim, p, inp, dt);
   else if (p.down > 0) crawl(sim, p, inp, dt);
   else if (p.car >= 0) { sim.garage.ride(p, inp, dt, i => act(sim, p, i, dt)); sim.quiet = 0; return; }
+  else if (p.tdT > 0) takingDown(sim, p, inp, dt);
   else act(sim, p, inp, dt);
   tread(sim, p);
   sim.quiet = 0;
+}
+/** Busy with a takedown: held to it, facing the zombie, and stepping in close behind. The keys are still remembered. */
+function takingDown(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
+  p.tdT = Math.max(0, p.tdT - dt);
+  const z = sim.zombies.find(z => z.id === p.tdZ), flat = !!z && (z.crawl || z.type === 'crawler');
+  let ax = z ? onto(z.x, p.x) : inp.ax, az = z ? z.z : inp.az, tx = ax, tz = az, gap = z ? tdGap(isBig(z.type)) : 0;
+  if (z && flat) { // down on the ground: kneel beside its neck, whichever side you are already on
+    const fx = Math.sin(z.yaw), fz = Math.cos(z.yaw); ax += fx * TD_NECK; az += fz * TD_NECK;
+    const side = (p.x - ax) * fz - (p.z - az) * fx < 0 ? -TD_BESIDE : TD_BESIDE; tx = ax + fz * side; tz = az - fx * side; gap = 0;
+  }
+  act(sim, p, { ...emptyInput(), n: inp.n, lag: inp.lag, crouch: inp.crouch, ax, ay: flat ? 0.3 : 1.3, az }, dt);
+  p.last = { ...inp }; // a trigger or key held through it is not pressed anew afterwards
+  if (!z) return;
+  const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), step = Math.min(d - gap, 5 * dt);
+  if (step > 0.005) { p.vx = dx / d * step / dt; p.vz = dz / d * step / dt; travel(sim, p, dt); p.vx = p.vz = p.speed = 0; }
 }
 /** Move somebody to another storey at the same spot. */
 export function shift(sim: Sim, p: Player, x: number) { const d = x - p.x; p.x = x; p.px += d; p.muzzle.x += d; p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, true); }
@@ -816,7 +836,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
 
   // Melee: with a blade or club in the melee slot, V strikes, and an unaware zombie taken from behind dies without a sound.
   const mel = p.melee ? MELEE[p.melee.id]! : null;
-  if (sim.auth) p.canTD = mel && upright && !busy && !p.climb && takedownTarget(sim, p, mel) ? 1 : 0;
+  if (sim.auth) p.canTD = mel && upright && !busy && !p.climb && p.tdT <= 0 && takedownTarget(sim, p, mel) ? 1 : 0;
   if (hit('shove') && mel && p.shoveT <= 0 && !p.climb && p.stamina > mel.cost * 0.6 && upright && !busy) {
     p.shoveT = 0.65; p.stamina -= mel.cost; p.reload = null; p.action = null; p.grabbed = 0;
     snd(sim, p, 'shove');
@@ -827,13 +847,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       const zx = onto(z.x, p.x), d = Math.hypot(zx - p.x, z.z - p.z) + 0.01, dir = new Vector3((zx - p.x) / d, 0, (z.z - p.z) / d);
       sim.shooter = p.id;
       if (td) {
-        // Silent: no noise for the others to hear. A heavy blade takes the head clean off.
-        z.limb.head = Math.min(z.limb.head, 1); z.hp = Math.min(z.hp, 1);
-        sim.gore.quiet = true; // little blood spilt
-        damageZombie(sim, z, PART.head, mel.dmg >= 55 ? 999 : 39 / toughness(sim), dir, 30, false);
-        sim.gore.quiet = false;
+        // Silent: no noise for the others to hear. It dies once it has been lowered to the ground (zombies.ts).
+        seizeZombie(z, p, p.melee!.id);
         sim.emit({ t: 'msg', p: p.id, text: 'Silent takedown' });
-        sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: p.id });
       } else {
         // Out in the open it is a fight: the head only when it is reeling or down, the body otherwise.
         const head = z.stagger > 0 || z.crawl || z.flinch > 0.5;

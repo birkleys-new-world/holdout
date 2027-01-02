@@ -13,7 +13,7 @@ import { damageZombie, spawnZombie, zombiePose } from '../src/sim/zombies.ts';
 import { P } from '../src/sim/rig.ts';
 import { spawnRagdoll } from '../src/sim/ragdoll.ts';
 import type { WorldMap } from '../src/sim/worldgen.ts';
-import { fingerprint } from '../src/net/protocol.ts';
+import { fingerprint, ME_NUM, MATE_NUM, Reader, readZombie, Writer, writeZombie } from '../src/net/protocol.ts';
 
 await RAPIER.init();
 
@@ -434,9 +434,46 @@ test('a knife takedown from behind kills an unaware zombie silently; bare hands 
     const { sim, p, run } = setup(open.x, open.z); p.inv = []; p.melee = knife ? makeItem('knife') : null; p.guns = [null, null, null];
     const z = idle(sim, open.x, open.z + 1.3), other = idle(sim, open.x + 6, open.z + 4);
     run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true }); assert.equal(p.canTD, knife ? 1 : 0);
-    run(0.05, { ax: z.x, ay: 1.2, az: z.z, crouch: true, shove: true }); run(0.5, { ax: z.x, ay: 1.2, az: z.z, crouch: true });
+    run(0.05, { ax: z.x, ay: 1.2, az: z.z, crouch: true, shove: true }); run(1.6, { ax: z.x, ay: 1.2, az: z.z, crouch: true });
     assert.equal(z.alive, !knife); assert.equal(other.aware, false); assert.equal(other.alert, 0, 'nobody heard it');
     if (knife) assert.equal(p.kills, 1);
+  }
+});
+/** Knife drawn, crouched 1.3 m behind a zombie that has not noticed, V just pressed. */
+function grabbing(weapon: 'knife' | 'axe' = 'knife') {
+  const d = setup(open.x, open.z); d.p.inv = []; d.p.melee = makeItem(weapon); d.p.guns = [null, null, null];
+  const z = idle(d.sim, open.x, open.z + 1.3), keys = { ax: z.x, ay: 1.2, az: open.z + 1.3, crouch: true };
+  d.run(0.5, keys); d.run(0.05, { ...keys, shove: true });
+  return { ...d, z, keys };
+}
+test('a takedown holds both of you, silently, and the zombie dies once it is on the ground', () => {
+  const { sim, p, run, z, keys } = grabbing();
+  assert.ok(z.alive && z.held > 0 && p.tdZ === z.id && p.tdT > 0.9);
+  const at = { x: z.x, z: z.z }, hp = p.hp, stood = zombiePose(z).p[P.head].y; let heard = 0;
+  const noise = sim.noise.bind(sim); sim.noise = (...a: Parameters<Sim['noise']>) => { heard++; noise(...a); };
+  run(0.8, { ...keys, mz: -1, fire: true, shove: true, nade: true }); // nothing you press moves you or does anything
+  assert.ok(z.alive && Math.hypot(z.x - at.x, z.z - at.z) < 0.01 && z.attackT === 0 && !z.aware);
+  assert.ok(p.hp === hp && p.z > open.z + 0.4 && p.z < z.z - 0.4, `stepped in behind: ${p.z - z.z}`);
+  assert.ok(zombiePose(z).p[P.head].y < stood - 0.3, 'being lowered');
+  run(0.4, keys); assert.ok(!z.alive && p.tdT === 0 && p.tdZ === 0); assert.equal(p.kills, 1);
+  assert.ok(zombiePose(z).p[P.head].y < 0.45, 'lying when it goes limp'); assert.equal(heard, 0);
+});
+test('a takedown goes over the wire: the zombie’s progress and weapon, and who has hold of it', () => {
+  for (const weapon of ['knife', 'axe'] as const) {
+    const { sim, p, run, z, keys } = grabbing(weapon); run(0.4, keys);
+    const w = new Writer(); writeZombie(w, z, z.hp); const s = readZombie(new Reader(w.done()));
+    assert.ok(Math.abs(s.held - z.held) < 0.02 && s.attackT === 0 && (s.heldK >= 2) === (weapon === 'axe'), `${weapon} ${s.held} ${z.held}`);
+    for (const list of [ME_NUM, MATE_NUM] as readonly (readonly string[])[]) for (const k of ['tdT', 'tdZ', 'tdK']) assert.ok(list.includes(k), k);
+    assert.equal(p.tdZ, z.id); assert.equal(sim.kills, 0);
+  }
+});
+test('a takedown cut short still kills: the attacker goes down or leaves, or something else hits the body', () => {
+  for (const how of ['down', 'gone', 'shot']) {
+    const { sim, p, run, z, keys } = grabbing(); assert.ok(z.alive && z.held);
+    if (how === 'down') { p.down = 20; run(0.05, keys); }
+    else if (how === 'gone') { sim.removePlayer(p.id); sim.step(new Map()); }
+    else damageZombie(sim, z, P.chest, 5, new Vector3(0, 0, 1), 10, false);
+    assert.ok(!z.alive, how); assert.equal(sim.kills, 1); if (how !== 'gone') assert.equal(p.tdT, 0);
   }
 });
 test('a machete strike on a zombie that sees you hurts it but is no takedown', () => {

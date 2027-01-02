@@ -13,7 +13,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 38;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 39;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -113,9 +113,9 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'dope', 'mend', 'fire', 'carry', 'high', 'highV', 'rope', 'car', 'seat', 'haul', 'tired', 'rested', 'sleep', 'groggy'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', 'tdT', 'tdZ', 'tdK', ...WOUNDS, 'numb', 'dope', 'mend', 'fire', 'carry', 'high', 'highV', 'rope', 'car', 'seat', 'haul', 'tired', 'rested', 'sleep', 'groggy'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
-export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope', 'sleep'] as const;
+export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope', 'sleep', 'tdT', 'tdZ', 'tdK'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
 type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
@@ -159,16 +159,18 @@ export function unpackPublic(p: Player, o: Public) {
 }
 
 // --- zombies ---
-export interface ZState { id: number; type: ZType; crawl: boolean; climbing: boolean; burning: boolean; x: number; z: number; high: number; yaw: number; phase: number; gait: number; raise: number; attackT: number; stagger: number; flinch: number; fdx: number; fdz: number; twist: number; mask: number; climb: number; hp: number }
+export interface ZState { id: number; type: ZType; crawl: boolean; climbing: boolean; burning: boolean; x: number; z: number; high: number; yaw: number; phase: number; gait: number; raise: number; attackT: number; held: number; heldK: number; stagger: number; flinch: number; fdx: number; fdz: number; twist: number; mask: number; climb: number; hp: number }
 const TYPES: ZType[] = ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored', 'butcher'], TAU = Math.PI * 2;
 export function writeZombie(w: Writer, z: Sim['zombies'][number], full: number) {
-  w.u32(z.id); w.u8(TYPES.indexOf(z.type) | (z.crawl ? 8 : 0) | (z.climb ? 16 : 0) | (z.fire > 0 ? 32 : 0)); w.f32(z.x); w.f32(z.z); w.u8(Math.min(255, Math.round(z.high * 32))); w.i16(z.yaw * 10000); w.unit(((z.phase % TAU) + TAU) % TAU / TAU);
-  w.unit(z.gait / 2); w.unit(z.raise); w.unit(z.attackT / 2); w.unit(z.staggerAmt); w.unit(z.flinchAmt); w.i8(Math.round(z.fdx * 100)); w.i8(Math.round(z.fdz * 100)); w.i8(Math.round(z.twist * 60)); w.u16(z.mask); w.unit(z.climb?.t ?? 0); w.unit(z.hp / full);
+  w.u32(z.id); w.u8(TYPES.indexOf(z.type) | (z.crawl ? 8 : 0) | (z.climb ? 16 : 0) | (z.fire > 0 ? 32 : 0) | (z.held ? 64 : 0) | (z.held && z.heldK >= 2 ? 128 : 0)); w.f32(z.x); w.f32(z.z); w.u8(Math.min(255, Math.round(z.high * 32))); w.i16(z.yaw * 10000); w.unit(((z.phase % TAU) + TAU) % TAU / TAU);
+  w.unit(z.gait / 2); w.unit(z.raise); w.unit((z.held || z.attackT) / 2); /* held: the takedown's progress goes where the swing's would */ w.unit(z.staggerAmt); w.unit(z.flinchAmt); w.i8(Math.round(z.fdx * 100)); w.i8(Math.round(z.fdz * 100)); w.i8(Math.round(z.twist * 60)); w.u16(z.mask); w.unit(z.climb?.t ?? 0); w.unit(z.hp / full);
 }
 export function readZombie(r: Reader): ZState {
   const id = r.u32(), f = r.u8();
-  return { id, type: TYPES[f & 7], crawl: !!(f & 8), climbing: !!(f & 16), burning: !!(f & 32), x: r.f32(), z: r.f32(), high: r.u8() / 32, yaw: r.i16() / 10000, phase: r.unit() * TAU, gait: r.unit() * 2, raise: r.unit(), attackT: r.unit() * 2, stagger: r.unit(), flinch: r.unit(),
-    fdx: r.i8() / 100, fdz: r.i8() / 100, twist: r.i8() / 60, mask: r.u16(), climb: r.unit(), hp: r.unit() };
+  const o = { id, type: TYPES[f & 7], crawl: !!(f & 8), climbing: !!(f & 16), burning: !!(f & 32), x: r.f32(), z: r.f32(), high: r.u8() / 32, yaw: r.i16() / 10000, phase: r.unit() * TAU, gait: r.unit() * 2, raise: r.unit(), attackT: r.unit() * 2, stagger: r.unit(), flinch: r.unit(),
+    fdx: r.i8() / 100, fdz: r.i8() / 100, twist: r.i8() / 60, mask: r.u16(), climb: r.unit(), hp: r.unit(), held: 0, heldK: f & 128 ? 2 : 0 };
+  if (f & 64) { o.held = Math.max(0.001, o.attackT); o.attackT = 0; }
+  return o;
 }
 
 // --- the rest of the world ---
