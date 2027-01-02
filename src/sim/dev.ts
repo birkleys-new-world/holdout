@@ -250,7 +250,7 @@ function kennel(sim: Sim, p: Player, a: string) {
     const spots: { x: number; z: number }[] = []; for (let x = b.x0 + 0.75; x < b.x1; x += 0.5) for (let z = b.z0 + 0.75; z < b.z1; z += 0.5) if (K.den(b, x, z)) spots.push({ x, z });
     const off = (q: { x: number; z: number }) => Math.hypot(q.x - p.x, q.z - p.z); spots.sort((x, y) => off(x) - off(y));
     if (!spots.length) { say('No room for a dog in here'); return; }
-    if (!sim.containers.some(c => c.kind === 'bench' && !c.gone && c.x > b.x0 && c.x < b.x1 && c.z > b.z0 && c.z < b.z1)) { const q = spots[spots.length - 1], c = sim.addContainer('bench', q.x, q.z, 0, []); c.searched = true; sim.emit({ t: 'container', c }); }
+    if (!sim.containers.some(c => c.kind === 'bench' && !c.gone && !sim.worldBox(c.id) && c.x > b.x0 && c.x < b.x1 && c.z > b.z0 && c.z < b.z1)) { const q = spots[spots.length - 1], c = sim.addContainer('bench', q.x, q.z, 0, []); c.searched = true; sim.emit({ t: 'container', c }); }
     if (mine) K.remove(mine);
     const q = spots.find(q => off(q) > 0.8) ?? spots[0], d = K.add(q.x, q.z); K.take(p, d); return; // on the rope and indoors: it settles on the next tick
   }

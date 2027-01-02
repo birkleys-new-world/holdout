@@ -471,7 +471,7 @@ When she barks at the window and you've already seen what she sees, lay your han
 On Sunday it was the other noise, the high one, without a breath in it. One was in the pantry.
 Papa says she is worth more than the rifle. Mama says she eats less.` },
   { form: 'note', title: 'Cardboard with a nail hole', by: 'A neighbour of {neighbourF}',
-    text: `This is {neighbourF}'s dog. {neighbourF} is not coming back for her.
+    text: `This is {dog}. She was {neighbourF}'s, and {neighbourF} is not coming back for her.
 I tried to keep her but I have no house now, only the truck, and she howls in it. She is a house dog. Give her walls and she will mind them: barking when they come, and a noise you won't mistake when they get in.
 Talk to her. She was talked to.` },
 ];

@@ -21,7 +21,7 @@ class Seat {
   /** Their page reports what arrived, and how often we send to suit their line. */
   acks = false; pace = new Pace();
   queue: { i: PlayerInput; shown: number }[] = []; ack = 0; idle = 0; low = 1e9; extra = 0; watch = 0; last = emptyInput();
-  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]'; dogs = '[]';
+  out: Tail = {}; hurt = new Map<number, number>(); props = new Map<number, string>(); gear = ''; head = ''; headT = 0; animals = '[]'; dogs = ''; /* nothing sent yet: the first snapshot trims what the full one listed */
   constructor(id: number, token: string, name: string, host: boolean) { this.id = id; this.token = token; this.name = name; this.host = host; }
   tell(m: ToClient) { this.link?.send(brief(m)); }
 }
@@ -112,7 +112,7 @@ export class Room {
     let p = sim.players.get(seat.id);
     if (!p) { p = sim.addPlayer(seat.id); p.light = sim.phase === 'night'; }
     p.name = seat.name; p.away = false;
-    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]'; seat.dogs = '[]';
+    Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]'; seat.dogs = '';
     const full = brief({ t: 'full', ...this.full() });
     seat.pace.reset(seat.acks); seat.pace.sent(sim.tick, full.length, false); seat.link?.send(full);
   }

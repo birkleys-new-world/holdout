@@ -76,11 +76,11 @@ export class Dogs {
     }
     return b;
   }
-  /** Every building with a workbench in it. */
+  /** Every building with a workbench somebody put there. The ones the map furnishes (workshops, fire stations) are nobody's base. */
   private bases() {
     const out: Building[] = [];
     for (const c of this.sim.containers) {
-      if (c.kind !== 'bench' || c.gone) continue;
+      if (c.kind !== 'bench' || c.gone || this.sim.worldBox(c.id)) continue;
       let b = this.benches.get(c.id); if (!b) { const q = this.buildingAt(c.x, c.z); if (!q) continue; this.benches.set(c.id, b = q); }
       out.push(b);
     }
@@ -107,9 +107,14 @@ export class Dogs {
   /** Off the rope: it waits where it is. In the house it was being moved out of, it is simply home again. */
   release(d: Dog) {
     const b = this.brain(d);
-    if (b.riding) { const s = this.sim.openNear(d.x, d.z); d.x = s.x; d.z = s.z; b.riding = false; }
+    if (b.riding) this.alight(d, b);
     d.by = 0; d.mood = 'idle';
     if (b.from && this.den(b.from, d.x, d.z)) this.settle(d, b.from); else d.state = 'stray';
+  }
+  /** Out of the car: beside whoever held the rope, who has just been set down somewhere there is room. */
+  private alight(d: Dog, b: Brain) {
+    const p = this.sim.players.get(d.by), s = p && p.car < 0 ? p : this.sim.openNear(d.x, d.z);
+    d.x = flat(s.x); d.z = s.z; b.riding = false;
   }
   hush(d: Dog) { if (d.state !== 'home') return; d.hush = DOG.hushFor; this.say(d, 'hush'); }
   private settle(d: Dog, house: Building) {
@@ -162,7 +167,7 @@ export class Dogs {
       if (!b.riding && sim.floors.gap(p.x, p.z, d.x, d.z) > DOG.car) { this.release(d); return; }
       b.riding = true; d.x = flat(p.x); d.z = p.z; d.mood = 'rest'; return;
     }
-    if (b.riding) { b.riding = false; const s = sim.openNear(flat(p.x), p.z); d.x = s.x; d.z = s.z; }
+    if (b.riding) this.alight(d, b);
     const gap = sim.floors.gap(p.x, p.z, d.x, d.z);
     if (gap > DOG.rope) { this.tell(p.id, `The rope slipped: ${d.name} is waiting where you left it`); this.release(d); return; }
     d.mood = 'idle';
