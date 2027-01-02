@@ -27,7 +27,8 @@ test('endless map: the starting map is exactly what it was, and has no family na
   // Re-pinned when fields came: no trees grow in them and a body lies in some. With no fields (FIELDS.room = 99) the older values still hold: 4231215379, 1219474728, 2637665054.
   // Anything that changes how many random numbers worldgen draws (loot tables included) moves them; re-pin only on purpose. Last on purpose: towns with their own streets, new rooms and woods that cross tile edges. Then the hospital: with it switched off (no BIGS) the older values still hold: 3211695040, 3970432162, 1228996080. Then the apartments: with only the hospital in BIGS they are still 2910019159, 3253835551, 3802439673. Then the school: without it 2865124632, 1724274871, 3385475017. Then the fire station: without it 3908855692, 418404352, 3454024083.
   // Re-pinned when loot came to depend on the place (loot.ts): only item counts moved. With add(c.items.length) left out, 8463e34 and this give the same 3119737582, 2827799748, 3551084996, with the same number of containers.
-  const want: Record<number, number> = { 1: 846740718, 7: 3349684294, 1234: 1506274956 };
+  // And when half as many flats were bare, and flat keys were hidden about the map: what moved is in the apartment block's own ground floor. Outside it every container of 2d80b4a stands where it did but one (seed 7), and the trees but one.
+  const want: Record<number, number> = { 1: 3491134500, 7: 3818774817, 1234: 860337278 };
   for (const seed of [1, 7, 1234]) {
     const s = new Sim(seed);
     assert.equal(layout(s), want[seed], `seed ${seed} start area moved`);

@@ -221,7 +221,7 @@ export class Furnisher {
       case 'nursery': this.each(q, 'cot', 'dresser'); if (maybe(0.5)) this.first(q, ['bed']); if (maybe(0.5)) this.free(q, 'pram', 1); if (maybe(0.5)) this.each(q, 'bookcase'); break;
       case 'holdout': this.each(q, 'gunlocker', 'ammobox', 'duffel', 'medcab'); this.free(q, 'mattress', 0.3); this.each(q, 'crate'); this.loose(q, '*crate', 2); if (maybe(0.5)) this.table(q, 1); break;
       // the flats worth a key: a gun collector's or an officer's strongroom, a nurse's or doctor's bedroom, and the block's own clinic
-      case 'vault': this.row(q, ['gunlocker', 'gunlocker', 'gunlocker'], 1); this.each(q, 'gunlocker', 'ammobox', 'ammobox'); if (maybe(0.5)) this.each(q, 'duffel'); break;
+      case 'vault': this.row(q, ['gunlocker', 'gunlocker'], 1); this.each(q, 'ammobox', 'desk', 'wardrobe'); if (maybe(0.5)) this.each(q, 'duffel'); break;
       case 'nursehome': this.first(q, ['bed', 'nightstand'], ['bed']); this.row(q, ['medcab', 'medshelf'], 1); this.each(q, 'medcab', 'medshelf'); if (maybe(0.5)) this.each(q, 'wardrobe'); break;
       case 'blockclinic': this.first(q, ['hbed']); this.row(q, ['medshelf', 'medcab'], 1); this.each(q, 'medcab', 'basin'); { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.5); } if (maybe(0.5)) this.each(q, 'medcart'); break;
       // --- mall

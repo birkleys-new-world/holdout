@@ -47,7 +47,7 @@ test('big buildings: every room and everything to search can be reached on every
 
 test('a big building is worth the trip but no gold mine', () => { for (const kind of KINDS) {
   let finds = 0, boxes = 0, full = 0; for (let seed = 1; seed <= 6; seed++) { const sim = new Sim(seed), [b] = find(sim, kind); for (const c of sim.containers) if (flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) { boxes++; finds += c.items.length; if (c.items.length) full++; } }
-  assert.ok(finds / 6 > (kind === 'school' ? 60 : kind === 'firestation' ? 45 : 80) && finds / 6 < 170, `${finds / 6} finds in the ${kind}`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
+  assert.ok(finds / 6 > (kind === 'school' ? 60 : kind === 'firestation' ? 45 : 80) && finds / 6 < (kind === 'apartments' ? 195 : 170) /* half as many bare flats, and three worth a key */, `${finds / 6} finds in the ${kind}`); assert.ok(full / boxes < 0.58, `${full} of ${boxes} hold something`);
 } });
 
 for (const kind of KINDS) test(kind === 'firestation' ? 'the tower of the fire station can be climbed from the street to the lookout' : `both stairwells of the ${kind} can be climbed, one of them to the roof`, () => {
