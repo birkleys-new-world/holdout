@@ -7,9 +7,11 @@ import type { DevOp } from '../sim/dev.ts';
 import type { Cmd } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
 import { score, settings } from '../settings.ts';
+import { SIDES } from '../sim/quests.ts';
+import { SIDE_NAMES } from './questlog.ts';
 
-interface Tool { t: string; /** simulation command, or with `local` something main.ts does on this computer only */ op: string; a?: string | number; b?: number; local?: boolean; /** lit while this is on */ on?: keyof Sim['dev'] }
-const T = (t: string, op: DevOp, a?: string | number, b?: number): Tool => ({ t, op, a, b });
+interface Tool { t: string; /** simulation command, or with `local` something main.ts does on this computer only */ op: string; a?: string | number; b?: number | string; local?: boolean; /** lit while this is on */ on?: keyof Sim['dev'] }
+const T = (t: string, op: DevOp, a?: string | number, b?: number | string): Tool => ({ t, op, a, b });
 const flip = (t: string, op: keyof Sim['dev'] & DevOp): Tool => ({ t, op, on: op });
 const here = (t: string, op: string): Tool => ({ t, op, local: true });
 
@@ -80,6 +82,9 @@ const SECTIONS: Section[] = [
     ['The one you have', [T('Go close to it', 'mission', 'near'), T('Go right to it', 'mission', 'go'), T('Go where it ends', 'mission', 'end'), T('Almost done', 'mission', 'almost'), T('Win it', 'mission', 'win'), T('Fail it', 'mission', 'fail'), T('Deadline in 6 seconds', 'mission', 'last'), T('Forget it', 'mission', 'none')]],
     ['Carry the crate with a test friend (playing alone)', [T('Friend takes the other end', 'friend', 'crate'), T('Friend leads', 'friend', 'lead'), T('Send away', 'friend', 'none')]],
     ['Try it', [T('Go to a radio with something new', 'mission', 'radio'), T('Butcher comes for you', 'spawn', 'butcher', 1), T('Working car', 'car', 'good')]]] }] satisfies Section[],
+  { name: 'Quests', words: 'quest journal main side doctor notes butcher silent team ghost dead mast', note: 'J shows the log. Each side quest can be gone to, moved on a step or finished.', groups: [
+    ['All', [T('Hear of all', 'quest', 'hear'), T('Take all', 'quest', 'take'), T('Reset', 'quest', 'reset'), T('Next main step', 'quest', 'main')]],
+    ...SIDES.map((k): [string, Tool[]] => [SIDE_NAMES[k], [T('Go there', 'quest', k, 'go'), T('Next step', 'quest', k, 'next'), T('Finish', 'quest', k, 'win'), ...k === 'butcher' ? [T('Butcher at 60 health', 'quest', k, 'weak')] : []]])] },
   { name: 'Fire and explosions', words: 'burn blast grenade', groups: [
     ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
     ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],
@@ -114,7 +119,7 @@ export class DevPanel {
     el.addEventListener('mousedown', e => { if ((e.target as HTMLElement).closest('button, summary')) e.preventDefault(); });
     el.addEventListener('pointerdown', e => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]'); if (!b || e.button) return;
-      e.preventDefault(); const v = b.dataset.a; send({ c: 'dev', op: b.dataset.op as DevOp, a: v === undefined ? undefined : isNaN(+v) ? v : +v, b: b.dataset.b ? +b.dataset.b : undefined });
+      e.preventDefault(); const v = b.dataset.a; send({ c: 'dev', op: b.dataset.op as DevOp, a: v === undefined ? undefined : isNaN(+v) ? v : +v, b: b.dataset.b ? (isNaN(+b.dataset.b) ? b.dataset.b : +b.dataset.b) as number : undefined }); // a quest step is a word
     });
     el.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[data-fold]')) { this.open = new Set(this.open.size ? [] : SECTIONS.map(s => s.name)); this.save(); this.draw(); } });
     el.addEventListener('toggle', e => { const d = e.target as HTMLDetailsElement; if (this.q || !d.dataset.name) return; if (d.open) this.open.add(d.dataset.name); else this.open.delete(d.dataset.name); this.save(); this.label(); }, true);

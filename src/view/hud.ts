@@ -15,6 +15,8 @@ import { MISSION, MISSIONS } from '../sim/missions.ts';
 import type { PropKind, Sim, SimEvent } from '../sim/sim.ts';
 import { opt, settings } from '../settings.ts';
 import { TEAM } from './team.ts';
+import { cardsNow, hudQuests, questOnAir, SITE_DOING, siteTip } from './questlog.ts';
+import type { Radio } from '../sim/rescue.ts';
 
 import { JAM } from '../sim/upkeep.ts';
 const $ = (id: string) => document.getElementById(id)!;
@@ -46,9 +48,9 @@ export class Hud {
   /** Keys changed: write everything again. */
   fresh() { this.cache.clear(); }
   /** What a radio is good for when nobody needs rescuing. */
-  private onAir(sim: Sim) {
+  private onAir(sim: Sim, r: Radio) {
     const M = sim.missions, o = M.offer; if (o) return `${E1}Take it on: ${MISSIONS[o.kind].name}<br><small>Pays: ${MISSIONS[o.kind].pay}. Until nightfall tomorrow${M.risky(o) ? '. <span style="color:#ff8a74">Failing makes tomorrow night worse</span>' : ''}</small>`;
-    return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : MISSION.on ? 'Radio: nothing but static today' : 'Radio: nothing but static. Call for help here if you lose someone';
+    return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : questOnAir(sim, r) ? `${E1}Listen: there’s something on the air` : MISSION.on ? 'Radio: nothing but static today' : 'Radio: nothing but static. Call for help here if you lose someone';
   }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
   resize(w: number, h: number) { const r = Math.min(devicePixelRatio, opt('simple') ? 1 : 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }
@@ -60,8 +62,12 @@ export class Hud {
     const note = [why ?? '', c.hull < CAR.smokes ? 'Badly damaged' : '', flats ? `${flats} bad ${flats > 1 ? 'wheels' : 'wheel'}` : '', c.glass <= 0 ? 'No glass' : ''].filter(Boolean).slice(0, 2).join(' · ');
     this.set('dash', `<strong>${Math.round(G.speed(c) * 3.6)}<small>km/h</small></strong>${bar('Fuel', fuel / CAR.tank, 0.18)}${bar('Engine', c.engine / 100, 0.3)}${bar('Body', c.hull / 100, 0.3)}<p class="${why ? 'bad' : ''}">${note || (c.lights ? 'Lights on' : '&nbsp;')}</p>`); this.style('dash', 'bottom', '150px');
   }
-  /** The mission: what to do, how far off, how it is going and how long there is. */
+  /** The quests in hand, and under MISSION.on the radio mission above them. */
   private job(sim: Sim, eye: Player) {
+    return (MISSION.on ? this.mission(sim, eye) : '') + (opt('questhud') ? hudQuests(cardsNow(sim), eye) : '');
+  }
+  /** The mission: what to do, how far off, how it is going and how long there is. */
+  private mission(sim: Sim, eye: Player) {
     const m = sim.missions.cur; if (!m) return ''; const d = MISSIONS[m.kind], g = sim.missions.goal(m), far = Math.round(apart(g.x, g.z, eye.x, eye.z)), left = Math.max(0, Math.ceil(m.need - m.t));
     const what = m.kind === 'relay' && m.on ? m.alone > 0 ? `<b class="c1">Get back to the relay: ${Math.ceil(MISSION.alone - m.alone)} s</b>` : `Guard the relay: ${left} s` : m.kind === 'nest' ? `Clear out the nest: ${left} left` : m.kind === 'haul' && (m.by || m.car >= 0) ? 'Take the medicine to the radio' : d.goal;
     const some = m.t > 0 && m.kind !== 'haul' && m.kind !== 'butcher' && !(m.kind === 'relay' && !m.on), hurt = m.kind === 'butcher' && m.hp < ZOMBIES.butcher.hp, bar = some ? m.t / m.need : hurt ? 1 - m.hp / ZOMBIES.butcher.hp : 0;
@@ -169,15 +175,16 @@ export class Hud {
     else if (it?.kind === 'board') { const n = sim.st.boardCount(it.w), worn = sim.st.wornBoard(it.w); tip = n < 4 && planks ? `${E}Hold to board window (${n}/4)${n ? ', tap to pry' : ''}` : plates && sim.st.plainBoard(it.w) ? `${E}Hold to bolt a plate on, tap to pry` : worn ? `${E}Hold to repair (${WEAR[worn.wear]}), tap to pry` : `${E}Tap to pry a plank off`; }
     else if (it?.kind === 'revive') tip = `${E}Hold to help ${esc(it.q.name)} up`;
     else if (it?.kind === 'treat') { const c = careFor(p.inv, it.q); const n = esc(it.q.name), lift = canCarry(p, it.q) ? legsBroken(it.q) > 1 ? `Drag ${n}` : `Help ${n} walk` : canCarry(it.q, p) ? legsBroken(p) > 1 ? `Have ${n} drag you` : `Put an arm round ${n}` : ''; tip = lift ? `${E}${lift}${c ? `, hold to treat (${ITEMS[c].name.toLowerCase()})` : ''}` : c ? `${E}Hold to treat ${n} (${ITEMS[c].name.toLowerCase()})` : ''; }
-    else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : this.onAir(sim);
+    else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : this.onAir(sim, it.r);
     else if (it?.kind === 'task') { const m = sim.missions.cur; tip = it.k.act === 'share' ? `${E}Take the other end: faster with two` : it.k.act === 'put' ? `${E}Put the crate down` : it.k.act === 'load' ? `${E}Hold to put the crate in the car, <kbd>Space</kbd>to put it down` : it.k.act === 'unload' ? `${E}Hold to take the crate out of the car` : it.k.act === 'lift' ? `${E}Hold to pick up the medicine crate` : m?.kind === 'strongbox' ? `${E}Hold to break it open${m.on ? '' : ' (it has an alarm)'}` : m?.kind === 'relay' ? `${E}Hold to start the relay (they will hear it)` : `${E}Hold to shut off the siren`; }
+    else if (it?.kind === 'site') tip = `${it.s.kind === 'mast' && sim.quests.used(it.s) ? '' : E}${siteTip(it.s.kind, sim.quests.used(it.s), countOf(p.inv, 'battery'), countOf(p.inv, 'scrap'))}`;
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
     if (p.car >= 0) tip = p.seat && !p.ads ? `<kbd>RMB</kbd>Lean out to shoot &nbsp; ${E}Get out` : '';
     if (p.rope && p.rope < 1e6) tip = '<kbd>Space</kbd>Let go';
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${sim.missions.helping(p) ? 'the crate' : esc(partner(sim, p)?.name ?? '')}`;
     if (gun.jam > 0) tip = '<kbd>R</kbd>Clear the jam';
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
-    this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? p.action.kind === 'treat' ? CARE[p.action.note as Care]?.doing ?? '' : p.action.kind === 'task' ? TASK[p.action.note === 'work' ? sim.missions.cur?.kind ?? '' : p.action.note ?? ''] ?? '' : DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
+    this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? p.action.kind === 'treat' ? CARE[p.action.note as Care]?.doing ?? '' : p.action.kind === 'task' ? TASK[p.action.note === 'work' ? sim.missions.cur?.kind ?? '' : p.action.note ?? ''] ?? '' : (p.action.kind as string) === 'site' ? it?.kind === 'site' ? SITE_DOING[it.s.kind] : 'Looking it over' : DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
     const work = p.action?.kind === 'task' && p.action.note === 'work' ? sim.missions.cur : null; // a second at a time, shown as one long job
     const prog = work ? Math.min(1, (work.t + p.action!.t) / (work.kind === 'relay' ? 2 : work.need)) : p.action ? p.action.t / p.action.dur : p.reload && st ? p.reload.t / st.dur : 0; this.style('prog', 'width', `${(prog * 100).toFixed(0)}%`);
 
