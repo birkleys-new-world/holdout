@@ -43,3 +43,12 @@ test('firing away in a house in town: they come, the first night, and they hurt 
     assert.ok(first > 0, `seed ${seed}: reached and hurt`); assert.ok(aware > 0); assert.ok(at > 2 * hut.get(seed)!, `seed ${seed}: ${at} in town, ${hut.get(seed)} at the hut`);
   }
 });
+
+test('clearing the house first does not save you: the rest of the town hears the shots and walks in', () => {
+  for (const seed of SEEDS) {
+    const { sim, p } = settle(seed, 'town'), inside = (x: number, z: number) => Math.hypot(flat(x) - p.x, z - p.z) < 14;
+    for (const z of [...sim.zombies]) if (inside(z.x, z.z)) sim.removeZombie(z); for (const c of sim.stream.chunks.values()) c.pop = c.pop.filter(q => !inside(q.x, q.z)); // what a careful player does by day
+    p.guns[0] = makeGun('carbine'); p.cur = 0; sim.dev.ammo = true; let first = 0, t = 0; night(sim, k => ({ fire: k % 90 < 3, reload: k % 900 === 450 }), () => { t++; if (!first && p.hp < 100) first = t / 60; });
+    console.log(`   town ${seed}, house cleared: first hurt after ${first.toFixed(0)} s, ${p.alive ? `${(100 - p.hp).toFixed(0)} damage by dawn` : `dead after ${(t / 60).toFixed(0)} s`}`); assert.ok(first > 0, `seed ${seed}`);
+  }
+});

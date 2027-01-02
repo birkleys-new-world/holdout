@@ -194,15 +194,15 @@ test('damaged planks show it, and can be hammered back without spending any', ()
   while (sim.st.repairDoor(d)); assert.equal(d.wear, 0); assert.ok(d.hp <= d.maxHp);
 });
 
-test('a boarded house holds through the first night; an open one does not', () => {
+test('a boarded house holds off a steady trickle far longer than an open one', () => {
   const night = (boards: number) => {
     const { sim, p, run } = driver(new Sim(1, arena), -3, 1); p.inv = [];
     for (let i = 0; i < boards; i++) { sim.st.addBoard(sim.st.windows[0]); sim.st.brace(sim.st.doors[0]); }
-    sim.phaseT = 0.01; let t = 0; while (p.alive && p.hp > 0 && !(p.down > 0) && t < 120 && (t < 2 || sim.phase === 'night')) { run(1); t++; }
+    sim.phaseT = 0.01; let t = 0; while (p.alive && p.hp > 0 && !(p.down > 0) && t < 120 && (t < 2 || sim.phase === 'night')) { if (t % 10 === 5 && t < 90) { const s = sim.findSpot(p.x, p.z, 24, 32); if (s) spawnZombie(sim, 'walker', s.x, s.z, true); } run(1); t++; } // one after another, all knowing you are in there
     return { t, boards: sim.st.boardCount(sim.st.windows[0]), braces: sim.st.doors[0].braces, hp: p.hp };
   };
   const shut = night(4), open = night(0); console.log('   boarded', shut, 'open', open);
-  assert.ok(shut.t > open.t * 2 && shut.t > 90, `boarded ${shut.t} s, open ${open.t} s`);
+  assert.ok(shut.t > open.t * 2 && shut.t > 60, `boarded ${shut.t} s, open ${open.t} s`);
 });
 
 test('searching, taking, wearing and the weight limit', () => {
