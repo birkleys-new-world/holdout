@@ -94,8 +94,6 @@ export class WorldView {
   fires: Lamp[] = [];
   /** Where things are on fire. */
   glows: Glow[] = [];
-  /** Town lamps: 1 lit, 0 dead in a blackout. Fires and your own floodlights don't care. */
-  power = 1;
   /** Pools of lamplight after dark (x, z, radius). You can see into these without facing them. */
   lit: THREE.Vector3[] = Array.from({ length: 8 }, () => new THREE.Vector3());
 
@@ -412,16 +410,16 @@ export class WorldView {
     for (const l of this.sim.map.lamps) { const d = Math.hypot(flat(l.x) - fx, l.z - fz); if (d < 34 && (l.kind !== 'lantern' || ((level(l.x) === eye.level || (eye.rise > 0 && level(l.x) === eye.level + 1 && this.sim.floors.tallAt(l.x, l.z) === eye.own)) && this.sim.floors.floorAt(l.x, l.z)))) near.push({ l, d }); }
     near.sort((a, b) => a.d - b.d);
     const st = near.filter(a => a.l.kind === 'street'), pt = near.filter(a => a.l.kind !== 'street');
-    const on = this.power, glow = dark * on; this.bulb.color.setRGB(0.1 + 2.6 * glow, 0.09 + 1.8 * glow, 0.07 + 0.9 * glow);
+    this.bulb.color.setRGB(0.1 + 2.6 * dark, 0.09 + 1.8 * dark, 0.07 + 0.9 * dark);
     const soft = (d: number) => Math.min(1, (34 - d) / 8);
-    this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * on * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
-    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * on * (0.1 + 0.9 * dark) * (level(a.l.x) > eye.level ? eye.rise : 1)) * soft(a.d) : 0; if (a) { lift(p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z)); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
+    this.spots.forEach((s, i) => { const a = st[i]; s.intensity = a ? 190 * dark * soft(a.d) : 0; if (a) { const sx = Math.sin(a.l.yaw), cz = Math.cos(a.l.yaw); s.position.set(a.l.x + sx * 1.5, a.l.y, a.l.z + cz * 1.5); s.target.position.set(a.l.x + sx * 2, 0, a.l.z + cz * 2); } });
+    this.points.forEach((p, i) => { const a = pt[i]; const f = 0.82 + 0.12 * Math.sin(time * 11 + i * 3) + 0.08 * Math.sin(time * 23.7 + i); p.intensity = a ? (a.l.kind === 'fire' ? 36 * f * (0.35 + 0.65 * dark) : 24 * (0.1 + 0.9 * dark) * (level(a.l.x) > eye.level ? eye.rise : 1)) * soft(a.d) : 0; if (a) { lift(p.position.set(a.l.x, a.l.y + (a.l.kind === 'fire' ? 0.5 : 0.35), a.l.z)); p.color.set(a.l.kind === 'fire' ? 0xff8a3a : 0xffb86a); } });
     // Things on fire take over lights from the far end, so the nearest lanterns keep theirs.
     const lit = (i: number) => { const g = this.glows[this.points.length - 1 - i]; return g && g.k > 0.01 ? g : null; };
     this.points.forEach((p, i) => { const g = lit(i); if (g) { p.intensity = (12 + 78 * g.k) * Math.min(1, g.k * 6) * (0.25 + 0.75 * dark) * (0.86 + 0.09 * Math.sin(time * 12.3 + i * 2) + 0.07 * Math.sin(time * 27.1 + i)); lift(p.position.set(g.x, 1.5, g.z)); p.color.set(0xff7a2c); } });
     this.lit.forEach((v, i) => {
       const g = i >= 4 ? lit(i - 4) : null; if (g) { v.set(flat(g.x), g.z, dark > 0.25 && (level(g.x) === eye.level || !level(g.x)) ? 3.5 + 6 * g.k : 0); return; }
-      const a = (i < 4 ? st : pt)[i % 4], bright = dark * (a ? soft(a.d) * (a.l.kind === 'fire' ? 1 : on) : 0) > 0.25;
+      const a = (i < 4 ? st : pt)[i % 4], bright = dark * (a ? soft(a.d) : 0) > 0.25;
       if (!a || !bright) v.set(0, 0, 0); else if (i < 4) v.set(a.l.x + Math.sin(a.l.yaw) * 2, a.l.z + Math.cos(a.l.yaw) * 2, 8); else v.set(flat(a.l.x), a.l.z, 6.5);
     });
     this.fires = pt.filter(a => a.l.kind === 'fire').map(a => a.l);

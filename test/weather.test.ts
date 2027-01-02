@@ -5,7 +5,6 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { CYCLE } from '../src/sim/config.ts';
 import { emptyInput, type Cmd } from '../src/sim/player.ts';
 import { Sim, type SimEvent } from '../src/sim/sim.ts';
-import { specialOf } from '../src/sim/nights.ts';
 import { regionOf, TILE, type Region } from '../src/sim/tiles.ts';
 import { OFF } from '../src/sim/levels.ts';
 import { airAt, clockAt, outlook, OUTLOOK, storminessOf, Weather, WEATHER, type Air } from '../src/sim/weather.ts';
@@ -105,15 +104,13 @@ test('rain wets the ground and it dries; snow piles up and melts away', () => {
       if (r !== 'taiga' && r !== 'tundra' && r !== 'hills') continue;
       const [x, z] = l[0], past = (t: number, h: number) => Array.from({ length: h }, (_, k) => airAt(seed, t - 1 - k, x, z));
       // The ground runs an hour behind the sky, so the hours it has lived through end at t - 1.
-      // Storm nights soak the ground too, so leave the days around them out of the drying and melting checks.
-      const stormy = (t: number) => [0, 1].some(k => specialOf(seed, Math.floor((t - 6) / 24) + 1 - k) === 'storm');
       for (let t = 72; t < 300; t += 6) {
         const s = w.soil(t, x, z), six = past(t, 6);
         if (six.every(a => a.rain > 0.5)) { soaked++; assert.ok(s.wet > 0.6, `wet ${s.wet}`); }
-        if (!stormy(t) && past(t, 14).every(a => a.rain < 0.02 && a.snow < 0.02) && w.soil(t - 14, x, z).depth < 0.01) { dried++; assert.ok(s.wet < 0.2, `dry ${s.wet}`); }
-        if (!stormy(t) && past(t, 8).every(a => a.snow > 0.5)) { deep++; assert.ok(s.depth > 0.35, `deep ${s.depth}`); }
+        if (past(t, 14).every(a => a.rain < 0.02 && a.snow < 0.02) && w.soil(t - 14, x, z).depth < 0.01) { dried++; assert.ok(s.wet < 0.2, `dry ${s.wet}`); }
+        if (past(t, 8).every(a => a.snow > 0.5)) { deep++; assert.ok(s.depth > 0.35, `deep ${s.depth}`); }
         const before = w.soil(t - 10, x, z).depth;
-        if (!stormy(t) && before > 0.15 && past(t, 10).every(a => a.snow < 0.02)) { melted++; assert.ok(s.depth < before * 0.9, `melt ${before} ${s.depth}`); }
+        if (before > 0.15 && past(t, 10).every(a => a.snow < 0.02)) { melted++; assert.ok(s.depth < before * 0.9, `melt ${before} ${s.depth}`); }
       }
     }
   }
@@ -135,12 +132,10 @@ const step = (cmds?: Cmd[]) => { sim.events.length = 0; sim.step(new Map([[1, { 
 const direct = (secs: number) => { sim.events.length = 0; const log: SimEvent[] = []; for (let i = 0; i < secs * 10; i++) { (sim as any).director(0.1); log.push(...sim.events); sim.events.length = 0; } return log; };
 const at = (clock: number) => { const day = Math.floor((clock - 6) / 24) + 1; sim.day = day; sim.phase = 'day'; (sim as any).dropAt = -1; sim.phaseT = CYCLE.day(day) * (1 - (clock - (day - 1) * 24 - 6) / 14); (sim as any).dropAt = -1; };
 
-test('special nights still take the weather to the extreme', () => {
-  assert.ok(!sim.air(p.x, p.z).rain && !sim.air(p.x, p.z).fog);
-  sim.special = 'storm'; sim.startNight(); sim.toSpawn = [];
-  const a = sim.air(p.x, p.z); assert.equal(a.rain, 1); assert.equal(a.wind, 1); assert.equal(a.snow, 0); assert.ok(sim.storminess(p.x, p.z) === 1 && sim.soil(p.x, p.z).wet >= 0.7);
-  sim.special = 'fog'; assert.equal(sim.air(p.x, p.z).fog, 1);
-  sim.special = null; sim.startDay(); sim.special = null;
+test('a night has no weather of its own: it is what the sky was doing anyway', () => {
+  const sky = new Weather(sim.seed); sim.dev.clock = 0;
+  for (let day = 1; day <= 12; day++) { at((day - 1) * 24 + 19); sim.startNight(); const t = sim.weatherClock; assert.deepEqual({ ...sim.air(p.x, p.z) }, sky.air(t, p.x, p.z), `night ${day}`); assert.deepEqual({ ...sim.soil(p.x, p.z) }, sky.soil(t, p.x, p.z)); }
+  at(8); sim.events.length = 0;
 });
 
 test('dev: forcing the weather sets the air at once and the ground soon after', () => {
@@ -154,7 +149,7 @@ test('dev: forcing the weather sets the air at once and the ground soon after', 
 });
 
 test('ordinary storms have lightning of their own, on their own dice, and the radio sees them coming', () => {
-  sim.dev.clock = 0; sim.special = null;
+  sim.dev.clock = 0;
   let t = 30; while (storminessOf(airAt(sim.seed, t, p.x, p.z)) < 0.9 || storminessOf(sim.air(p.x, p.z)) < 0.85) at(t += 0.25);
   const dice = sim.rng.s, n = direct(90).filter(e => e.t === 'bolt').length; assert.ok(n >= 2 && n <= 11, `${n}`); assert.equal(sim.rng.s, dice);
   t = 30; do at(t += 0.25); while (sim.storminess(p.x, p.z) > 0.01);

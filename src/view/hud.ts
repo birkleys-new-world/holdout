@@ -1,6 +1,5 @@
 import { flat, level, OFF } from '../sim/levels.ts';
 import { apart, up } from './storeys.ts';
-import { NIGHT_INFO } from '../sim/nights.ts';
 import { docOf, readyEnding } from '../sim/story.ts';
 import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable, BAR_COST, STAIR_COST, WALL_COST } from '../sim/builds.ts';
@@ -47,7 +46,7 @@ export class Hud {
   fresh() { this.cache.clear(); }
   /** What a radio is good for when nobody needs rescuing. */
   private onAir(sim: Sim) {
-    const M = sim.missions, o = M.offer; if (o) return `${E1}Take it on: ${MISSIONS[o.kind].name}<br><small>Pays: ${MISSIONS[o.kind].pay}. Until nightfall tomorrow${M.risky(o) ? '. <span style="color:#ff8a74">Failing makes tomorrow night worse</span>' : ''}</small>`;
+    const M = sim.missions, o = M.offer; if (o) return `${E1}Take it on: ${MISSIONS[o.kind].name}<br><small>Pays: ${MISSIONS[o.kind].pay}. Until nightfall tomorrow</small>`;
     return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : 'Radio: nothing but static today';
   }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
@@ -127,9 +126,9 @@ export class Hud {
     this.set('cond', settings.words(!p.alive || p.down ? '' : p.fire > 0 ? '<em>On fire: get clear and lie down (Z)</em>' : p.bleed ? `<em>Bleeding${p.bleed > 1 ? ' ×' + p.bleed : ''}: press H</em>` : wrong ? `<em${p.numb > 0 ? ' style="opacity:.6"' : ''}>${wrong}${worstBreak(p) ? countOf(p.inv, 'splint') || countOf(p.inv, 'medkit') ? ': press H' : ': needs a splint' : ''}</em>${p.numb > 0 ? ` · Painkillers ${clock(p.numb)}` : ''}` : state));
     this.style('man', 'opacity', p.alive && !p.down && (wrong || p.numb > 0) ? '1' : '0');
     for (const w of WOUNDS) this.style('m' + w.slice(1), 'fill', p[w] >= INJURY.broken ? '#c8402f' : p[w] >= INJURY.hurt ? '#d09a3a' : '#a9b59a66');
-    const left = sim.aliveHorde(), hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night', kind = sim.told && sim.special ? NIGHT_INFO[sim.special].name : '';
-    const note = night ? (left ? `Wave ${Math.max(1, sim.pulse)} of ${sim.pulses} <i>${left} left</i>` : 'Clear until dawn') : `Night in ${Math.floor(sim.phaseT / 60)}:${String(Math.floor(sim.phaseT % 60)).padStart(2, '0')}`;
-    this.set('wave', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>${kind ? `<em>${kind}${night ? '' : ' tonight'}</em>` : ''}`);
+    const hh = Math.floor(sim.hour), mm = Math.floor(sim.hour % 1 * 60), night = sim.phase === 'night';
+    const note = `${night ? 'Dawn' : 'Night'} in ${clock(sim.phaseT)}`;
+    this.set('clock', `<b>${night ? 'Night' : 'Day'} ${sim.day}<s>${String(hh).padStart(2, '0')}:${String(mm - mm % 10).padStart(2, '0')}</s></b><span class="${!night && sim.phaseT < 45 ? 'warn' : ''}">${note}</span>`);
 
     // You only know the exact count after checking or reloading. Otherwise you go by weight.
     const total = (gun.mag ?? 0) + (gun.chamber ? 1 : 0), f = (gun.mag ?? 0) / (gunCap(gun) || 1);
