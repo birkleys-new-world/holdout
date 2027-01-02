@@ -31,7 +31,7 @@ export interface Zombie {
   helmet: number; vest: number; rage: number; cryT: number;
   /** Seconds it stays alight, and who lit it. */
   fire: number; lit: number;
-  attackT: number; target: 'player' | 'structure' | 'scream' | null; bashCell: number; bashProp: number; struck: boolean;
+  attackT: number; target: 'player' | 'structure' | 'scream' | 'dog' | null; bashCell: number; bashProp: number; struck: boolean;
   stagger: number; staggerAmt: number;
   /** Bullet flinch: strength 0..1, the eased value the pose uses, push direction in the world, and twist. */
   flinch: number; flinchAmt: number; fdx: number; fdz: number; twist: number; phase: number; gait: number; raise: number;
@@ -338,6 +338,13 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         }
       }
       setV(0, 0, 8);
+    } else if (z.target === 'dog') {
+      const q = sim.dogs.list.find(o => o.id === z.bashProp); // which dog: the slot is free while it is not bashing furniture
+      if (q) {
+        turn(Math.atan2(q.x - z.x, q.z - z.z), 4);
+        if (!z.struck && z.attackT > hitAt) { z.struck = true; if (sim.floors.gap(z.x, z.z, q.x, q.z) < reach + 0.3) sim.dogs.hurt(q, def.dmg * r.range(0.8, 1.25)); }
+      }
+      setV(0, 0, 8);
     } else {
       if (!z.struck && z.attackT > hitAt) { z.struck = true; bash(sim, z, def.structure * r.range(0.8, 1.2)); }
       setV(0, 0, 8);
@@ -358,15 +365,19 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     return;
   }
 
+  // A dog nearer than anyone it can see. With no dog about this is null and nothing below changes.
+  const dog = sim.dogs.preyOf(z, p && z.sees ? d : Infinity);
+  if (dog && dog.straight && dog.dist < reach) { z.attackT = 0.001; z.target = 'dog'; z.struck = false; z.bashProp = dog.dog.id; return; }
+
   if (z.type === 'screamer' && z.aware && z.sees && p && d < SCREAM.stand) { turn(Math.atan2(tx - z.x, p.z - z.z), 4); setV(0, 0, 5); return; }
 
   // Steering
   let gx = 0, gz = 0, go = false, speed = z.speed;
   if (z.type === 'crawler') { const w = scaleWall(sim, z, p); if (w === true) { setV(0, 0, 9); return; } if (w) { gx = w.x - z.x; gz = w.z - z.z; go = true; } }
   const c = cellAt(z.x, z.z);
-  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
+  const field = dog ? sim.dogs.field : z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
   // With nobody in sight, a running generator or a burning lamp is the next best thing.
-  const m = z.sees ? null : sim.builds.lure(z.x, z.z);
+  const m = z.sees || dog ? null : sim.builds.lure(z.x, z.z);
   if (m) {
     const mx = m.x - z.x, mz = m.z - z.z, l = Math.hypot(mx, mz) + 0.01, near = Math.max(0, l - 1);
     if (sim.nav.clearLine(z.x, z.z, z.x + mx / l * near, z.z + mz / l * near) && sim.canSee(z.x, 1.2, z.z, m.x, 1.2, m.z)) {
@@ -375,12 +386,13 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     }
   }
   if (go) { /* off to break it */ }
-  else if (z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = tx - z.x; gz = p.z - z.z; go = true; }
-  else if (!z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2 && !(z.trail && followTrail(sim, z, true))) { // got there, and no trail leads on: look around
+  else if (dog?.straight) { gx = dog.dog.x - z.x; gz = dog.dog.z - z.z; go = true; }
+  else if (!dog && z.aware && z.sees && p && d < 14 && sim.nav.clearLine(z.x, z.z, p.x, p.z)) { gx = tx - z.x; gz = p.z - z.z; go = true; }
+  else if (!dog && !z.aware && z.ht > 0 && Math.hypot(z.hx - z.x, z.hz - z.z) < 1.2 && !(z.trail && followTrail(sim, z, true))) { // got there, and no trail leads on: look around
     z.ht = 0; z.wanderT = r.range(1, 3); z.wanderYaw = 99;
     if (z.hunt > 0) { z.hunt--; z.hx = z.sx + r.range(-1, 1) * HIDE.around; z.hz = z.sz + r.range(-1, 1) * HIDE.around; z.ht = HIDE.search; z.alert = Math.max(z.alert, HIDE.search); }
   }
-  else if (!z.aware && z.ht > 0 && sim.nav.clearLine(z.x, z.z, z.hx, z.hz)) { gx = z.hx - z.x; gz = z.hz - z.z; go = true; speed *= 0.75; } // go and see what that was
+  else if (!dog && !z.aware && z.ht > 0 && sim.nav.clearLine(z.x, z.z, z.hx, z.hz)) { gx = z.hx - z.x; gz = z.hz - z.z; go = true; speed *= 0.75; } // go and see what that was
   else if (field?.valid && c >= 0) {
     const n = sim.nav.next(field, c);
     if (n >= 0) {
@@ -397,8 +409,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       }
     }
   }
-  if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = tx - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
-  if (!go && !z.aware) { // Wander
+  if (!go && !dog && z.aware && p && (z.horde || z.sees) && d > 3) { gx = tx - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
+  if (!go && !dog && !z.aware) { // Wander
     z.wanderT -= dt;
     if (z.type === 'crawler' && z.alert <= 0) z.wanderYaw = 99; // lies in wait
     else if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 ? 99 : r.range(-3.1, 3.1); }

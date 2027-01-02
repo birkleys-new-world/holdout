@@ -26,6 +26,7 @@ import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballist
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { newStory, placeStory, type Story } from './story.ts';
 import { placeSide } from './side.ts';
+import { placeDog } from './dog.ts';
 import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Tracks } from './tracks.ts';
 import { Builds, type Built } from './builds.ts';
@@ -242,7 +243,7 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
-    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); }
+    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); placeDog(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); }
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
@@ -265,7 +266,7 @@ export class Sim {
     this.stream.index(from, { x0: i * TILE - TILE / 2, z0: j * TILE - TILE / 2, x1: i * TILE + TILE / 2, z1: j * TILE + TILE / 2 });
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
-    placeSide(this, i, j, tilePois, t.c, t.c1);
+    placeSide(this, i, j, tilePois, t.c, t.c1); placeDog(this, i, j, tilePois, t.c, t.c1);
     this.raise(t, m.buildings); this.atlas.tile(t, tilePois);
     return t;
   }
@@ -791,7 +792,7 @@ export class Sim {
       if (this.tick % 30 === 7) this.nav.compute(this.noiseField, this.noiseAt.x, this.noiseAt.z);
       this.noiseAt.t -= dt; if (this.noiseAt.t <= 0) this.noiseAt = null;
     }
-    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) this.wild.update(dt); this.tracks.update(this, dt);
+    this.wrecks.update(dt); updateFurniture(this, dt); this.fire.update(dt); this.plants.update(); updateZombies(this, dt); if (this.auth) { this.wild.update(dt); this.dogs.update(dt); } this.tracks.update(this, dt);
 
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];
