@@ -27,7 +27,7 @@ test('a radio tells you of one, a second go takes it, and then it is quiet for d
   const { sim, p, M, run, go, log } = world(4, 1), r = sim.radios[0]; go(r.x, r.z + 1); run(0.5); const n = sim.map.pois.map(q => q.known); const tap = () => { run(0.1, { use: true, ax: r.x, az: r.z }); run(3, { ax: r.x, az: r.z }); };
   sim.story.notes.length = sim.story.extra.length = 0; run(0.1, { ax: r.x, az: r.z }); assert.equal(p.interact?.kind, 'radio'); tap(); assert.ok(M.offer && !M.cur, 'heard'); assert.equal(MISSIONS[M.offer!.kind].from, 1, 'only easy ones on the first day'); const o = M.offer!; assert.ok(Math.hypot(o.x - r.x, o.z - r.z) > 80, 'some way off');
   assert.deepEqual(sim.map.pois.map(q => q.known), n, 'nothing on the map yet'); tap(); assert.equal(M.cur, o); assert.ok(sim.map.pois[o.poi].known); tap(); assert.equal(M.cur, o, 'listening again only repeats it');
-  M.drop(); tap(); assert.ok(!M.cur && !M.offer); assert.ok(log.some(e => e.t === 'msg' && /static/.test(e.text))); sim.day += MISSION.gap; tap(); assert.ok(M.offer, 'something new'); sim.startNight(); assert.ok(!M.offer, 'gone by night'); assert.ok(!M.debt, 'and no harm done');
+  M.drop(); tap(); assert.ok(!M.cur && !M.offer); assert.ok(log.some(e => e.t === 'msg' && /static/.test(e.text))); sim.day += MISSION.gap; tap(); assert.ok(M.offer, 'something new'); sim.startNight(); assert.ok(!M.offer, 'gone by night');
 });
 
 test('every kind finds a sensible place in many worlds, always the same one, and world layouts stay put', () => {
@@ -39,7 +39,7 @@ test('every kind finds a sensible place in many worlds, always the same one, and
 
 test('the strongbox: an alarm, a crowd, work that is never lost, and a box of loot', () => {
   const { sim, p, M, run, go, force, banners } = world(), m = force('strongbox'); go(m.x + 1.2, m.z); assert.equal(p.interact?.kind, 'task'); assert.ok(!sim.nav.isOpen(m.x, m.z), 'it stands in the way');
-  run(6.5, { use: true, ax: m.x, az: m.z }); assert.ok(m.t >= 5 && m.t < 8, `${m.t}`); assert.ok(m.on); const t = m.t; run(1); assert.equal(m.t, t); assert.ok(sim.zombies.filter(z => z.horde).length > 4, 'they are coming');
+  run(6.5, { use: true, ax: m.x, az: m.z }); assert.ok(m.t >= 5 && m.t < 8, `${m.t}`); assert.ok(m.on); const t = m.t; run(1); assert.equal(m.t, t); assert.ok(sim.stream.coming(m.x, m.z) > 4, 'they are coming');
   run(17, { use: true, ax: m.x, az: m.z }); assert.ok(!M.cur); assert.ok(banners().includes(MISSIONS.strongbox.done)); const c = sim.containers.find(c => c.kind === 'ammobox' && c.x === m.x && c.z === m.z)!; assert.ok(c.items.length >= 4); assert.ok(!sim.stream.at(m.x, m.z).solids.some(s => s.look === 'mission'), 'the shell is gone');
 });
 
@@ -50,7 +50,7 @@ test('the medicine: slow in your arms, quicker by car, lost if the car burns', (
   const c = sim.cars[0], G = sim.garage, at = sim.findSpot(m.x, m.z, 20, 30)!; G.bring(c, at.x, at.z, 0); G.mend(c, 'good'); sim.teleport(p, at.x + 1.6, at.z); m.by = p.id; run(0.1); assert.equal((p.interact as any)?.k?.act, 'load'); run(1.7, { use: true }); assert.equal(m.car, c.id); run(0.2);
   assert.equal(M.cur, m); c.battery = false; run(0.1); assert.equal(M.task(p)?.act, 'unload', 'out again when it breaks down'); G.mend(c, 'good');
   G.bring(c, r.x + 10, r.z, 0); run(0.2); assert.ok(!M.cur, 'delivered'); assert.ok(sim.drop, 'a plane comes'); run(25); const box = sim.containers.find(b => b.kind === 'airdrop')!; assert.ok(box.items.some(i => i.id === 'medkit') && box.items.some(i => i.id === 'pills'));
-  const w = world(), n = w.force('haul'), k = w.sim.cars[1]; n.car = k.id; w.sim.wrecks.blow(w.sim.tanks[k.tank], k.x + 3, k.z, 1); w.run(0.2); assert.ok(!w.M.cur, 'gone with the car'); assert.ok(!w.M.debt, 'an easy one, early on: nothing worse');
+  const w = world(), n = w.force('haul'), k = w.sim.cars[1]; n.car = k.id; w.sim.wrecks.blow(w.sim.tanks[k.tank], k.x + 3, k.z, 1); w.run(0.2); assert.ok(!w.M.cur, 'gone with the car');
 });
 
 test('the relay: hold it, and leaving it costs you the job', () => {
@@ -58,27 +58,27 @@ test('the relay: hold it, and leaving it costs you the job', () => {
   const w = world(), k = w.force('relay'); k.on = true; w.go(k.x + 60, k.z); w.run(MISSION.alone + 1); assert.ok(!w.M.cur); assert.ok(!w.sim.drop);
 });
 
-test('the nest: only those near it count, and there are always enough', () => {
+test('the nest: only those near it count, the ones near by come to fill it, and an empty one is clear', () => {
   const { sim, M, run, go, force } = world(), m = force('nest'), dir = new Vector3(0, 0, 1); go(m.x, m.z); run(1); const kill = () => { for (const z of [...sim.zombies]) damageZombie(sim, z, 0, 9999, dir, 10, false); };
   const n = sim.zombies.length; assert.ok(n >= m.need, `${n} there`); const f = spawnZombie(sim, 'walker', m.x + 60, m.z, false); damageZombie(sim, f, 0, 9999, dir, 10, false); assert.equal(m.t, 0); sim.zombies.slice(0, 5).forEach(z => damageZombie(sim, z, 0, 9999, dir, 10, false)); assert.equal(m.t, 5);
-  for (const z of [...sim.zombies]) sim.removeZombie(z); for (let i = 0; i < 60 && M.cur; i++) { run(1.6); kill(); } assert.ok(!M.cur, 'stragglers make up for it'); assert.ok(sim.containers.some(c => c.kind === 'duffel' && Math.hypot(c.x - m.x, c.z - m.z) < 3 && c.items.length > 4));
+  for (const z of [...sim.zombies]) sim.removeZombie(z); for (const c of sim.stream.chunks.values()) c.pop = []; for (let i = 0, k = 0; i < 400 && k < 3; i++) { const a = i * 0.7, x = m.x + Math.sin(a) * 75, z = m.z + Math.cos(a) * 75; if (sim.nav.isOpen(x, z) && !sim.indoors(x, z)) { sim.stream.addPop(x, z, 'walker'); k++; } }
+  for (let i = 0; i < 150 && M.cur; i++) { run(1.6); kill(); } assert.ok(m.t > 5, 'stragglers came'); assert.ok(!M.cur, 'and then there was nobody left'); assert.ok(sim.containers.some(c => c.kind === 'duffel' && Math.hypot(c.x - m.x, c.z - m.z) < 3 && c.items.length > 4));
 });
 
-test('the siren: shut it off for a gun locker, or it brings brutes to your walls', () => {
+test('the siren: shut it off for a gun locker; too late costs you that and nothing else', () => {
   const { sim, M, run, go, force } = world(), m = force('siren'); if (m.wall) go(m.x + Math.sin(m.yaw), m.z + Math.cos(m.yaw)); else go(m.x + 1.2, m.z); run(9.5, { use: true, ax: m.x, az: m.z }); assert.ok(!M.cur); const c = sim.containers.find(c => c.kind === 'gunlocker' && Math.hypot(c.x - m.x, c.z - m.z) < 3.5)!; assert.ok(c.items.length > 4);
-  const w = world(4, 6); w.force('siren'); w.sim.special = null; w.sim.startNight(); assert.ok(w.M.cur, 'not due yet'); w.sim.startDay(); w.sim.special = null; w.sim.startNight(); assert.ok(!w.M.cur); assert.equal(w.sim.special, 'siege'); assert.ok(!w.M.debt, 'paid');
+  const w = world(4, 6); w.force('siren'); w.sim.startNight(); assert.ok(w.M.cur, 'not due yet'); w.sim.startDay(); const all = w.sim.stream.total(); w.sim.startNight(); assert.ok(!w.M.cur); assert.equal(w.sim.stream.total(), all, 'nobody new'); w.run(0.1); assert.ok(w.log.some(e => e.t === 'banner' && e.small === MISSIONS.siren.lost));
 });
 
-test('the Butcher: keeps its wounds, cannot be stabbed from behind, and comes for you if you let it live', () => {
+test('the Butcher: keeps its wounds, cannot be stabbed from behind, and stays in the world if you let it live', () => {
   const { sim, p, M, run, go, force } = world(), m = force('butcher'), dir = new Vector3(0, 0, 1); go(m.x + 6, m.z); run(1); const him = () => sim.zombies.find(z => z.type === 'butcher'); assert.ok(him(), 'there he is'); damageZombie(sim, him()!, 1, 800, dir, 0, false); run(1); assert.equal(m.hp, him()!.hp);
   p.melee = makeItem('axe'); const z = him()!; go(z.x - Math.sin(z.yaw) * 1.2, z.z - Math.cos(z.yaw) * 1.2); z.aware = false; run(0.1, { ax: z.x, az: z.z }); assert.ok(!p.canTD);
   go(m.x + 200, m.z); run(1); assert.ok(!him()); go(m.x + 6, m.z); run(1.5); assert.ok(him() && him()!.hp < 1600, 'still hurt'); const at = him()!; damageZombie(sim, at, 1, 99999, dir, 0, false); assert.ok(!M.cur); assert.ok(sim.containers.some(c => c.kind === 'duffel' && Math.hypot(c.x - at.x, c.z - at.z) < 2));
-  const w = world(); w.force('butcher'); w.sim.startNight(); w.sim.startDay(); w.sim.startNight(); assert.equal(w.sim.toSpawn.filter(k => k === 'butcher').length, 1); assert.ok(w.M.next > 5);
+  const w = world(); w.force('butcher'); w.sim.startNight(); w.sim.startDay(); w.sim.startNight(); assert.ok(!w.M.cur); const there = () => w.sim.zombies.filter(z => z.type === 'butcher').length + [...w.sim.stream.chunks.values()].flatMap(c => c.pop).filter(q => q.type === 'butcher').length; assert.equal(there(), 1); assert.ok(w.M.force('butcher')); assert.equal(there(), 1, 'the same one again'); assert.ok(w.M.next > 5);
 });
 
-test('late on, failing an easy one brings a bigger night, and it says so', () => {
-  const size = (fail: boolean) => { const w = world(4, 8); w.sim.special = null; if (fail) { w.force('strongbox').due = 8; } w.sim.startNight(); return { n: w.sim.toSpawn.length, w }; };
-  const a = size(false), b = size(true); assert.ok(b.n > a.n * 1.25, `${a.n} ${b.n}`); b.w.run(0.1); assert.ok(b.w.log.some(e => e.t === 'banner' && /more of them tonight/.test(e.small)));
+test('failing never changes the night', () => {
+  for (const k of KINDS) { const w = world(4, 8), m = w.force(k), n = w.sim.stream.total(); w.M.fail(); assert.ok(!w.M.cur); w.sim.startNight(); assert.equal(w.sim.stream.total(), n, k); assert.equal(w.sim.phaseT, w.sim.phaseLen); void m; }
 });
 
 test('rewards are good but not a flood', () => {

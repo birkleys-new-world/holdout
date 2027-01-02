@@ -75,7 +75,7 @@ test('burning bodies: zombies keep coming alight and spread it, players put it o
 test('beating it out by hand, and rain', () => {
   const { sim, p, s, run, F } = yard(true); sim.dev.god = true;
   F.catch(cellAt(s.x, s.z + 1.3), 0, 1); assert.equal(F.flames.size, 1); run(0.05); assert.equal(p.interact?.kind, 'flame'); run(0.8, { use: true }); assert.equal(F.flames.size, 0, 'one swing for grass'); assert.ok(!F.catch(cellAt(s.x, s.z + 1.3)), 'damp for a while');
-  F.splash(s.x, s.z + 9); run(1); const n = F.flames.size; sim.special = 'storm'; sim.phase = 'night'; sim.phaseT = 1e6; sim.toSpawn = []; sim.pulse = sim.pulses; assert.ok(sim.force('storm') > 0.9);
+  F.splash(s.x, s.z + 9); run(1); const n = F.flames.size; sim.setWeather('storm'); assert.ok(sim.air(s.x, s.z).rain > 0.9);
   run(3.5); assert.ok(F.flames.size < n / 4, `${n} to ${F.flames.size}`);
 });
 test('fuel goes up: barrels and running generators', () => {

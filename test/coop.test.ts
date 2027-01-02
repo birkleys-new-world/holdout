@@ -229,8 +229,8 @@ test('the run ends when the last one standing falls', () => {
   net.room.message(a.seat, { t: 'start', seed: 5 }); net.run(1.5); assert.ok(a.rep.sim.map.seed === 5 && b.rep.me.alive);
 });
 
-test('four players in a horde night: server time and bandwidth', () => {
-  const { net, bots, sim } = game(4, 5, 5); field(net, 1.5); sim.dev.god = true; sim.day = 6; sim.startNight(); sim.phaseT = 200; sim.dev.clock = 1;
+test('four players in a crowd at night: server time and bandwidth', () => {
+  const { net, bots, sim } = game(4, 5, 5); field(net, 1.5); sim.dev.god = true; sim.day = 6; sim.startNight(); sim.phaseT = 200; sim.dev.clock = 1; const at = net.real(bots[0]); for (let i = 0; i < 90; i++) { const s = sim.findSpot(at.x, at.z, 26, 42); if (s) spawnZombie(sim, i % 5 ? 'walker' : 'runner', s.x, s.z, true); }
   bots.forEach((b, i) => { const p = net.real(b); p.guns[0] = makeGun('carbine'); p.cur = 0; let f = i * 20; sim.dev.ammo = true; b.input = p => { const z = b.rep.sim.zombies[i]; return { ax: z?.x ?? p.x, az: z?.z ?? p.z + 5, fire: f++ % 40 < 12, reload: f % 300 === 0, mx: Math.sin(f / 50) }; }; });
   net.run(20); net.ms = net.worst = 0; for (const b of bots) b.bytes = 0; const t = performance.now(); net.run(10); const all = performance.now() - t;
   const kb = bots.map(b => b.bytes / 10240), n = sim.zombies.length;
@@ -259,12 +259,11 @@ test('endless map: the server builds new tiles in step with every client, and a 
   }
 });
 
-test('everyone knows tonight, hears the thunder, and dev speed does not upset prediction', () => {
+test('everyone has the same night and storm, hears the thunder, and dev speed does not upset prediction', () => {
   const { net, bots: [a, b], sim } = game(2); field(net); sim.dev.god = true;
-  a.input = { cmds: [{ c: 'dev', op: 'special', a: 'storm' }] }; net.run(1 / 60); a.input = { cmds: [{ c: 'dev', op: 'speed', a: 2 }] }; net.run(1 / 60); a.input = {}; net.run(1);
+  a.input = { cmds: [{ c: 'dev', op: 'weather', a: 'storm' }] }; net.run(1 / 60); a.input = { cmds: [{ c: 'dev', op: 'speed', a: 2 }] }; net.run(1 / 60); a.input = {}; net.run(1);
   const c = net.join('Cy'); net.run(1.5); // joins late
-  for (const q of [a, b, c]) { assert.equal(q.rep.sim.special, 'storm'); assert.ok(q.rep.sim.told); assert.equal(q.rep.sim.dev.speed, 2); }
-  assert.ok(b.events.some(e => e.t === 'banner' && e.big.startsWith('Radio:')));
+  for (const q of [a, b, c]) { assert.equal(q.rep.sim.dev.weather, 'storm'); assert.equal(q.rep.sim.dev.speed, 2); }
   const p = net.real(b), z = p.z; b.input = { mz: 1 }; net.run(1.5); b.input = {}; net.run(1.5); assert.ok(p.z - z > 6); assert.ok(Math.hypot(b.rep.me.x - p.x, b.rep.me.z - p.z) < 0.1);
-  sim.dev.clock = 1; sim.startNight(); sim.toSpawn = Array(300).fill('walker'); (sim as any).spawnT = 1e9; net.run(8); assert.ok(b.events.some(e => e.t === 'bolt')); assert.equal(b.rep.sim.force('storm'), 1);
+  sim.dev.clock = 1; sim.startNight(); net.run(25); assert.ok(b.events.some(e => e.t === 'bolt')); assert.equal(b.rep.sim.phase, 'night'); assert.equal(sim.nightPower, 1); assert.equal(b.rep.sim.nightPower, 1); assert.ok(!net.real(c).light, 'no torch switched on for you');
 });

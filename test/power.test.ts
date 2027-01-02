@@ -63,7 +63,7 @@ test('a running generator draws wanderers and gets smashed; a silent one is left
     const z = spawnZombie(sim, 'walker', s.x - 9, s.z + 3, false); z.yaw = 0; run(40); return { gone: BUILDS.generator.hp - g.hp, d: Math.hypot(z.x - g.x, z.z - g.z) };
   };
   const loud = night(true), still = night(false); assert.ok(loud.gone > 50, `damage ${loud.gone}, ${loud.d.toFixed(1)} m away`); assert.equal(still.gone, 0);
-  const spotted = (lit: boolean) => { const { sim, p, run, s } = yard(); sim.phase = 'night'; sim.toSpawn = []; sim.phaseT = 1e6; sim.toSpawn = ['walker']; (sim as any).spawnT = 1e9; if (lit) { fuelled(sim, s.x - 4, s.z - 3, 200); sim.builds.add('flood', s.x, s.z - 3, 0); } const z = spawnZombie(sim, 'walker', s.x + 1, s.z + 14.5, false); z.yaw = Math.PI; z.speed = 0; p.light = false; run(8); return z.aware; }; // it takes them a moment to make you out
+  const spotted = (lit: boolean) => { const { sim, p, run, s } = yard(); sim.phase = 'night'; sim.phaseT = 1e6; if (lit) { fuelled(sim, s.x - 4, s.z - 3, 200); sim.builds.add('flood', s.x, s.z - 3, 0); } const z = spawnZombie(sim, 'walker', s.x + 1, s.z + 14.5, false); z.yaw = Math.PI; z.speed = 0; p.light = false; run(8); return z.aware; }; // it takes them a moment to make you out
   assert.ok(spotted(true)); assert.ok(!spotted(false));
 });
 
