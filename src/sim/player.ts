@@ -15,7 +15,7 @@ import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
 import { depthAt, speedIn, splashNoise, WADE } from './water.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
-import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
+import { cellAt, cellX, cellZ, MAX_BOARDS, lockOf, opensWith, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
 import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
@@ -147,6 +147,7 @@ export function pickUp(sim: Sim, p: Player, it: Item): boolean {
   else if (VESTS[it.id] && !p.vest) { p.vest = it; snd(sim, p, 'loot'); return true; }
   else if (MELEE[it.id] && !p.melee) { p.melee = it; snd(sim, p, 'loot'); return true; }
   const all = carry(p, it);
+  if (all && it.id === 'flatkey') sim.heardOfKey(it);
   if (all) snd(sim, p, 'click'); else say(sim, p, 'Too heavy to carry');
   return all;
 }
@@ -854,9 +855,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     else if (it.kind === 'door') {
       const d = it.d;
       if (d.lock === 1 && !d.braces && d.target === 0) {
-        if (tap && countOf(p.inv, 'keys')) decide(sim, () => { if (!sim.st.unlock(d)) return; snd(sim, p, 'rack'); say(sim, p, 'One of the keys fits'); sim.st.toggleDoor(d, p.x, p.z); });
-        else if (tap) { snd(sim, p, 'click'); sim.noise(p.x, p.z, 4); say(sim, p, 'Locked. Hold E to force it, or find a key'); }
-        else if (held) { p.action = { kind: 'force', t: 0, dur: (d.mat === 'metal' ? 5 : 2.6) * (countOf(p.inv, 'axe') ? 0.5 : 1), d }; if (first) snd(sim, p, 'shove'); }
+        const key = opensWith(p.inv, d);
+        if (tap && key) decide(sim, () => { if (!sim.st.unlock(d)) return; snd(sim, p, 'rack'); say(sim, p, key === 'own' ? 'The key turns' : 'One of the keys fits'); sim.st.toggleDoor(d, p.x, p.z); });
+        else if (tap) { snd(sim, p, 'click'); sim.noise(p.x, p.z, 4); say(sim, p, d.flat?.own && countOf(p.inv, 'keys') ? 'None of the caretaker’s keys fit: this one had the lock changed' : 'Locked. Hold E to force it, or find a key'); }
+        else if (held) { p.action = { kind: 'force', t: 0, dur: lockOf(d).time * (countOf(p.inv, 'axe') ? 0.5 : 1), d }; if (first) snd(sim, p, 'shove'); }
       } else if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
       else if (tap) p.action = { kind: 'pry', t: 0, dur: 0.9, d };
       else if (held && d.target === 0 && d.braces < MAX_BOARDS && planks) p.action = { kind: 'brace', t: 0, dur: 0.8, d };
@@ -939,6 +941,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.action) {
     const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
+    if (a.kind === 'force' && inp.use) { const l = lockOf(a.d!); if (l.every && Math.floor((a.t + dt) / l.every) > Math.floor(a.t / l.every)) { sim.emit({ t: 'bash', x: a.d!.hx, z: a.d!.hz, mat: a.d!.mat }); sim.noise(p.x, p.z, l.heard); } } // a strong door is heard the whole time
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
@@ -951,7 +954,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
         case 'treat': { const c = a.note as Care; if (c in CARE && spend(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
-        case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, 17); sim.st.toggleDoor(d, p.x, p.z); } break;
+        case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, lockOf(d).heard); sim.st.toggleDoor(d, p.x, p.z); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'repair': if (a.d ? sim.st.repairDoor(a.d) : sim.st.repairBoard(a.w!)) nailed(); break;
         case 'pry': { const got = a.d ? sim.st.unbrace(a.d) : sim.st.pryBoard(a.w!); if (got) { give(got > 1 ? [makeItem('plank'), makeItem('plate')] : [makeItem('plank')]); snd(sim, p, 'click'); } break; }

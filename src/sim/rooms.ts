@@ -14,6 +14,7 @@ type Bit = ContainerKind | PropKind | '*crate';
 export type Role = 'living' | 'kitchen' | 'bedroom' | 'bath' | 'storage' | 'study' | 'cabin' | 'shop' | 'stock' | 'office' | 'armory' | 'lockers' | 'cells' | 'waiting' | 'ward' | 'pharmacy' | 'warehouse' | 'garage' | 'barn' | 'barracks' | 'stash'
   | 'hall' | 'stairs' | 'changing' | 'reception' | 'er' | 'exam' | 'scan' | 'surgery' | 'icu' | 'beds' | 'station' | 'lab' | 'dispensary' | 'morgue' | 'wc' | 'laundry' | 'canteen'
   | 'corridor' | 'lobby' | 'caretaker' | 'bikes' | 'entry' | 'bedsit' | 'bare' | 'hoard' | 'greenery' | 'drinkers' | 'music' | 'workshop' | 'nursery' | 'holdout'
+  | 'vault' | 'nursehome' | 'blockclinic'
   | 'schoolhall' | 'schoollobby' | 'classroom' | 'science' | 'library' | 'assembly' | 'lunchroom' | 'bigkitchen' | 'nurse' | 'principal' | 'shelter'
   | 'bays' | 'gear' | 'mechanics' | 'dispatch' | 'foyer' | 'bunks' | 'lounge' | 'landing' | 'chief' | 'rooftop'
   | 'mallhall' | 'mallentry' | 'market' | 'diy' | 'depart' | 'clothes' | 'electronics' | 'bookshop' | 'jeweller' | 'chemist' | 'cafe' | 'toyshop' | 'furnish' | 'sports' | 'hunting' | 'gym' | 'arcade' | 'foodcourt' | 'cinema' | 'cinemahall' | 'security';
@@ -219,6 +220,10 @@ export class Furnisher {
       case 'workshop': this.row(q, ['toolbox', 'shelf'], 1); { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.4); } if (maybe(0.5)) this.each(q, 'bike'); this.loose(q, '*crate', 2); if (maybe(0.5)) this.each(q, 'crate'); break;
       case 'nursery': this.each(q, 'cot', 'dresser'); if (maybe(0.5)) this.first(q, ['bed']); if (maybe(0.5)) this.free(q, 'pram', 1); if (maybe(0.5)) this.each(q, 'bookcase'); break;
       case 'holdout': this.each(q, 'gunlocker', 'ammobox', 'duffel', 'medcab'); this.free(q, 'mattress', 0.3); this.each(q, 'crate'); this.loose(q, '*crate', 2); if (maybe(0.5)) this.table(q, 1); break;
+      // the flats worth a key: a gun collector's or an officer's strongroom, a nurse's or doctor's bedroom, and the block's own clinic
+      case 'vault': this.row(q, ['gunlocker', 'gunlocker', 'gunlocker'], 1); this.each(q, 'gunlocker', 'ammobox', 'ammobox'); if (maybe(0.5)) this.each(q, 'duffel'); break;
+      case 'nursehome': this.first(q, ['bed', 'nightstand'], ['bed']); this.row(q, ['medcab', 'medshelf'], 1); this.each(q, 'medcab', 'medshelf'); if (maybe(0.5)) this.each(q, 'wardrobe'); break;
+      case 'blockclinic': this.first(q, ['hbed']); this.row(q, ['medshelf', 'medcab'], 1); this.each(q, 'medcab', 'basin'); { const d = this.row(q, ['desk']); if (d) this.by(q, 'chair', d[0], 0, 0.62, Math.PI, 0.5); } if (maybe(0.5)) this.each(q, 'medcart'); break;
       // --- mall
       case 'mallhall': this.h.tile?.({ x0: q.x0 - 1, z0: q.z0 - 1, x1: q.x1 + 1, z1: q.z1 + 1 }); for (let i = Math.floor(area / 25); i > 0; i--) { const k = r.next(); if (k < 0.24) this.free(q, 'planter'); else if (k < 0.5) this.free(q, 'mallbench'); else if (k < 0.62) this.row(q, ['bin']); else if (k < 0.7) this.free(q, 'kiosk'); else if (k < 0.78) this.row(q, ['vending', 'vending'], 1); else if (k < 0.9) this.free(q, 'trolley', 3); else this.free(q, 'mannequin', 3); } break;
       case 'mallentry': this.h.tile?.({ x0: q.x0 - 1, z0: q.z0 - 1, x1: q.x1 + 1, z1: q.z1 + 1 }); this.row(q, ['vending', 'vending'], 1); this.row(q, ['mallbench'], 1); this.row(q, ['mallbench'], 1); this.each(q, 'planter', 'planter', 'bin', 'bin'); this.loose(q, 'trolley', 4); this.free(q, 'counter'); break;

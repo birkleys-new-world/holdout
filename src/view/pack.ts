@@ -26,8 +26,8 @@ export const NOTE: Record<ItemId, string> = {
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
-  keys: 'Opens every locked flat, quietly.',
-  flatkey: 'Opens one flat. Read the tag.',
+  keys: 'Opens locked flats quietly, unless somebody changed the lock.',
+  flatkey: 'Opens that one door, quietly.',
   valMag: 'For the VSS.',
   surgkit: 'Does all a medkit does, faster and to full health, three times over.', antibiotics: 'Heals you slowly for four minutes.', morphine: 'Eight minutes with next to no pain. Far stronger than pills.',
   battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',
@@ -118,7 +118,7 @@ export function packInfo(sim: Sim, p: Player, o: Over | null) {
     case 'mine': case 'take': {
       const i = (o.act === 'mine' ? p.inv : box?.items ?? []).find(q => q.uid === Number(o.uid)); if (!i) return idle;
       const s = sectionOf(i.id), use = s === 'med' ? 'Use' : s === 'att' ? 'Fit to a gun' : s === 'gear' ? i.gun ? 'Equip' : MELEE[i.id] ? 'Swap to it' : 'Wear' : isPlaceable(i.id) ? 'Place' : '';
-      const note = i.gun ? `${about(i.gun)} ${loaded(i.gun)} ${dirty(i.gun)}` : i.rounds !== undefined ? `${i.rounds} of ${magCap(i.id)} rounds. ${NOTE[i.id]}` : MELEE[i.id] ? `${MELEE[i.id]!.dmg} damage. ${NOTE[i.id]}` : VESTS[i.id] ? `Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : NOTE[i.id];
+      const note = i.tag ? `The tag says “${i.tag}”. ${NOTE[i.id]}` : i.gun ? `${about(i.gun)} ${loaded(i.gun)} ${dirty(i.gun)}` : i.rounds !== undefined ? `${i.rounds} of ${magCap(i.id)} rounds. ${NOTE[i.id]}` : MELEE[i.id] ? `${MELEE[i.id]!.dmg} damage. ${NOTE[i.id]}` : VESTS[i.id] ? `Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : NOTE[i.id];
       const keys: [string, string][] = o.act === 'take' ? [['Click', 'Take']] : [...(put ? [['Click', put]] : use ? [['Click', use]] : []) as [string, string][], ...(put && use && use !== 'Place' ? [['Shift', use]] : []) as [string, string][], ['Right click', 'Drop']];
       return line(icon(i), itemName(i), `${note} ${kgs(itemKg(i))}.`, keys);
     }

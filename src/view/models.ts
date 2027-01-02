@@ -323,7 +323,7 @@ const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
   pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22), akMag: magGeo(0.08, 0.25), pistolMagX: magGeo(0.05, 0.24), akMagX: magGeo(0.09, 0.34),
   smgMagX: () => new Kit().cyl(0.09, 0.09, 0.05, 0, 0.03, 0, 0x3a3d40, 0, 0, 0, 16).box(0.05, 0.04, 0.1, 0, 0.03, 0.1, 0x2c2f31).build(), rifleMagX: () => new Kit().cyl(0.11, 0.11, 0.07, 0, 0.04, 0, 0x2f3234, 0, 0, 0, 16).box(0.07, 0.05, 0.12, 0, 0.04, 0.13, 0x3a3d40).build(),
   valMag: () => new Kit().box(0.032, 0.04, 0.17, 0, 0.02, -0.01, 0x25272a).box(0.032, 0.04, 0.06, 0, 0.02, 0.095, 0x25272a, 0, 0.22).box(0.022, 0.03, 0.03, 0, 0.03, -0.1, 0xc39a45).build(),
-  flatkey: () => new Kit().box(0.03, 0.01, 0.09, 0, 0.005, 0, 0xb8ad80).build(),
+  flatkey: () => new Kit().ring(0.026, 0.006, 0, 0.012, -0.05, 0xb39a4e, Math.PI / 2).box(0.012, 0.008, 0.08, 0, 0.012, 0.015, 0xb39a4e).box(0.022, 0.008, 0.012, 0.014, 0.012, 0.045, 0xb39a4e).box(0.018, 0.008, 0.01, 0.012, 0.012, 0.02, 0xb39a4e).box(0.006, 0.004, 0.05, -0.035, 0.008, -0.075, 0x6d6a60, 0, 0.6).box(0.055, 0.008, 0.035, -0.06, 0.006, -0.1, 0xd9cfae, 0, 0.6).build(),
   // A surgeon's roll, open: green canvas, steel instruments in their loops, a white cross on the flap.
   surgkit: () => { const k = new Kit().round(0.36, 0.05, 0.22, 0.02, 0, 0.025, 0, 0x2f5c49).box(0.34, 0.012, 0.09, 0, 0.056, -0.06, 0x3f6b54).box(0.07, 0.004, 0.022, 0, 0.065, -0.06, 0xeeeeea).box(0.022, 0.004, 0.07, 0, 0.065, -0.06, 0xeeeeea).box(0.32, 0.006, 0.012, 0, 0.066, 0.045, 0x1f3d31); for (let i = 0; i < 6; i++) k.cyl(0.006, 0.006, 0.11, -0.125 + i * 0.05, 0.062, 0.045, 0xb9bcb8, Math.PI / 2, 0, 0, 6); return k.build(); },
   // A blister strip on its box.
