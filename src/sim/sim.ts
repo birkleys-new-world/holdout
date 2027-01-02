@@ -17,6 +17,7 @@ import { Stream, type StoredProp } from './stream.ts';
 import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
 import { Missions, MISSION } from './missions.ts';
+import { Quests } from './quests.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
@@ -206,7 +207,7 @@ export class Sim {
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
-  missions = new Missions(this); plants = new Plants(this); wild!: Wildlife;
+  missions = new Missions(this); quests = new Quests(this); plants = new Plants(this); wild!: Wildlife;
   /** Footprints and drips of blood, laid by each copy of the game for itself (tracks.ts). */
   tracks = new Tracks();
   /** Markers, Xs and hints on the squad's map. */

@@ -8,6 +8,7 @@ import type { Container, PropKind, Sim } from './sim.ts';
 import { flat, level, STOREY } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 import { damageZombie, type Zombie } from './zombies.ts';
+import type { SideId } from './quests.ts';
 
 export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood' | 'rope';
 export type PlaceKind = BuildKind | 'benchkit';
@@ -44,7 +45,7 @@ export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time:
 };
 export const isPlaceable = (id: ItemId): id is PlaceKind => id in BUILDS;
 
-export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note: string }[] = [
+export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note: string; /** known only once this side quest is done */ quest?: SideId }[] = [
   { id: 'benchkit', n: 1, cost: { plank: 4, nails: 8 }, bench: false, note: 'Put it in a house to make that your base' },
   { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, note: 'Stops bleeding' },
   { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, note: 'Fixes a broken arm or leg' },
@@ -58,6 +59,8 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'generator', n: 1, cost: { scrap: 12, nails: 10 }, bench: true, note: 'Runs 4 floodlights. Loud, needs fuel' },
   { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, note: 'Lights up the ground, needs power' },
 ];
+/** The ones the squad knows how to make. */
+export const recipesFor = (sim: Sim) => RECIPES.filter(r => !r.quest || sim.quests.side[r.quest].done);
 export const WALL_COST: Bill = { plank: 2, nails: 4 };
 /** Barricading a staircase, and building a broken one again. */
 export const BAR_COST: Bill = { plank: 4, nails: 8 }, STAIR_COST: Bill = { plank: 6, nails: 12 };
