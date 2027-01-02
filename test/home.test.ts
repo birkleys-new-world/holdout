@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { yard } from './yard.ts';
 import { holds, missing, roomIn, storesAt, tierAt, whyNotCraft } from '../src/sim/base.ts';
+import { SLEEP } from '../src/sim/config.ts';
+import { lieDown } from '../src/sim/sleep.ts';
 import { whyNot } from '../src/sim/builds.ts';
 import { countOf, makeGun, makeItem, stash, weightOf, type Item, type ItemId, type StoreKind } from '../src/sim/items.ts';
 import { emptyInput, type Cmd } from '../src/sim/player.ts';
@@ -87,7 +89,7 @@ test('a loadout is saved and put back on: nothing made or lost, and what is miss
   assert.deepEqual(tally(), before); assert.ok(said(/Close work on/));
   // Some of it gone: told so, and the rest still goes on.
   p.guns[0] = null; p.inv = []; for (const c of sim.containers) c.items = c.items.filter(i => i.gun?.def.id !== 'shotgun' && i.id !== 'shells'); stash(rack.items, makeItem('shells', 5));
-  assert.deepEqual(missing(sim, p, p.kits[1]!), ['Shotgun', '15 × Shotgun shells', '2 × Bandage'].filter(Boolean) as string[]);
+  assert.deepEqual(missing(sim, p, p.kits[1]!), ['R870 Shotgun', '15 × Shotgun shells', '2 × Bandage'].filter(Boolean) as string[]);
   // A pack too small for it all: the rest stays in the stores.
   reset(); const r2 = box('gunrack', 1.5, 0); box('closet', 2.5, 0); give(['scrap', 20], ['generator', 1], ['plank', 10]); cmd({ c: 'kit', op: 'save', n: 0 });
   r2.items.push(...p.inv); p.inv = []; p.pack = null; p.kits = [{ ...p.kits[0]!, pack: undefined }, null, null]; const was = tally(); log.length = 0;
@@ -133,14 +135,14 @@ test('lamp, generator housing, radio set and the dev buttons', () => {
 });
 
 test('co-op: a client sees the storage put down, what is in it, loadouts and the new builds', () => {
-  const room = new Room('code', 'key'), seats: any[] = [], later: (() => void)[] = []; let rep: Replica | undefined;
+  const room = new Room('code', 'key'), seats: any[] = [], later: (() => void)[] = [], keys = { use: false }; let rep: Replica | undefined;
   const join = (name: string, host: boolean) => {
     const send = (m: any) => room.message(seats[+!host], JSON.parse(JSON.stringify(m)));
     const link: Link = { close() {}, backlog: () => 0, send: d => { if (host) return; if (typeof d !== 'string') { rep?.receive(d); return; } const m: ToClient = JSON.parse(d); if (m.t === 'start') { rep = new Replica(m.seed, m.you, send); later.push(() => send({ t: 'ready' })); } else if (m.t === 'full') rep!.full(m); } };
     seats[+!host] = room.join(link, { t: 'hello', v: PROTOCOL, code: 'code', host: host ? 'key' : undefined, token: name + '-token', name });
     if (host) later.push(() => room.message(seats[0], { t: 'ready' }));
   };
-  const step = (secs: number) => { for (let i = 0; i < secs * 60; i++) { for (const f of later.splice(0)) f(); room.tick(); if (rep?.live) rep.step({ ...emptyInput(), ax: rep.me.x, az: rep.me.z + 5 }); } };
+  const step = (secs: number) => { for (let i = 0; i < secs * 60; i++) { for (const f of later.splice(0)) f(); room.tick(); if (rep?.live) rep.step({ ...emptyInput(), ...keys, ax: rep.me.x, az: rep.me.z + 5 }); } };
   join('Ann', true); join('Bob', false); room.message(seats[0], { t: 'start', seed: 4 }); step(1);
   const host = room.sim!; for (const c of host.stream.chunks.values()) c.pop = []; for (const z of [...host.zombies]) host.removeZombie(z); host.phaseT = 1e6;
   const q = host.players.get(seats[1].id)!, c = host.addContainer('closet', q.x + 1.5, q.z, 0, [makeItem('scrap', 4)]); c.searched = true;
@@ -149,4 +151,18 @@ test('co-op: a client sees the storage put down, what is in it, loadouts and the
   assert.equal(rep!.sim.builds.list.get(b.id)?.kind, 'stretcher'); assert.equal(rep!.me.kits[0]?.name, 'Mine');
   c.items.push(makeItem('cloth', 3)); host.touched.add(c.id); step(0.3); assert.equal(countOf(there.items, 'cloth'), 3);
   host.removeContainer(c); step(0.3); assert.ok(there.gone);
+  // Asleep: the client lies still, sees the clock run faster, and its own key press gets it up again.
+  const bed = host.builds.add('bed', q.x + 2, q.z, 0); step(0.3); q.tired = 30; lieDown(host, q, bed); step(0.6);
+  assert.equal(q.sleep, bed.id); assert.equal(rep!.me.sleep, bed.id); assert.ok(rep!.me.tired > 20); assert.ok(Math.abs(rep!.me.x - bed.x) < 0.1);
+  assert.equal(rep!.sim.rate, SLEEP.some / 2); // one of two
+  keys.use = true; step(0.4); keys.use = false; step(1.5);
+  assert.equal(q.sleep, 0); assert.equal(rep!.me.sleep, 0); assert.equal(rep!.sim.rate, 1); assert.ok(Math.hypot(rep!.me.x - q.x, rep!.me.z - q.z) < 0.2);
+});
+
+test('a bed beside a cupboard can still be slept in, and a shelf you put down holds things', () => {
+  reset(); box('closet', 1.2, 1.2, [makeItem('scrap', 1)]); const u = sim.builds.add('bed', s.x, s.z + 1.4, 0);
+  run(0.1, { ax: u.x, az: u.z }); assert.equal(p.interact?.kind === 'built' && p.interact.u.id, u.id);
+  sim.builds.remove(u); give(['shelving', 1]);
+  run(2, { cmds: [{ c: 'place', uid: p.inv.find(i => i.id === 'shelving')!.uid, x: s.x, z: s.z + 1.5, turn: 0 }] });
+  const c = sim.containers.find(k => k.kind === 'shelving' && !k.gone)!; assert.ok(c, 'a container, not a block'); assert.equal(sim.builds.list.size, 0); assert.ok(roomIn(c) > 50);
 });

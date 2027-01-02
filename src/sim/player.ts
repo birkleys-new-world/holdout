@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
 import { SURGERY, ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, SLEEP, STRIDE, type AttId } from './config.ts';
-import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
+import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId, type StoreKind } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
 import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
@@ -22,7 +22,7 @@ import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.t
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built, type BuildKind } from './builds.ts';
-import { baseCmd, canDress, operate, patientAt, roomIn, store, useRadioSet, type Kit } from './base.ts';
+import { baseCmd, canDress, isStore, operate, patientAt, roomIn, store, useRadioSet, type Kit } from './base.ts';
 import { Missions, MISSION, type Task } from './missions.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
@@ -397,13 +397,16 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
     const l = sim.st.plan.get(cell)!, bar = l.some(b => b.alive), worn = bar && g.s.bars[+g.top].some(c => sim.st.plan.get(c)!.some(b => !b.alive || b.hp < b.maxHp * 0.7)), broken = g.s.gone && !bar;
     if (broken ? !g.top && !g.s.metal : bar || has([p.inv], BAR_COST)) consider(cellX(cell), cellZ(cell), () => ({ kind: 'stairs', s: g.s, cell, bar, worn, broken }), bar || broken ? -0.1 : 0.05);
   }
-  for (const u of sim.builds.list.values()) if (u.kind === 'stretcher' || u.kind === 'radioset') consider(u.x, u.z, () => ({ kind: 'built', u }), 0.1); // things you use
+  for (const u of sim.builds.list.values()) if (u.kind === 'stretcher' || u.kind === 'radioset' || isBed(u)) consider(u.x, u.z, () => ({ kind: 'built', u }), 0.1); // things you use
   const planks = countOf(p.inv, 'plank') > 0;
   for (const w of sim.st.windows) if (Math.abs(w.x - p.x) < 2 && Math.abs(w.z - p.z) < 2) {
     const n = sim.st.boardCount(w);
     if ((n || planks) && sim.st.cells.get(w.cells[0])?.[0]) consider(w.x, w.z, () => ({ kind: 'board', w }), 0.2);
   }
-  if (best) return best;
+  // A friend down beside the stretcher goes straight on to it: surgery gets them up as well.
+  const hit = best as Interact | null;
+  if (hit?.kind === 'revive') for (const u of sim.builds.list.values()) if (u.kind === 'stretcher' && patientAt(sim, p, u) === hit.q && canDress(sim, p, u)) return { kind: 'built', u };
+  if (hit) return hit;
   // Nothing better to do here: mend, pick up or break up what is in front of you.
   for (const u of sim.builds.list.values()) if (u.kind !== 'rope' && Math.abs(u.x - p.x) < 2.5 && Math.abs(u.z - p.z) < 2.5) { // long things: measure to the nearest bit
     const h = BUILDS[u.kind].w * 0.25; consider(u.x + (u.turn ? 0 : clamp(p.x - u.x, -h, h)), u.z + (u.turn ? clamp(p.z - u.z, -h, h) : 0), () => ({ kind: 'built', u }));
@@ -939,9 +942,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       else if (first) say(sim, p, 'Switch it off first');
     } else if (it.kind === 'built' && it.u.kind === 'stretcher') { // tap: pick it up. Hold: surgery, or mend it if nobody needs that
       const u = it.u;
-      if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u };
+      const q = patientAt(sim, p, u);
+      if (tap && !q?.down) p.action = { kind: 'pickup', t: 0, dur: 0.9, u };
       else if (held) {
-        const q = patientAt(sim, p, u);
         if (q && canDress(sim, p, u)) { p.action = { kind: 'surgery', t: 0, dur: SURGERY.time * (q === p ? 1 : SURGERY.helped), u, who: q }; p.reload = null; snd(sim, p, 'bandage'); }
         else if (!q && u.wear && countOf(p.inv, BUILDS[u.kind].fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
         else if (first) say(sim, p, q ? 'You need a bandage or 2 cloth, on you or in the stores' : 'Nobody here needs surgery');
@@ -1026,9 +1029,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
           const [uid, x, z, turn] = a.at!, k = p.inv.find(i => i.uid === uid); if (!k || !isPlaceable(k.id)) break;
           const no = whyNot(sim, p, k.id, x, z, turn), tie = k.id === 'rope' ? sim.floors.ledge(p.x, p.z, x - p.x, z - p.z) : null; if (no) { say(sim, p, no); break; }
           if (--k.n <= 0) p.inv.splice(p.inv.indexOf(k), 1);
-          if (k.id === 'benchkit') {
-            const f = footprint(k.id, x, z, turn), c = sim.addContainer('bench', f.x, f.z, turn ? Math.PI / 2 : 0, []); c.searched = true; sim.emit({ t: 'container', c });
-            say(sim, p, 'This is your base now. Defences can go up around it');
+          if (k.id === 'benchkit' || isStore(k.id)) { // furniture that holds things is a container, not a defence
+            const f = footprint(k.id, x, z, turn), c = sim.addContainer(k.id === 'benchkit' ? 'bench' : k.id as StoreKind, f.x, f.z, turn ? Math.PI / 2 : 0, []); c.searched = true; sim.emit({ t: 'container', c });
+            if (k.id === 'benchkit') say(sim, p, 'This is your base now. Defences can go up around it');
           } else if (tie) sim.builds.add('rope', cellX(tie.c), cellZ(tie.c), tie.turn);
           else sim.builds.add(k.id as BuildKind, x, z, turn);
           nailed(); break;
