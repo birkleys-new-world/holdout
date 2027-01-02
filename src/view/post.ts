@@ -11,7 +11,7 @@ import { FLOOD } from '../sim/builds.ts';
 import { BEAM } from './actors.ts';
 import { waveAt, type Wave } from './blast.ts';
 import { ATTACH } from '../sim/config.ts';
-import { FOG } from '../sim/nights.ts';
+import { FOG } from '../sim/weather.ts';
 import { flat } from '../sim/levels.ts';
 import { cellAt, cellX, cellZ, type Door } from '../sim/structures.ts';
 

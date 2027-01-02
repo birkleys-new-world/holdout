@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as E from '../src/sim/exposure.ts';
-import { FOG, STORM } from '../src/sim/nights.ts';
+import { FOG, STORM } from '../src/sim/weather.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { cellAt } from '../src/sim/structures.ts';
@@ -42,12 +42,12 @@ test('on foot: mud, snow and wind slow you, by ground, within limits', () => {
   assert.ok(E.hushFactor(1, G) < 0.7); steady(v => E.hushFactor(v, G), -1);
 });
 
-test('cars lose grip on wet and snow, and a storm night grips as it always has', () => {
+test('cars lose grip on wet and snow, and a storm grips as it always has', () => {
   near(E.gripFactor(1, 1, 0, GROUND.road), 0.72); near(E.gripFactor(1, 0, 0, G), 0.72);
   steady(v => E.gripFactor(0, v, 0, G), -1); steady(v => E.gripFactor(0, 0, v, G), -1); assert.ok(E.gripFactor(1, 1, 1, G) >= E.GRIP.least);
 });
 
-test('sight: a full fog night and a full storm night are what they were, and nobody goes blind', () => {
+test('sight: the thickest fog and the hardest rain are what they were, and nobody goes blind', () => {
   near(E.sightFactor(1, 0, 0), FOG.zombie); near(E.sightFactor(0, 1, 0), STORM.zombie); assert.ok(E.sightFactor(0, 0, 1) < 0.7);
   for (const i of [0, 1, 2]) steady(v => E.sightFactor(i === 0 ? v : 0, i === 1 ? v : 0, i === 2 ? v : 0), -1);
   const worst = E.sightFactor(1, 1, 1);
@@ -88,7 +88,7 @@ const spot = (() => {
 })();
 const run = (secs: number, inp: Partial<PlayerInput> = {}) => { for (let i = 0; i < Math.round(secs * 60); i++) { sim.step(new Map([[1, { ...emptyInput(), ax: p.x, az: p.z + 5, ...inp }]])); sim.events.length = 0; } };
 /** Weather already fully arrived, ground and all. */
-const sky = (k: 'clear' | 'snow' | 'wind' | 'storm') => { sim.setWeather(k); sim.dev.weatherAt = -99; };
+const sky = (k: 'clear' | 'snow' | 'wind' | 'storm' | 'fog') => { sim.setWeather(k); sim.dev.weatherAt = -99; };
 const home = () => { sim.teleport(p, spot.x, spot.z); run(0.2); };
 const zombie = (x: number, z: number, yaw: number) => { for (const o of [...sim.zombies]) sim.removeZombie(o); const o = spawnZombie(sim, 'walker', x, z, false); o.yaw = o.wanderYaw = yaw; o.speed = 0; return o; };
 const noticed = (o: { ht: number; alert: number; aware: boolean }) => o.ht > 0 || o.alert > 0 || o.aware;
@@ -115,9 +115,17 @@ test('in a real world: a storm swallows a footstep and carries a gunshot', () =>
   assert.ok(hears('clear', 3, 6)); assert.ok(!hears('storm', 3, 6)); assert.ok(hears('storm', 30, 48));
 });
 
+test('in a real world: fog hides you from the dead, even with your flashlight on', () => {
+  const seen = (k: 'clear' | 'fog') => {
+    sky(k); sim.startNight(); home(); p.light = true; const o = zombie(p.x, p.z + 12, Math.PI); let m = 0;
+    for (let i = 0; i < 20; i++) { run(0.1); m = Math.max(m, o.aware ? 1 : o.sus); } sim.startDay(); sim.phaseT = 1e6; return m;
+  };
+  const clear = seen('clear'), fog = seen('fog'); assert.ok(clear > 0, 'seen at 12 m on a clear night'); assert.ok(fog < clear / 2, `${fog} in fog against ${clear}`);
+});
+
 test('in a real world: lightning shows you up for a moment', () => {
   const seen = (bolt: boolean) => {
-    sky('clear'); sim.startNight(); sim.toSpawn = []; (sim as any).spawnT = 1e9; home(); run(1.2); p.light = false; /* any earlier bolt has faded */
+    sky('clear'); sim.startNight(); home(); run(1.2); p.light = false; /* any earlier bolt has faded */
     const o = zombie(p.x, p.z + 18, Math.PI); if (bolt) (sim as any).bolt(p.x + 60, p.z); run(0.5);
     const m = o.aware ? 1 : o.sus; sim.startDay(); sim.phaseT = 1e6; return m;
   };

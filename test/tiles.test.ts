@@ -11,7 +11,7 @@ await RAPIER.init();
 
 const inTile = (i: number, j: number) => (o: { x: number; z: number }) => tileOf(o.x) === i && tileOf(o.z) === j;
 const FAMILY_KINDS = ['store', 'garage', 'gas', 'farm', 'warehouse', 'cabin', 'hamlet'];
-const surname = (n: string) => /\[(\p{L}+?)(?:'s | farm\]| depot\]|ka village\])/u.exec(n)?.[1];
+const surname = (n: string) => /\[(\p{L}+?)(?:'s | farm\b| depot\b|ka village\b)/u.exec(n)?.[1];
 /** Positions of everything generated on the starting map, as numbers that don't depend on how cells are numbered. */
 function layout(s: Sim) { // barricades at stairs are only planned, so they are left out
   let h = 2166136261; const add = (v: number) => { h = Math.imul(h ^ (Math.round(v * 8) | 0), 16777619); };

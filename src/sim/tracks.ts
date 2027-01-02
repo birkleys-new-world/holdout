@@ -16,7 +16,7 @@ export const PRINT = 0, DRAG = 1, BLOOD = 2;
 /** strength: 0 to 1, how much of it is left. side: which foot. at: when its fading was last worked out. */
 export interface Mark { x: number; z: number; yaw: number; born: number; str: number; kind: number; zombie: boolean; side: number; at: number; live: boolean; cell: number }
 
-/** Most marks kept: players' prints and drag marks, zombies', and blood. Each its own ring, so a horde can't wipe out your trail. */
+/** Most marks kept: players' prints and drag marks, zombies', and blood. Each its own ring, so a crowd can't wipe out your trail. */
 export const CAP = { player: 1500, zombie: 900, blood: 500 };
 /** The most a late joiner is sent, newest first. */
 export const WIRE = { player: 700, zombie: 200, blood: 400 };
@@ -163,7 +163,7 @@ export class Tracks {
 export function followTrail(sim: Sim, z: Zombie, arrived = false): boolean {
   if (!sim.auth) return false;
   // Whatever else caught its attention has already pointed it somewhere: leave that be.
-  if (z.aware || z.horde || z.sees || z.alert > 0 || z.hunt > 0 || z.sus > 0.45 || z.type === 'crawler') { z.trail = 0; return false; }
+  if (z.aware || z.hunter || z.sees || z.alert > 0 || z.hunt > 0 || z.sus > 0.45 || z.type === 'crawler') { z.trail = 0; return false; }
   const now = sim.time, after = z.trail;
   if (after && !arrived) { if (z.ht > 0) return true; z.trail = 0; z.trailRest = now + TRAIL.rest; return false; } // couldn't get there
   if (!after && (now < z.trailRest || z.ht > 0)) return false;

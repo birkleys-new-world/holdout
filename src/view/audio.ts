@@ -11,8 +11,8 @@ const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const files = import.meta.glob<string>('../assets/sfx/*.mp3', { eager: true, query: '?url', import: 'default' });
 type Group = 'guns' | 'zombies' | 'steps' | 'world' | 'alerts';
 const GROUPS: Record<Exclude<Group, 'world'>, string> = {
-  guns: 'shot explosion impact ricochet magout magin rack pump shell dry jam round click swap shove stab hit pin', zombies: 'groan blood sever bash hurt scream inhale howl butcher',
-  steps: 'step', alerts: 'ping down up died phase plane dusk siege radio alarm wail',
+  guns: 'shot explosion impact ricochet magout magin rack pump shell dry jam round click swap shove stab hit pin', zombies: 'groan blood sever bash hurt scream inhale butcher',
+  steps: 'step', alerts: 'ping down up died phase plane dusk radio alarm wail',
 };
 const GROUP = new Map(Object.entries(GROUPS).flatMap(([g, l]) => l.split(' ').map(n => [n, g as Group] as const)));
 /** Which volume slider an event goes by. */
@@ -319,7 +319,6 @@ export class Audio {
           case 'pump': if (this.play(o, 'pump', 0.6)) break; this.nz(o, 0.09, 'bandpass', 1100, 700, 1.1, 1.7); this.click(o, 900, 1.2, 0.07); this.nz(o, 0.09, 'bandpass', 800, 1500, 1.1, 1.7, 0.15); this.click(o, 1300, 1.5, 0.22); break;
           case 'shell': if (this.play(o, 'shell', 0.8)) break; this.nz(o, 0.06, 'bandpass', 1300, 800, 0.7, 2); this.click(o, 1700, 1.1, 0.07); break;
           case 'dusk': this.siren(this.fromHorn()); break;
-          case 'howl': if (this.play(o, 'idle', 0.35, 0.5)) { for (let i = 1; i < 6; i++) this.play(o, i % 2 ? 'attack' : 'idle', rnd(0.15, 0.3), rnd(0.45, 0.65), i * 0.3); break; } for (let i = 0; i < 3; i++) this.tone(o, 2.6, 'sawtooth', rnd(85, 130), rnd(60, 80), 0.1, i * 0.35, 0.9); this.nz(o, 2.8, 'bandpass', 700, 380, 0.5, 3, 0, 0.9); break;
           case 'creak': for (let i = 0; i < 4; i++) this.nz(o, rnd(0.12, 0.26), 'bandpass', rnd(260, 420), rnd(480, 760), 0.9, 9, i * 0.17 + rnd(0, 0.06), 0.04); this.nz(o, 0.9, 'lowpass', 160, 60, 0.8, 0.8, 0.1, 0.2); break;
           case 'thud': this.tone(o, 0.5, 'sine', 70, 28, 2); this.nz(o, 0.5, 'lowpass', 800, 90, 1.6); break;
           case 'radio': this.nz(o, 1.1, 'bandpass', 1900, 1500, 0.5, 1.2, 0, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.09, 'square', 880, 880, 0.1, 0.15 + i * 0.16); break;
@@ -328,12 +327,10 @@ export class Audio {
           case 'round': this.click(o, 1900, 0.4); this.nz(o, 0.05, 'bandpass', 1500, 900, 0.18, 2); break;
           case 'click': this.click(o, 2900, 0.45); break;
           case 'cut': this.nz(o, 0.16, 'bandpass', 3400, 1500, 0.4, 0.7, 0, 0.02); this.nz(o, 0.05, 'bandpass', 1900, 1200, 0.5, 2, 0.05); break;
-          case 'blackout': for (const f of [120, 60.5, 181]) this.tone(o, 2.2, 'sawtooth', f, f * 0.3, 0.14, 0.2, 0.02); this.tone(o, 0.35, 'sine', 90, 34, 1.3, 0.15); this.nz(o, 0.2, 'bandpass', 3000, 900, 0.5, 1.5, 0.12); break;
           case 'light': this.click(o, 3200, 0.5); this.nz(o, 0.35, 'bandpass', 900, 1700, 0.3, 0.9, 0.06, 0.05); break;
           case 'ignite': this.nz(o, 0.7, 'lowpass', 300, 1500, 1.1, 0.8, 0, 0.12); this.nz(o, 0.9, 'lowpass', 1200, 180, 0.7, 0.7, 0.3, 0.1); break;
           case 'strain': this.nz(o, 1.9, 'bandpass', 1800, 5200, 0.5, 3, 0, 0.5); for (let i = 0; i < 3; i++) this.tone(o, 0.3, 'sawtooth', rnd(180, 260), rnd(90, 140), 0.12, i * 0.6 + rnd(0, 0.2), 0.05); break;
           case 'hiss': this.nz(o, 0.5, 'highpass', 2600, 5200, 0.22, 0.7, 0, 0.04); break;
-          case 'siege': for (let i = 0; i < 5; i++) { this.tone(o, 0.5, 'sine', 62, 26, 1.2 + i * 0.12, i * 0.85); this.nz(o, 0.4, 'lowpass', 300, 60, 0.6, 0.7, i * 0.85); } this.play(o, 'attack', 0.5, 0.45, 2.1); this.play(o, 'idle', 0.45, 0.4, 3.4); break;
           case 'inhale': this.nz(o, 0.95, 'bandpass', 500, 2400, 0.9, 1.6, 0, 0.8); this.play(o, 'idle', 0.35, 1.5); break;
           case 'scream': { // heard far across town, so it falls off slower than other sounds
             const s = this.at(this.px + (onto(e.x, this.px) - this.px) * 0.3, this.pz + (e.z - this.pz) * 0.3, 0.5, 0.9);
