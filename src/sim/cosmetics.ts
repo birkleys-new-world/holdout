@@ -353,7 +353,7 @@ export const SLOTS: { id: string; name: string; items: Item[] }[] = [
 
 /** Loadout stub: picks the gun your survivor holds in the lobby. Spawning with it is a later step. */
 export const PRIMARY: { id: 'carbine' | 'rifle' | 'smg' | 'shotgun'; name: string }[] = [
-  { id: 'carbine', name: 'M4 Carbine' }, { id: 'smg', name: 'MP5' }, { id: 'shotgun', name: 'R870 Shotgun' }, { id: 'rifle', name: 'Hunting Rifle' },
+  { id: 'carbine', name: 'AK-74M' }, { id: 'smg', name: 'Vityaz SMG' }, { id: 'shotgun', name: 'MP-133 Shotgun' }, { id: 'rifle', name: 'Hunting Rifle' },
 ];
 
 export type Look = Record<string, string>;

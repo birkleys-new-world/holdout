@@ -45,6 +45,8 @@ export interface WeaponDef {
   fault: number;
   /** Has a scope to look through (Y). */
   scope?: boolean;
+  /** Suppressed as it is built: a muffled shot and hardly any flash. */
+  quiet?: boolean;
   /** Inventory item this gun feeds from. */
   ammo: AmmoId;
   /** The bigger magazine it also takes, and how much that holds. */
@@ -128,7 +130,7 @@ export const WEAPONS: WeaponDef[] = [
     recoilPitch: 0.1, recoilYaw: 0.07, turnRate: 12.5, weight: 1, noise: 57, shake: 0.42, barrel: 0.74,
     t: { out: 0.4, stow: 0, in: 0, rack: 0.7, shell: 0.68, pump: 1.25, swap: 0.45 } },
   // Tier 2, civilian: bought over a counter with a licence.
-  { id: 'svt', tier: 2, job: 'Quick shots at range', fault: 2.4, ammo: 'r308', rails: [], side: false, name: 'SVT-40 Rifle', feed: 'tube', modes: ['SEMI'], rpm: 240, capacity: 9,
+  { id: 'svt', tier: 2, job: 'Quick shots at range', fault: 1.8, ammo: 'r308', rails: [], side: false, name: 'SVT-40 Rifle', feed: 'tube', modes: ['SEMI'], rpm: 240, capacity: 9,
     muzzleVel: 800, damage: 105, pellets: 1, pen: 98, structural: 46, impulse: 105, spread: 0.0055,
     recoilPitch: 0.048, recoilYaw: 0.03, turnRate: 7, weight: 0.91, noise: 54, shake: 0.28, barrel: 1.12,
     t: { out: 0.4, stow: 0, in: 0, rack: 0.6, shell: 0.5, pump: 0, swap: 0.8 } },
@@ -162,11 +164,14 @@ export const WEAPONS: WeaponDef[] = [
     muzzleVel: 830, damage: 140, pellets: 1, pen: 118, structural: 58, impulse: 125, spread: 0.0016,
     recoilPitch: 0.04, recoilYaw: 0.02, turnRate: 7.2, weight: 0.91, noise: 53, shake: 0.28, barrel: 1.14,
     t: { out: 0.38, stow: 0, in: 0, rack: 0.5, shell: 0.42, pump: 0, swap: 0.75 } },
-  { id: 'vss', tier: 4, job: 'Killing quietly', fault: 0.9, ammo: 'valMag', scope: true, rails: ['reddot', 'gunlight'], side: false, name: 'VSS Vintorez', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 680, capacity: 20,
+  { id: 'vss', tier: 4, job: 'Killing quietly', fault: 0.9, ammo: 'valMag', scope: true, quiet: true, rails: ['reddot', 'gunlight'], side: false, name: 'VSS Vintorez', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 680, capacity: 20,
     muzzleVel: 290, damage: 62, pellets: 1, pen: 60, structural: 26, impulse: 50, spread: 0.0045,
     recoilPitch: 0.012, recoilYaw: 0.012, turnRate: 10.5, weight: 0.96, noise: 13, shake: 0.08, barrel: 0.96,
     t: { out: 0.46, stow: 0.5, in: 0.62, rack: 0.4, shell: 0, pump: 0, swap: 0.55 } },
 ];
+
+/** A big bang: buckshot or a full-power round. A larger flash and a harder kick. */
+export const heavy = (d: WeaponDef) => d.pellets > 1 || d.damage >= 80;
 
 /** What each attachment does. Suppressor: noise is the share of the sound that is left when new, worn when nearly burned out;
  *  shots: how many it lasts on each gun; long: metres added to the barrel. Red dot, foregrip and weapon light: multipliers. */
