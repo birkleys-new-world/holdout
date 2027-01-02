@@ -206,8 +206,9 @@ test('down, crawl, revive; then lost, radio rescue and back by parachute', () =>
   const bag = sim.containers.at(-1)!; assert.equal(bag.kind, 'bag'); assert.ok(bag.items.some(i => i.id === 'medkit') && bag.items.some(i => i.gun)); assert.equal(c.rep.sim.containers.length, sim.containers.length);
   assert.ok(b.rep.eye !== b.rep.me, 'watches a friend');
   const r = sim.radios[0]; assert.ok(r, 'the world has a radio'); sim.teleport(pa, r.x + 0.9, r.z); sim.teleport(net.real(c), r.x - 1, r.z); sim.dev.god = true; net.run(1);
+  let living = 0; for (let i = 0; i < 60 && living < 12; i++) { const u = r.x + Math.sin(i * 0.7) * 56, v = r.z + Math.cos(i * 0.7) * 56; if (sim.nav.isOpen(u, v) && !sim.indoors(u, v)) { sim.stream.addPop(u, v, 'walker'); living++; } } assert.ok(living > 5); // who lives round here: game() emptied the world
   a.input = { use: true, ax: r.x, az: r.z }; net.run(0.2); a.input = { ax: r.x, az: r.z }; net.run(3); assert.ok(sim.call, 'calling'); assert.ok(a.rep.sim.call);
-  net.run(CALL.time * 0.5); assert.ok(sim.zombies.length > 2, 'the noise draws them'); net.run(CALL.time * 0.5 + 1);
+  net.run(CALL.time * 0.5); assert.ok(sim.zombies.length > 2, 'the noise draws them'); assert.equal(sim.stream.total(), living, 'and only them'); net.run(CALL.time * 0.5 + 1);
   assert.ok(pb.alive && pb.air > 0); assert.ok(b.rep.me.alive); net.run(CALL.fall + 1); assert.equal(pb.air, 0); assert.ok(dist(pb, r) < 8 && pb.guns[2]);
   const x2 = b.rep.me.x; b.input = { mx: pb.x > r.x ? 1 : -1 }; net.run(0.5); assert.notEqual(b.rep.me.x, x2);
 });
