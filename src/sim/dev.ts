@@ -12,7 +12,6 @@ import { FIRE } from './fire.ts';
 import { canCarry, canShare, share, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
 import { canJam, JAM } from './upkeep.ts';
-import { SPECIALS, specialOf } from './nights.ts';
 import { FORCED } from './weather.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
 import { PLANT, type PlantName } from './plants.ts';
@@ -24,7 +23,7 @@ import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -34,12 +33,15 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
   const n = Number(a ?? 1);
   switch (op) {
     case 'dusk': if (sim.phase === 'night') sim.startDay(); sim.phaseT = Math.min(sim.phaseT, 3); break;
-    case 'dawn': if (sim.phase === 'day') sim.startNight(); for (const z of [...sim.zombies]) if (z.horde) sim.removeZombie(z); sim.startDay(); break;
+    case 'dawn': if (sim.phase === 'day') sim.startNight(); sim.startDay(); break;
     case 'addTime': sim.phaseT = Math.max(0.5, sim.phaseT - n); break;
-    case 'setDay': sim.day = Math.max(1, Math.round(n)); sim.phaseT = Math.min(sim.phaseT, sim.phaseLen); if (sim.phase === 'day') { sim.special = specialOf(sim.seed, sim.day); sim.told = false; } break;
-    case 'horde': for (const z of [...sim.zombies]) if (z.horde) sim.removeZombie(z); sim.startNight(); break;
+    case 'setDay': sim.day = Math.max(1, Math.round(n)); sim.phaseT = Math.min(sim.phaseT, sim.phaseLen); break;
+    case 'night': sim.startNight(); break; // over again, if it is dark already
+    case 'census': { const S = sim.stream, t = S.count(p.x, p.z, 150); sim.banner(`${sim.zombies.length} awake`, `${t.still + t.walking} stored within 150 m, ${t.walking} of them walking. ${S.total()} in the world`); break; }
+    case 'racket': sim.noise(p.x, p.z, 50); break;
+    case 'roam': if (!sim.stream.draw(p.x, p.z, 1, 400, 12, true)) sim.emit({ t: 'msg', p: p.id, text: 'Nobody out there to send' }); break;
     case 'spawn': for (let i = 0; i < (b ?? 1); i++) { const s = sim.findSpot(p.x, p.z, 10, 20); if (s) spawnZombie(sim, a as ZType, s.x, s.z, true); } break;
-    case 'killAll': for (const z of [...sim.zombies]) damageZombie(sim, z, 0, 9999, new Vector3(0, 0.3, 0), 60, false); sim.toSpawn = []; break;
+    case 'killAll': for (const z of [...sim.zombies]) damageZombie(sim, z, 0, 9999, new Vector3(0, 0.3, 0), 60, false); break;
     case 'item': for (let i = 0; i < (b ?? 1); i++) { const it = makeItem(a as ItemId); if ((it.id.startsWith('pack') && !p.pack) || (it.id.startsWith('vest') && !p.vest) || (MELEE[it.id] && !p.melee)) pickUp(sim, p, it); else stash(p.inv, it); } break;
     case 'gun': {
       const g = makeGun(a as GunId), s = g.def.side ? 2 : !p.guns[0] ? 0 : !p.guns[1] ? 1 : p.cur < 2 ? p.cur : 0, old = p.guns[s];
@@ -72,11 +74,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'build': sim.dev.build = Math.max(1, Math.min(1000, n || 1)); break;
     case 'weight': sim.dev.weight = !sim.dev.weight; break;
     case 'stamina': sim.dev.stamina = !sim.dev.stamina; break;
-    case 'ghost': sim.dev.ghost = !sim.dev.ghost; for (const z of sim.zombies) if (!z.horde) { z.aware = false; z.sus = 0; } break;
-    case 'special': { // pick tonight's special night; after dark it starts the night over as that
-      const k = SPECIALS.find(s => s === a) ?? null;
-      if (sim.phase === 'night') { sim.special = k; devCommand(sim, p, 'horde'); } else sim.forecast(k); break;
-    }
+    case 'ghost': sim.dev.ghost = !sim.dev.ghost; for (const z of sim.zombies) if (!z.hunter) { z.aware = false; z.sus = 0; } break;
     case 'weather': sim.setWeather(FORCED.find(k => k === a) ?? 'none'); break;
     case 'wear': { // nothing, then each size in turn
       if (a === 'gun') { const l = WEAPONS.map(w => w.id), id = l[(l.indexOf(gunOf(p).def.id) + 1) % l.length], g = makeGun(id), s = g.def.side ? 2 : 0; p.guns[s] = g; p.cur = s; p.reload = null; p.pump = 0; stash(p.inv, makeItem(g.def.ammo, ITEMS[g.def.ammo].mag ? 1 : 12)); break; }

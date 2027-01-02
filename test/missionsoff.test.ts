@@ -25,9 +25,9 @@ test('a radio offers no mission, on any day, however often you ask', () => {
   assert.ok(log.some(e => e.t === 'msg' && /static/.test(e.text)), 'it says so'); for (const k of KINDS) assert.ok(!M.force(k), k);
 });
 
-test('nothing is owed at nightfall, not even a debt left from before', () => {
-  const night = (debt: 'more' | 'siege' | 'butcher' | null) => { const { sim } = world(); sim.missions.debt = debt; assert.deepEqual(sim.missions.nightfall(), { debt: null, text: '' }); sim.startNight(); return sim.toSpawn; };
-  const plain = night(null); for (const d of ['more', 'siege', 'butcher'] as const) assert.deepEqual(night(d), plain, d); assert.ok(!plain.includes('butcher'));
+test('nightfall has nothing to say about missions, even with one left over', () => {
+  const { sim } = world(); MISSION.on = true; assert.ok(sim.missions.force('strongbox')); MISSION.on = false; sim.missions.cur!.due = sim.day;
+  assert.equal(sim.missions.nightfall(), ''); sim.startNight(); assert.ok(!sim.zombies.some(z => z.type === 'butcher'));
 });
 
 test('calling for rescue still works', () => {

@@ -27,13 +27,13 @@ test('the Butcher: narrowed down by his kills, keeps his wounds, goes home, and 
   look(kills[1]); const r2 = card('butcher').at!.r!; assert.ok(r2 < r1 && Math.hypot(card('butcher').at!.x - lair.x, card('butcher').at!.z - lair.z) < r2);
   look(kills[2]); assert.equal(card('butcher').at!.x, lair.x); assert.equal(card('butcher').at!.r, undefined);
   Q.side.butcher.on = false; sim.teleport(p, lair.x + 30, lair.z); clear(); run(0.5); assert.equal(ours().length, 1, 'there whether or not it was taken on');
-  let z = ours()[0]; assert.ok(!z.horde); z.hp = 900; run(0.6);
+  let z = ours()[0]; assert.ok(!z.hunter); z.hp = 900; run(0.6);
   sim.teleport(p, sim.map.start.x, sim.map.start.z); run(1); assert.equal(ours().length, 0, 'streamed out'); assert.ok(![...sim.stream.chunks.values()].some(c => c.pop.some(q => q.type === 'butcher')));
   sim.teleport(p, lair.x + 30, lair.z); clear(); run(0.5); z = ours()[0]; assert.equal(z.hp, 900, 'the wounds are still there');
   // Dragged off its ground: it gives up, and walks back.
   const far = sim.openNear(lair.x + QUEST.butcher.territory + 2, lair.z); z.body.setTranslation({ x: far.x, y: 0.9, z: far.z }, true); z.x = far.x; z.z = far.z; z.aware = true;
   sim.teleport(p, far.x + 3, far.z); const d0 = Math.hypot(far.x - lair.x, far.z - lair.z); run(6); assert.ok(z.home && !z.aware, 'given up'); const d1 = Math.hypot(z.x - lair.x, z.z - lair.z); assert.ok(d1 < d0 - 3, `walking home: ${d0.toFixed(1)} to ${d1.toFixed(1)}`);
-  sim.startNight(); assert.ok(!z.horde && !sim.toSpawn.includes('butcher')); sim.startDay();
+  sim.startNight(); assert.ok(!z.hunter && ours().length === 1); sim.startDay();
   // A different Butcher is not this one.
   const other = spawnZombie(sim, 'butcher', p.x + 4, p.z, false); Q.killed(other); sim.removeZombie(other); assert.ok(!Q.side.butcher.done);
   const before = vests(sim), boxes = sim.containers.length; Q.killed(z); sim.removeZombie(z); assert.ok(Q.side.butcher.done); assert.equal(sim.containers.length, boxes + 1); assert.equal(vests(sim), before + 1);

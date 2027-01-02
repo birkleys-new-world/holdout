@@ -53,9 +53,9 @@ test('a zombie that has not noticed you walks past the corn you stand in, but no
   for (const hide of [true, false]) { const { sim, p, run, plant, watcher } = world(); plant(PLANT.corn); if (!hide) sim.plants.press(p.x, p.z, 16); const z = watcher(6); run(4); assert.equal(z.aware, !hide, hide ? 'hidden' : 'in the open'); void p; }
 });
 
-test('chased into corn, you are lost, searched for, and given up on; a horde is not fooled', () => {
+test('chased into corn, you are lost, searched for, and given up on; a hunter is not fooled', () => {
   const { sim, p, run, plant, watcher } = world(); plant(PLANT.corn); const z = watcher(7); z.aware = true; z.sx = p.x; z.sz = p.z + 4; let hunted = 0; run(3, {}, () => { hunted = Math.max(hunted, z.hunt); }); assert.ok(!z.aware && hunted === HIDE.hunt, `lost you: ${z.aware} ${hunted}`); assert.ok(z.ht > 0 || z.hunt < HIDE.hunt, 'and is looking');
-  const h = watcher(9); h.aware = h.horde = true; run(3); assert.ok(h.aware);
+  const h = watcher(9); h.aware = h.hunter = true; run(3); assert.ok(h.aware);
 });
 
 test('running through corn is heard from further off than creeping, and leaves a trail', () => {

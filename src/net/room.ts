@@ -110,7 +110,7 @@ export class Room {
   private ready(seat: Seat) {
     const { sim } = this; if (!sim || seat.ready) return;
     let p = sim.players.get(seat.id);
-    if (!p) { p = sim.addPlayer(seat.id); p.light = sim.phase === 'night'; }
+    if (!p) { p = sim.addPlayer(seat.id); }
     p.name = seat.name; p.away = false;
     Object.assign(seat, { ready: true, queue: [], ack: 0, idle: 0, out: {}, gear: '', head: '', extra: 0, low: 1e9 }); seat.hurt.clear(); seat.props.clear(); seat.animals = '[]';
     const full = brief({ t: 'full', ...this.full() });
@@ -179,7 +179,7 @@ export class Room {
   private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base && !this.sim!.worldBox(id) ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
-    return { day: s.day, night: s.phase === 'night', T: s.phaseT, wait: s.toSpawn.length, left: s.aliveHorde(), pulse: s.pulse, pulses: s.pulses, kills: s.kills, dev: { ...s.dev }, special: s.special, told: s.told, over: s.over,
+    return { day: s.day, night: s.phase === 'night', T: s.phaseT, kills: s.kills, dev: { ...s.dev }, over: s.over,
       drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), blown: [...s.wrecks.blown], hot: [...s.wrecks.hot], call: s.call };
   }
   /** Collect what changed in the world and put it in everyone's outbox. */

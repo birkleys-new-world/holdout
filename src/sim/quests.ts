@@ -286,7 +286,7 @@ export class Quests {
       const out = gap({ x: flat(z.x), z: z.z }, lair);
       if (!z.home && out > B.territory) { sim.nav.compute(this.home, lair.x, lair.z); z.home = this.home; }
       else if (z.home && out < B.territory * 0.5) z.home = undefined;
-      if (z.home) { z.aware = z.sees = false; z.sus = z.alert = z.ht = z.hunt = z.lost = 0; if (sim.tick % 240 === 0) sim.nav.compute(this.home, lair.x, lair.z); }
+      if (z.home) { z.aware = z.sees = z.trek = false; z.sus = z.alert = z.ht = z.hunt = z.lost = 0; if (sim.tick % 240 === 0) sim.nav.compute(this.home, lair.x, lair.z); }
       if (sim.tick % 30 === 0) this.keep(z);
       if (z.aware && sim.tick % 540 === 0) sim.emit({ t: 'sound', id: 'butcher', x: z.x, z: z.z });
       return;

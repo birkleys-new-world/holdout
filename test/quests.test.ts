@@ -54,7 +54,7 @@ test('the doctor’s notes, start to finish, and the recipes they teach; setting
   assert.ok(!Q.take('scientist', true), 'not one you haven’t heard of');
   read('qsci0'); assert.ok(Q.side.scientist.heard && !Q.side.scientist.on); assert.equal(card('scientist').at, null, 'nothing on the map until taken on');
   assert.ok(Q.take('scientist', true)); const at = card('scientist').at!; assert.ok(at); assert.ok(Q.take('scientist', false));
-  const before = JSON.stringify([p.hp, p.inv]); const night = sim.missions.nightfall(); assert.deepEqual([night, Q.side.scientist.step, JSON.stringify([p.hp, p.inv])], [{ debt: null, text: '' }, 1, before]);
+  const before = JSON.stringify([p.hp, p.inv]); const night = sim.missions.nightfall(); assert.deepEqual([night, Q.side.scientist.step, JSON.stringify([p.hp, p.inv])], ['', 1, before]);
   read('qsci1'); read('qsci2'); run(0.1); assert.ok(Q.side.scientist.done && !Q.side.scientist.on); assert.ok(card('scientist').done); assert.ok(banners().includes('You have her recipes'));
   assert.equal(recipesFor(sim).filter(r => r.quest === 'scientist').length, 2); assert.notEqual(locked(), 'You don’t know how to make that yet');
 });

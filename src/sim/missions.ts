@@ -1,11 +1,11 @@
 // SWITCHED OFF (MISSION.on below): radios offer none of these and nothing is owed at nightfall. Rescue calls, the story and the side stories don't go through here.
 // Missions. A radio nobody needs for a rescue can pick up one every couple of days: go there, do it before the deadline, get paid.
-// Failing costs you the reward; the hard ones, and all of them later on, also make the next night worse.
+// Failing costs you the reward and nothing else.
 // Everything about a kind of mission is its entry in MISSIONS: a new one is a new entry, plus whatever it does in update().
 // One at a time, shared by the squad and decided by the auth copy; clients get the whole of it whenever `ver` changes.
 import { cluttered } from './furniture.ts';
 import type { Car } from './cars.ts';
-import { CYCLE, ZOMBIES, type GunId, type ZType } from './config.ts';
+import { CYCLE, DEAD, ZOMBIES, type GunId, type ZType } from './config.ts';
 import { gunItem, ITEMS, makeGun, makeItem, stash, type ContainerKind, type Item, type ItemId } from './items.ts';
 import { flat, level } from './levels.ts';
 import type { Player } from './player.ts';
@@ -14,36 +14,34 @@ import { Rng } from './rng.ts';
 import { intact, mount, sirens } from './sirens.ts';
 import type { Sim } from './sim.ts';
 import type { PoiKind } from './worldgen.ts';
-import { spawnZombie, type Zombie } from './zombies.ts';
+import type { Zombie } from './zombies.ts';
 
 import { canShare, share } from './carry.ts';
 export type MissionKind = 'strongbox' | 'haul' | 'relay' | 'nest' | 'siren' | 'butcher';
-/** What the next night owes you after a failure: more of them, brutes at your walls, or the Butcher himself. */
-export type Debt = 'more' | 'siege' | 'butcher';
 interface Def {
   name: string; /** what the voice on the radio says */ call: string; /** what to do, on screen */ goal: string; /** on the map */ map: string; done: string; lost: string; pay: string;
   /** first day it can come up */ from: number; hard: boolean; at: PoiKind[]; /** metres from the radio */ far: [number, number]; indoors?: boolean;
-  /** seconds of work, or how many to kill */ need: number; debt: Debt;
+  /** seconds of work, or how many to kill */ need: number;
 }
 export const MISSIONS: Record<MissionKind, Def> = {
   strongbox: { name: 'The Strongbox', call: 'An army courier never made it through. His strongbox is still locked, and it has an alarm on it', goal: 'Break open the strongbox', map: 'Strongbox', done: 'The strongbox is open', lost: 'Someone else got to the strongbox', pay: 'weapons and ammunition',
-    from: 1, hard: false, at: ['military', 'police', 'airstrip', 'radar', 'gas', 'compressor'], far: [110, 420], need: 20, debt: 'more' },
+    from: 1, hard: false, at: ['military', 'police', 'airstrip', 'radar', 'gas', 'compressor'], far: [110, 420], need: 20 },
   haul: { name: 'Heavy Medicine', call: 'There is a crate of medicine out there, too heavy for a pack. Bring it back to this radio and a plane will trade you for it', goal: 'Find the medicine crate', map: 'Medicine crate', done: 'The medicine is on its way', lost: 'The medicine is lost', pay: 'a plane drops supplies',
-    from: 2, hard: false, at: ['clinic', 'hospital', 'warehouse', 'airstrip', 'pier', 'fishing', 'mine', 'logging', 'store'], far: [130, 340], need: 1, debt: 'more' },
+    from: 2, hard: false, at: ['clinic', 'hospital', 'warehouse', 'airstrip', 'pier', 'fishing', 'mine', 'logging', 'store'], far: [130, 340], need: 1 },
   relay: { name: 'Dead Air', call: 'Our relay is down and the pilots are flying blind. Start it up and keep them off it until we are through', goal: 'Start the relay', map: 'Radio relay', done: 'The relay is through', lost: 'The relay went quiet', pay: 'a supply plane and a paper map',
-    from: 2, hard: false, at: ['weather', 'ranger', 'radar', 'cabin', 'logging', 'herders', 'hamlet', 'fishing'], far: [110, 420], need: 75, debt: 'more' },
+    from: 2, hard: false, at: ['weather', 'ranger', 'radar', 'cabin', 'logging', 'herders', 'hamlet', 'fishing'], far: [110, 420], need: 75 },
   nest: { name: 'The Nest', call: 'They are gathering in one place, standing there in the dark, packed in. Clear it before they all wake at once', goal: 'Clear out the nest', map: 'Nest', done: 'The nest is clear', lost: 'The nest has woken', pay: 'what its victims were carrying',
-    from: 3, hard: true, at: ['farm', 'hamlet', 'store', 'warehouse', 'cabin', 'mine', 'gulag', 'town'], far: [120, 440], indoors: true, need: 16, debt: 'more' },
-  siren: { name: 'The Siren', call: 'An air raid siren has started by itself. Every one of them for miles is walking to it. Shut it off before night, or they walk on to you', goal: 'Shut off the siren at its control box', map: 'Siren', done: 'Silence', lost: 'The siren brought them all', pay: 'the crew’s gun locker',
-    from: 3, hard: true, at: ['hamlet', 'town', 'compressor', 'gas', 'military', 'airstrip', 'radar', 'warehouse'], far: [120, 440], need: 8, debt: 'siege' },
-  butcher: { name: 'The Butcher', call: 'We lost nine people to one of them. Big, fast, and it does not go down. Kill it in daylight, or it will come looking for you', goal: 'Hunt down the Butcher', map: 'The Butcher', done: 'The Butcher is dead', lost: 'The Butcher has your scent', pay: 'what it took from nine people',
-    from: 4, hard: true, at: ['logging', 'farm', 'herders', 'gulag', 'camp', 'cabin', 'hamlet', 'mine'], far: [140, 460], need: 1, debt: 'butcher' },
+    from: 3, hard: true, at: ['farm', 'hamlet', 'store', 'warehouse', 'cabin', 'mine', 'gulag', 'town'], far: [120, 440], indoors: true, need: 16 },
+  siren: { name: 'The Siren', call: 'An air raid siren has started by itself. Every one of them for miles is walking to it. Shut it off before night', goal: 'Shut off the siren at its control box', map: 'Siren', done: 'Silence', lost: 'The siren brought them all', pay: 'the crew’s gun locker',
+    from: 3, hard: true, at: ['hamlet', 'town', 'compressor', 'gas', 'military', 'airstrip', 'radar', 'warehouse'], far: [120, 440], need: 8 },
+  butcher: { name: 'The Butcher', call: 'We lost nine people to one of them. Big, fast, and it does not go down. Kill it in daylight, while it is slow', goal: 'Hunt down the Butcher', map: 'The Butcher', done: 'The Butcher is dead', lost: 'The Butcher is still out there', pay: 'what it took from nine people',
+    from: 4, hard: true, at: ['logging', 'farm', 'herders', 'gulag', 'camp', 'cabin', 'hamlet', 'mine'], far: [140, 460], need: 1 },
 };
 export const KINDS = Object.keys(MISSIONS) as MissionKind[];
-/** on: whether radios offer missions at all, and whether failing one costs anything.
- *  gap: days from taking a mission to the next one on the air. late: from this day on, every failure has a consequence. more: how much bigger the night gets.
+/** on: whether radios offer missions at all.
+ *  gap: days from taking a mission to the next one on the air.
  *  deliver: metres from the radio that count as there. laden, pair: walking speed with the crate, alone and with someone at the other end. alone: seconds the relay runs unguarded. hold: metres that count as guarding it. */
-export const MISSION = { on: false, gap: 2, late: 6, more: 1.4, deliver: 16, laden: 1.95, pair: 2.75, alone: 20, hold: 14, nest: 45, siren: 70 };
+export const MISSION = { on: false, gap: 2, deliver: 16, laden: 1.95, pair: 2.75, alone: 20, hold: 14, nest: 45, siren: 70 };
 
 export interface Mission {
   id: number; kind: MissionKind; /** where the thing is: strongbox, crate, relay, siren, the middle of the nest, the Butcher's last tracks */ x: number; z: number; yaw: number; poi: number;
@@ -54,7 +52,7 @@ export interface Mission {
 }
 /** What an old mission left standing: the relay, the siren's pole or box, the heap of the nest. */
 export type Husk = Pick<Mission, 'id' | 'kind' | 'x' | 'z' | 'yaw' | 'wall'>;
-export interface MissionWire { cur: Mission | null; offer: Mission | null; next: number; debt: Debt | null; left: Husk[] }
+export interface MissionWire { cur: Mission | null; offer: Mission | null; next: number; left: Husk[] }
 /** What E does for a mission here. */
 export interface Task { act: 'work' | 'lift' | 'share' | 'put' | 'load' | 'unload'; x: number; z: number }
 
@@ -64,16 +62,14 @@ const BETTER: Prize[] = [['suppressor', 1], ['reddot', 1], ['foregrip', 1], ['gu
 const BEST: Prize[] = [['gun:carbine', 1], ['gun:ak', 1], ['gun:carbine', 1], ['gun:ak', 1], ['gun:rifle', 1], ['gun:lmg', 1], ['vest2', 1], ['pack3', 1]];
 
 export class Missions {
-  cur: Mission | null = null; /** heard, not taken yet */ offer: Mission | null = null; /** the first day a radio has something new */ next = 1; debt: Debt | null = null; left: Husk[] = [];
+  cur: Mission | null = null; /** heard, not taken yet */ offer: Mission | null = null; /** the first day a radio has something new */ next = 1; left: Husk[] = [];
   /** Goes up with every change, so the server knows to send it. */
   ver = 0;
-  private count = 0; private last: MissionKind | null = null; private solid = new Map<number, { x: number; z: number }>(); private sim: Sim; private raged = false; private spawned = 0; private warned = false;
+  private count = 0; private last: MissionKind | null = null; private solid = new Map<number, { x: number; z: number }>(); private sim: Sim; private raged = false; /** how many have set out for the noise */ private came = 0; private empty = 0; private warned = false;
   constructor(sim: Sim) { this.sim = sim; }
   private rng(salt = 0) { return new Rng((this.sim.seed ^ Math.imul(this.count + 1, 0x3c6ef372) ^ Math.imul(salt + 1, 0x1b873593)) >>> 0); }
   private crew() { let n = 0; for (const p of this.sim.players.values()) if (p.alive && !p.away && !this.sim.bots.has(p.id)) n++; return 1 + 0.4 * Math.max(0, n - 1); }
   private say(p: Player, text: string) { this.sim.emit({ t: 'msg', p: p.id, text }); }
-  /** Does failing this one have a consequence? */
-  risky(m: Mission) { return MISSIONS[m.kind].hard || m.due > MISSION.late; }
 
   // --- hearing about it ---
   /** What the radio would say, for its prompt. */
@@ -94,6 +90,8 @@ export class Missions {
       const d = MISSIONS[k], P = sim.map.pois, off = (q: { x: number; z: number }) => Math.hypot(q.x - r.x, q.z - r.z);
       const near = (q: { x: number; z: number }, m: number) => [...sim.players.values()].some(p => Math.hypot(flat(p.x) - q.x, p.z - q.z) < m) || [...sim.builds.list.values()].some(b => Math.hypot(flat(b.x) - q.x, b.z - q.z) < 50) || sim.containers.some(c => c.kind === 'bench' && !c.gone /* one somebody built, not the fire station's */ && !sim.tiles.some(t => c.id >= t.c && c.id < t.c1) && Math.hypot(flat(c.x) - q.x, c.z - q.z) < 50);
       const fits = P.filter(q => q.id !== r.poi && off(q) >= d.far[0] && off(q) <= d.far[1] && !near(q, 75)), best = g.shuffle(fits.filter(q => d.at.includes(q.kind))), rest = g.shuffle(fits.filter(q => !d.at.includes(q.kind) && q.kind !== 'camp'));
+      const him = k === 'butcher' ? this.butcher() : null; // one that was never killed is the one they mean
+      if (him) { if (off(him) < 60 || off(him) > 700 || near(him, 75)) continue; const q = P.reduce((a, q) => Math.hypot(q.x - him.x, q.z - him.z) < Math.hypot(a.x - him.x, a.z - him.z) ? q : a); return { id: this.count, kind: k, x: him.x, z: him.z, yaw: g.range(0, 6.283), poi: q.id, r: r.id, due: sim.day + 1, t: 0, need: 1, on: false, alone: 0, by: 0, car: -1, hp: him.hp }; }
       if (k === 'siren') { const m = this.mounted(g, r, q => near(q, 75)); if (m) return m; } // no building to hang it on: a pole in the open
       for (const strict of d.indoors ? [true, false] : [true]) for (const q of [...best, ...rest]) { // a nest under a roof if there is one anywhere
         const s = this.spot(g, q, !!d.indoors); if (!s || (strict && d.indoors && !sim.indoors(s.x, s.z))) continue; const need = k === 'nest' ? Math.round(Math.min(34, d.need + sim.day * 1.5) * this.crew()) : d.need;
@@ -127,16 +125,16 @@ export class Missions {
   /** Say yes to it: from here on it is on everyone's map, and the clock runs. */
   take() {
     const { sim } = this, m = this.offer; if (!m || this.cur) return;
-    this.offer = null; this.cur = m; this.last = m.kind; m.due = sim.day + 1; this.next = sim.day + MISSION.gap; this.raged = this.warned = false; this.spawned = 0; this.ver++;
+    this.offer = null; this.cur = m; this.last = m.kind; m.due = sim.day + 1; this.next = sim.day + MISSION.gap; this.raged = this.warned = false; this.came = this.empty = 0; this.ver++;
     const q = sim.map.pois[m.poi], d = MISSIONS[m.kind]; if (!q.known) { q.known = true; sim.emit({ t: 'poi', id: q.id }); }
     this.stand(); this.fill(m);
-    sim.banner(d.goal, `Marked on your map. You have until nightfall tomorrow${this.risky(m) ? ', and you will pay for it if you fail' : ''}`);
+    sim.banner(d.goal, `Marked on your map. You have until nightfall tomorrow`);
   }
   /** Who is waiting there. Nobody is close enough to see them appear. */
   private fill(m: Mission) {
-    const { sim } = this, g = this.rng(7), put = (n: number, r: number, type: () => ZType, inside = false) => { for (let i = 0, k = 0; i < n * 12 && k < n; i++) { const a = g.range(0, 6.283), d = Math.sqrt(g.next()) * r, x = m.x + Math.sin(a) * d, z = m.z + Math.cos(a) * d; if (d > 1 && sim.nav.isOpen(x, z) && (!inside || sim.indoors(x, z)) && !(m.wall && sim.indoors(x, z))) { sim.stream.addPop(x, z, type()); k++; } } };
+    const { sim } = this, g = this.rng(7), put = (n: number, r: number, type: () => ZType, inside = false) => { for (let i = 0, k = 0; i < n * 12 && k < n; i++) { const a = g.range(0, 6.283), d = Math.sqrt(g.next()) * r, x = m.x + Math.sin(a) * d, z = m.z + Math.cos(a) * d; if (d > 1 && sim.nav.isOpen(x, z) && sim.nearestPlayer(x, z).d > 60 && (!inside || sim.indoors(x, z)) && !(m.wall && sim.indoors(x, z))) { sim.stream.addPop(x, z, type()); k++; } } };
     if (m.kind === 'nest') { put(Math.round(m.need * 0.65), 9, () => this.foe(g), true); put(Math.round(m.need * 0.45), 15, () => this.foe(g)); } else if (m.kind === 'siren') put(Math.round((12 + sim.day * 2) * this.crew()), 20, () => this.foe(g));
-    else if (m.kind === 'butcher') { put(6, 14, () => 'walker'); sim.stream.addPop(m.x, m.z, 'butcher'); } else put(4 + sim.day, 18, () => this.foe(g));
+    else if (m.kind === 'butcher') { put(6, 14, () => 'walker'); if (!this.butcher()) sim.stream.addPop(m.x, m.z, 'butcher'); } else put(4 + sim.day, 18, () => this.foe(g));
   }
   private foe(g: Rng): ZType { const n = this.sim.day, k = g.next(), a = CYCLE.runners(n) * 0.6, b = a + CYCLE.crawlers(n), c = b + (n < 4 ? 0 : 0.08); return k < a ? 'runner' : k < b ? 'crawler' : k < c ? 'armored' : 'walker'; }
 
@@ -190,11 +188,8 @@ export class Missions {
   /** Let go of the crate (Space). */
   release(p: Player) { if (this.hauling(p) && !this.helping(p)) this.putDown(p); }
 
-  /** They come for the noise: up to `want` of them so far. */
-  private rush(m: Mission, want: number) {
-    const { sim } = this; if (this.spawned >= want || sim.zombies.length >= 150 || sim.tick % 12) return;
-    const s = sim.findSpot(m.x, m.z, 28, 40); this.spawned++; if (s) spawnZombie(sim, this.foe(sim.rng), s.x, s.z, true);
-  }
+  /** They come for the noise, from wherever they are: up to `want` of them so far, fewer where it is empty. */
+  private rush(m: Mission, want: number) { if (this.sim.tick % 60 === 0) this.came += this.sim.stream.draw(m.x, m.z, Math.ceil(want - this.came), DEAD.call); }
   update(dt: number) {
     const { sim } = this, m = this.cur; if (!m || sim.over) return; const d = MISSIONS[m.kind], P = [...sim.players.values()].filter(p => p.alive && !p.away), far = Math.min(1e9, ...P.map(p => Math.hypot(flat(p.x) - flat(m.x), p.z - m.z)));
     if (!this.warned && sim.phase === 'day' && sim.day >= m.due && sim.phaseT < 80) { this.warned = true; sim.banner(d.name, 'Last light. It has to be done before night falls'); }
@@ -214,11 +209,11 @@ export class Missions {
         if (c && (sim.garage.gone(c) || c.dead)) { this.fail(); return; }
         const r = sim.radios[m.r], w = this.where(m); if ((m.by || m.car >= 0) && Math.hypot(flat(w.x) - r.x, w.z - r.z) < MISSION.deliver && (!c || sim.garage.speed(c) < 2)) this.win(); break;
       }
-      case 'nest': // enough of them, always: any that wandered off are made up for by others waking
-        if (far < 40 && sim.tick % 90 === 0 && this.about(m) < Math.min(6, m.need - m.t)) { const s = sim.findSpot(m.x, m.z, 16, 34); if (s) { const z = spawnZombie(sim, this.foe(sim.rng), s.x, s.z, false); z.hx = m.x; z.hz = m.z; z.ht = 12; z.alert = 12; } } break;
+      case 'nest': // any that wandered off are made up for by others close by. When there is nobody left at all, that is clear too
+        if (far < 40 && sim.tick % 60 === 0) { const S = sim.stream, n = this.about(m) + S.coming(m.x, m.z), more = S.draw(m.x, m.z, Math.min(6, m.need - m.t) - n, DEAD.call, MISSION.nest); if (n || more || S.waiting(m.x, m.z, MISSION.nest)) this.empty = 0; else if (++this.empty >= 5) this.win(); } break;
       case 'siren':
         if (sim.tick % 330 === 0) sim.emit({ t: 'sound', id: 'wail', x: m.x, z: m.z }); if (far < 90 && sim.tick % 120 === 0) sim.noise(m.x, m.z, MISSION.siren);
-        if (far < 55 && sim.tick % 420 === 0 && sim.zombies.length < 60) { const s = sim.findSpot(m.x, m.z, 32, 44); if (s) { const z = spawnZombie(sim, this.foe(sim.rng), s.x, s.z, false); z.hx = m.x; z.hz = m.z; z.ht = 30; z.alert = 30; } } break;
+        if (far < 90 && sim.tick % 420 === 0) sim.stream.draw(m.x, m.z, 2, DEAD.call); break;
       case 'butcher': this.stalk(m, far); break;
     }
   }
@@ -229,7 +224,16 @@ export class Missions {
     if (z) {
       m.hp = z.hp; if (Math.hypot(flat(z.x) - m.x, z.z - m.z) > 40) { m.x = flat(z.x); m.z = z.z; this.ver++; }
       if (!this.raged && z.hp < ZOMBIES.butcher.hp * 0.5) { this.raged = true; z.rage = 14; sim.emit({ t: 'sound', id: 'butcher', x: z.x, z: z.z }); sim.noise(z.x, z.z, 45); } else if (z.aware && sim.tick % 540 === 0) sim.emit({ t: 'sound', id: 'butcher', x: z.x, z: z.z });
-    } else if (far < 70 && ![...sim.stream.chunks.values()].some(c => c.pop.some(p => p.type === 'butcher'))) { const s = sim.findSpot(m.x, m.z, 0, 20) ?? sim.openNear(m.x, m.z); if (sim.nearestPlayer(s.x, s.z).d > 14) spawnZombie(sim, 'butcher', s.x, s.z, false).hp = m.hp; }
+    } else if (sim.tick % 60 === 0) {
+      const b = this.butcher(); if (b) { if (Math.hypot(b.x - m.x, b.z - m.z) > 40) { m.x = b.x; m.z = b.z; this.ver++; } } // out of sight, but he gets about
+      else if (far > DEAD.away) { const s = sim.openNear(m.x, m.z); sim.stream.addPop(s.x, s.z, 'butcher', m.hp); } // lost somehow: back at his tracks, with nobody near
+    }
+  }
+  /** Where he is, if there is one. */
+  private butcher(): { x: number; z: number; hp: number } | null {
+    const z = this.sim.zombies.find(z => z.type === 'butcher'); if (z) return { x: flat(z.x), z: z.z, hp: z.hp };
+    for (const c of this.sim.stream.chunks.values()) for (const p of c.pop) if (p.type === 'butcher') return { x: flat(p.x), z: p.z, hp: p.hp ?? ZOMBIES.butcher.hp };
+    return null;
   }
   /** Something died. */
   killed(z: Zombie) {
@@ -262,17 +266,14 @@ export class Missions {
   /** Too late, or lost for good. */
   fail() {
     const m = this.cur; if (!m) return; const d = MISSIONS[m.kind]; this.close(m, false); this.ver++;
-    if (this.risky(m)) this.debt = d.debt;
-    this.sim.banner(d.lost, this.risky(m) ? this.threat(d.debt) : 'There will be others');
-    if (m.kind === 'butcher') { for (const z of [...this.sim.zombies]) if (z.type === 'butcher') this.sim.removeZombie(z); for (const c of this.sim.stream.chunks.values()) c.pop = c.pop.filter(p => p.type !== 'butcher'); } // it is on its way
+    this.sim.banner(d.lost, 'There will be others');
   }
-  private threat(d: Debt) { return d === 'butcher' ? 'It is coming for you tonight' : d === 'siege' ? 'The big ones are coming for your walls tonight' : 'There will be more of them tonight'; }
-  /** Night falls: the deadline, then what you owe. The last words are for the night's banner. */
-  nightfall(): { debt: Debt | null; text: string } {
-    if (!MISSION.on) return { debt: null, text: '' };
+  /** Night falls, and with it the deadline. The words are for the night's banner. */
+  nightfall(): string {
+    if (!MISSION.on) return '';
     const m = this.cur; let text = ''; if (m && this.sim.day >= m.due && !(m.kind === 'relay' && m.on)) { text = MISSIONS[m.kind].lost; this.fail(); }
     if (this.offer) { this.offer = null; this.ver++; } // it was for today
-    const { debt } = this; if (debt) { this.debt = null; this.ver++; text = `${text ? text + '. ' : ''}${this.threat(debt)}`; } return { debt, text };
+    return text;
   }
 
   // --- dev tools and co-op ---
@@ -286,6 +287,6 @@ export class Missions {
   drop() { this.cur = this.offer = null; this.stand(); this.ver++; }
   /** Dev tools: done, just like that. */
   finish() { const m = this.cur; if (!m) return false; if (m.kind === 'butcher') { for (const z of [...this.sim.zombies]) if (z.type === 'butcher') this.sim.removeZombie(z); for (const c of this.sim.stream.chunks.values()) c.pop = c.pop.filter(p => p.type !== 'butcher'); } this.win(); return true; }
-  wire(): MissionWire { return { cur: this.cur && { ...this.cur }, offer: this.offer && { ...this.offer }, next: this.next, debt: this.debt, left: this.left }; }
-  sync(w: MissionWire) { this.cur = w.cur; this.offer = w.offer; this.next = w.next; this.debt = w.debt; this.left = w.left; this.stand(); this.ver++; }
+  wire(): MissionWire { return { cur: this.cur && { ...this.cur }, offer: this.offer && { ...this.offer }, next: this.next, left: this.left }; }
+  sync(w: MissionWire) { this.cur = w.cur; this.offer = w.offer; this.next = w.next; this.left = w.left; this.stand(); this.ver++; }
 }

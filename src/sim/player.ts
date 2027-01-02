@@ -17,7 +17,7 @@ import { depthAt, speedIn, splashNoise, WADE } from './water.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
-import { damageZombie, staggerZombie, type Zombie } from './zombies.ts';
+import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
@@ -796,7 +796,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (td) {
         // Silent: no noise for the others to hear. A heavy blade takes the head clean off.
         z.limb.head = Math.min(z.limb.head, 1); z.hp = Math.min(z.hp, 1);
-        damageZombie(sim, z, PART.head, mel.dmg >= 55 ? 999 : 39, dir, 30, false);
+        damageZombie(sim, z, PART.head, mel.dmg >= 55 ? 999 : 39 / toughness(sim), dir, 30, false);
         sim.emit({ t: 'msg', p: p.id, text: 'Silent takedown' });
         sim.emit({ t: 'sound', id: 'stab', x: z.x, z: z.z, p: p.id });
       } else {
