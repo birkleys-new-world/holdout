@@ -1,12 +1,10 @@
-// The Hunting Rifle's scope: first-person look maths, kept free of the DOM so tests can drive it.
+// The rifle scope (guns with `scope` in config.ts): first-person look maths, kept free of the DOM so tests can drive it.
 import { Vector3 } from 'three';
 import { pickZombie } from '../sim/ballistics.ts';
 import { GROUPS } from '../sim/config.ts';
 import { level } from '../sim/levels.ts';
 import type { Sim } from '../sim/sim.ts';
 
-/** Guns that have a scope. */
-export const SCOPED = new Set(['rifle']);
 /** How far up and down you can look through it (radians); the gun itself stops at -0.9 / 0.5. */
 export const PITCH = { min: -0.85, max: 0.45 };
 /** Magnification steps on the wheel, and the furthest the scope ranges out. */

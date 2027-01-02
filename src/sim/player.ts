@@ -324,7 +324,7 @@ function window(sim: Sim, p: Player, yaw: number) {
 function shoot(sim: Sim, p: Player) {
   // Randomness follows from the input number, so a client's prediction and the server agree on every shot.
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
-  const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
+  const h = handling(g), can = hasAtt(g, 'suppressor'), quiet = can || !!d.quiet, back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
   if (p.car >= 0) { const l = window(sim, p, p.gunYaw); from.set(p.x + Math.sin(p.gunYaw) * l, m.y, p.z + Math.cos(p.gunYaw) * l); } // out of the car window
   if (p.gunPitch < -0.1) { // down out of an upstairs window: over the sill, on the same line
     const o = sim.floors.out(p.x, m.y, p.z, Math.sin(p.gunYaw), Math.cos(p.gunYaw)), gs = Math.sin(p.gunYaw), gc = Math.cos(p.gunYaw), l = o ? (o.x - from.x) * gs + (o.z - from.z) * gc : 0;
@@ -344,11 +344,11 @@ function shoot(sim: Sim, p: Player) {
   if (d.t.pump) p.pump = d.t.pump;
   else {
     if (g.mag) { g.mag--; g.chamber = true; }
-    if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: false });
+    if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: d.ammo === 'shells' });
   }
   sim.noise(p.x, p.z, d.noise * h.noise);
-  const jam = foul(g, quiet, r); if (jam) { say(sim, p, jam === JAM.double ? 'Double feed: press R to clear it, or switch guns' : 'Jammed: press R to clear it'); snd(sim, p, 'jam'); }
-  if (quiet) { // it burns out in the end
+  const jam = foul(g, can, r); if (jam) { say(sim, p, jam === JAM.double ? 'Double feed: press R to clear it, or switch guns' : 'Jammed: press R to clear it'); snd(sim, p, 'jam'); }
+  if (can) { // it burns out in the end
     g.can = Math.round((g.can - 100 / (ATTACH.suppressor.shots[d.id] ?? 100)) * 100) / 100;
     if (g.can <= 0) { g.can = 0; g.att = g.att.filter(a => a !== 'suppressor'); say(sim, p, 'Your suppressor has burned out'); snd(sim, p, 'dry'); }
   }
