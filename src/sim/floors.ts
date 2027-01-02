@@ -5,6 +5,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CELL, GRID, GROUPS, ROWS, STRIDE, type Mat } from './config.ts';
 import { CONTAINERS, makeItem, rareFinds, rollLoot, type ContainerKind } from './items.ts';
+import { placeOfRole, settle, type Place } from './loot.ts';
 import type { Corpse } from './ragdoll.ts';
 import { Rng } from './rng.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
@@ -22,7 +23,7 @@ const LC = OFF / CELL, STEPS = 7, RUN = STEPS * CELL, UP = RUN - 0.45, DOWN = RU
 export const TIMBER = 700;
 const FLIGHT = STEPS + 3, IRON = 1200, BAR_HP = 420;
 export interface Stairs { b: Tall; /** the storey they start on */ k: number; axis: 'x' | 'z'; dir: 1 | -1; /** along the axis: where they start */ at: number; /** across it: the near and far side */ lo: number; hi: number; /** which side the open banister is on */ open: 'lo' | 'hi'; /** broken */ gone: boolean; cols: RAPIER.Collider[]; frame: RAPIER.Collider[]; /** cells it closes off, cells whose floor holds it up, and the ends of it */ solid: number[]; rest: number[]; ends: number[]; plan: Plan; hp: number; /** a flight of a fire escape, and the landing at its top */ metal: boolean; deck: number[]; shed: boolean; /** broken or rebuilt by somebody: for whoever joins later */ told: boolean; /** cells for a barricade, at the foot and at the top */ bars: [number[], number[]] }
-export interface Tall { /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[]; /** by storey: cells that never had a floor, beside a tower or round a pole */ bare: (Set<number> | undefined)[]; /** storeys out in the open, on the roof of what is below */ decks: Set<number> }
+export interface Tall { /** what sort of place it stands in (loot.ts) */ place?: Place; /** squares of floor each storey still has, and had; goes up when what is drawn has to change */ left: number[]; full: number[]; rev: number; id: number; kind: Building['kind']; x0: number; z0: number; x1: number; z1: number; floors: number; /** the highest storey there is: a flat roof counts as one */ top: number; roof: boolean; stairs: Stairs[]; escape: Stairs[]; down: boolean; cols: RAPIER.Collider[][]; sids: number[]; rooms: { x: number; z: number; k: number }[]; /** its upstairs windows, once somebody needs them */ wins?: Window[]; /** by storey: cells that never had a floor, beside a tower or round a pole */ bare: (Set<number> | undefined)[]; /** storeys out in the open, on the roof of what is below */ decks: Set<number> }
 type Side = Flight['side'];
 /** Half the width of the landing mark on a hospital's roof, in metres. */
 export const HELIPAD = 5.5;
@@ -371,7 +372,7 @@ export class Floors {
   }
   private build(q: Building, r: Rng, floors: number) {
     const { sim } = this, { st } = sim, low = st.structures.find(s => s.roof && !s.roof.slab && s.roof.x0 === q.x0 && s.roof.z0 === q.z0); if (!low) return;
-    const b: Tall = { id: this.list.length, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [], bare: [], decks: new Set() };
+    const b: Tall = { id: this.list.length, place: q.place, kind: q.kind, x0: q.x0, z0: q.z0, x1: q.x1, z1: q.z1, floors, top: 0, roof: false, stairs: [], escape: [], down: false, left: [0], full: [0], rev: 0, cols: [[]], sids: [low.id], rooms: [], bare: [], decks: new Set() };
     const P = q.plan?.sheets, first = P ? P[0].up[0] : this.site(b, 0, r, new Set()); if (!first) return; // no room for stairs: it stays as it is
     for (const c of this.cells(b, 0)) this.over.set(c, b);
     if (!P) this.clearWay(b, first); this.list.push(b); this.sids.set(low.id, b); for (const p of P?.[0].up ?? [first]) this.lay(b, p, 0);
@@ -420,6 +421,11 @@ export class Floors {
     }
     return [];
   }
+  /** What is in a box up here. */
+  private find(c: ContainerKind, x: number, z: number, r: Rng, place: Place, role = '') {
+    const s = (this.sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0;
+    return settle(s, c, place, rareFinds(s, c, rollLoot(r, c)), role);
+  }
   /** A flat roof to stand on: a low parapet, and now and then somebody's lookout. */
   private crown(b: Tall, r: Rng, below: Plan, on?: Room) {
     const { sim } = this, { st } = sim, k = b.top, sh = k * LC, X0 = (on?.x0 ?? Math.round(b.x0 * 2)) + sh, Z0 = on?.z0 ?? Math.round(b.z0 * 2), X1 = (on?.x1 ?? Math.round(b.x1 * 2) - 1) + sh, Z1 = on?.z1 ?? Math.round(b.z1 * 2) - 1, low = st.structures[b.sids[0]], mat: Mat = st.plan.get(idx(Math.round(b.x0 * 2), Math.round(b.z0 * 2)))![0].mat, spec: WallSpec = new Map();
@@ -432,16 +438,16 @@ export class Floors {
     if (isBig(b.kind)) for (let i = b.kind === 'mall' ? 26 : 5 + r.int(4); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('vent', p.x, p.z, r.int(4) * Math.PI / 2); }
     if (pad) { // the ones who were carried up here to be flown out
       const e = r.sign(); for (let i = 0; i < 4; i++) sim.stream.addProp(i < 3 ? 'gurney' : 'wheelchair', mx + e * (HELIPAD + 0.8), mz - 2.6 + i * 1.6, Math.PI / 2 + r.range(-0.25, 0.25)); const x = mx - e * (HELIPAD + 0.7); used.push({ x: mx + e * (HELIPAD + 0.8), z: mz });
-      for (const [c, z] of [['medcart', mz - 1], ['duffel', mz + 0.8]] as [ContainerKind, number][]) sim.addContainer(c, x, z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); for (let i = 2 + r.int(3); i > 0; i--) sim.stream.addPop(mx + r.range(-3, 3), mz + r.range(-3, 3), r.next() < 0.3 ? 'crawler' : 'walker');
+      for (const [c, z] of [['medcart', mz - 1], ['duffel', mz + 0.8]] as [ContainerKind, number][]) sim.addContainer(c, x, z, r.range(0, 6), this.find(c, x, z, r, 'hospital')); for (let i = 2 + r.int(3); i > 0; i--) sim.stream.addPop(mx + r.range(-3, 3), mz + r.range(-3, 3), r.next() < 0.3 ? 'crawler' : 'walker');
     }
     for (let i = 1 + r.int(3); i > 0; i--) { const p = spot(); if (p) sim.stream.addProp('crate', p.x, p.z, r.range(0, 1.5)); }
-    if (r.next() < 0.4) for (const c of ['ammobox', 'duffel'] as ContainerKind[]) { const p = spot(); if (p) sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))).items.push(...c === 'duffel' ? [makeItem('rope')] : []); }
+    if (r.next() < 0.4) for (const c of ['ammobox', 'duffel'] as ContainerKind[]) { const p = spot(); if (p) sim.addContainer(c, p.x, p.z, r.range(0, 6), this.find(c, p.x, p.z, r, placeOfRole('', b.kind, b.place))).items.push(...c === 'duffel' ? [makeItem('rope')] : []); }
   }
   /** The top of a tower: whoever kept watch here left their things. */
   private perch(b: Tall, r: Rng, below: Plan, on: Room) {
     const { sim } = this, k = b.top, used = new Set([...this.taken(b, below, k, true), ...this.shut(b, below, k, true)]); for (let i = 0; i < STEPS; i++) for (const d of [1, 2]) used.add(this.cell(b, below, k, i, d));
     const spot = (m: number) => { for (let t = 0; t < 60; t++) { const x = r.range(on.x0 / 2 + 0.6 + m, on.x1 / 2 - 0.1 - m) + k * OFF, z = r.range(on.z0 / 2 + 0.6 + m, on.z1 / 2 - 0.1 - m), l: number[] = []; for (let u = -m; u <= m + 0.01; u += m) for (let v = -m; v <= m + 0.01; v += m) l.push(cellAt(x + u, z + v)); if (l.some(c => used.has(c))) continue; for (const c of l) used.add(c); return { x, z }; } return null; };
-    const p = spot(0.45); if (p) { const c: ContainerKind = r.next() < 0.5 ? 'ammobox' : 'duffel'; sim.addContainer(c, p.x, p.z, r.range(0, 6), rareFinds((sim.seed ^ Math.imul(Math.round(p.x * 8), 73856093) ^ Math.imul(Math.round(p.z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); } const q = spot(0.35); if (q) sim.stream.addProp('chair', q.x, q.z, r.range(0, 6)); const o = spot(0.4); if (o) sim.stream.addProp('crate', o.x, o.z, r.range(0, 1.5));
+    const p = spot(0.45); if (p) { const c: ContainerKind = r.next() < 0.5 ? 'ammobox' : 'duffel'; sim.addContainer(c, p.x, p.z, r.range(0, 6), this.find(c, p.x, p.z, r, placeOfRole('', b.kind, b.place))); } const q = spot(0.35); if (q) sim.stream.addProp('chair', q.x, q.z, r.range(0, 6)); const o = spot(0.4); if (o) sim.stream.addProp('crate', o.x, o.z, r.range(0, 1.5));
   }
   /** Every cell a staircase needs. up: as it lies on the storey it reaches. */
   private taken(b: Tall, p: Plan, k: number, up: boolean) { const s = new Set<number>(); for (let i = up ? -1 : -3; i <= STEPS + (up ? 3 : 1); i++) for (let d = 1; d <= 3; d++) s.add(this.cell(b, p, k, i, d)); return s; }
@@ -556,13 +562,13 @@ export class Floors {
   }
   /** Storey k of a big building, from its plan. */
   private planned(b: Tall, k: number, r: Rng, sheet: Sheet, taken: number) {
-    let rich = false;
+    let rich = false, role = '', place: Place = 'town';
     const { sim } = this, { st } = sim, s = frame(sheet, k * LC), w = st.build(s.spec, st.structures[b.sids[0]].tint); b.sids[k] = w.id; this.sids.set(w.id, b);
     for (const q of s.wins) st.boarded(st.addWindow(q.cells, q.axis), q.nails); for (const q of s.doors) st.addDoor(q.cells, q.axis, q.mat, q.lock, q.nails, q.roll, q.up); for (const c of this.cells(b, k)) this.ground.set(c, sheet.deck ? ROOFING : boarded(b) ? 4 : 5); b.full[k] = b.left[k] = [...this.panels(b, k)].length; this.slab(b, k);
-    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) if (this.ground.has(idx(x, z))) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); if (c === 'bench') o.searched = true; if (taken && r.next() < taken && !rich) o.items.length = 0; } });
+    const F = new Furnisher({ r, tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) if (this.ground.has(idx(x, z))) this.ground.set(idx(x, z), 5); }, keep: s.keep, ways: s.ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), box: (c, x, z, yaw) => { const o = sim.addContainer(c, x, z, yaw, this.find(c, x, z, r, place, role)); if (c === 'bench') o.searched = true; if (taken && r.next() < taken && !rich && place !== 'vaultflat' && place !== 'nurseflat') o.items.length = 0; } });
     for (const p of sheet.hold ?? []) for (let z = p.z0; z <= p.z1; z++) for (let x = p.x0; x <= p.x1; x++) F.used.add(idx(x, z) + k * LC);
     for (const p of sheet.poles ?? []) for (let z = p.z0 - 2; z <= p.z1 + 2; z++) for (let x = p.x0 - 2; x <= p.x1 + 2; x++) { s.keep.add(idx(x, z) + k * LC); if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) F.used.add(idx(x, z) + k * LC); }
-    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; F.furnish(q.role, q); if (r.next() < 0.14 && q.role !== 'rooftop') sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
+    for (const q of s.rooms) { const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k }); rich = !!q.rich; role = q.role; place = placeOfRole(role, b.kind, b.place); F.furnish(q.role, q); if (r.next() < 0.14 && q.role !== 'rooftop') sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 }); }
     for (const q of s.rooms) for (let i = q.pack ?? 0, t = 0; i > 0 && t < 60; t++) { const c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)); if (F.used.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), r.next() < 0.15 ? 'runner' : 'walker'); i--; }
     const open = s.rooms.filter(q => q.role !== 'stairs'); for (let i = sheet.zeds[0] + r.int(sheet.zeds[1] - sheet.zeds[0] + 1), t = 0; i > 0 && t < 200; t++) {
       const q = r.pick(open), c = idx(q.x0 + r.int(q.x1 - q.x0 + 1), q.z0 + r.int(q.z1 - q.z0 + 1)), n = r.next(); if (F.used.has(c) || st.cells.has(c)) continue; sim.stream.addPop(cellX(c), cellZ(c), n < 0.08 ? 'runner' : n < 0.11 ? 'armored' : n < 0.3 ? 'crawler' : 'walker'); i--;
@@ -628,9 +634,10 @@ export class Floors {
 
     // --- what is in the rooms
     const size = (q: Room) => (q.x1 - q.x0 + 1) * (q.z1 - q.z0 + 1), top = k === 2; rooms.sort((p, q) => size(q) - size(p));
+    let role = '', place: Place = 'town';
     const F = new Furnisher({
       r, keep, ways, prop: (c, x, z, yaw) => sim.stream.addProp(c, x, z, yaw), tile: q => { for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) this.ground.set(idx(x, z), 5); },
-      box: (c, x, z, yaw) => { sim.addContainer(c, x, z, yaw, rareFinds((sim.seed ^ Math.imul(Math.round(x * 8), 73856093) ^ Math.imul(Math.round(z * 8), 19349663)) >>> 0, c, rollLoot(r, c))); },
+      box: (c, x, z, yaw) => { sim.addContainer(c, x, z, yaw, this.find(c, x, z, r, place, role)); },
       ok: cells => { const add = cells.filter(c => !bar[spot(c)]); for (const c of add) bar[spot(c)] = 1; if (roomy()) return true; for (const c of add) bar[spot(c)] = 0; return false; },
     }), used = F.used; for (const c of shut) used.add(c);
     const what = rooms.map((_, i): Role => top && i === 0 ? 'stash' : K.rooms[i % K.rooms.length]);
@@ -638,7 +645,7 @@ export class Floors {
     rooms.forEach((q, i) => {
       const x = (q.x0 + q.x1 + 1) / 4, z = (q.z0 + q.z1 + 1) / 4; b.rooms.push({ x, z, k });
       if (i === 0 && r.next() < 0.45 && !keep.has(cellAt(x, z))) sim.map.lamps.push({ x, y: 1.9, z, kind: 'lantern', yaw: 0 });
-      F.furnish(what[i], q);
+      role = what[i]; place = placeOfRole(role, b.kind, b.place); F.furnish(what[i], q);
     });
     for (let i = K.zeds[0] + r.int(K.zeds[1] - K.zeds[0] + 1); i > 0; i--) {
       const q = r.pick(rooms), x = (q.x0 + q.x1 + 1) / 4 + r.range(-0.8, 0.8), z = (q.z0 + q.z1 + 1) / 4 + r.range(-0.8, 0.8), c = cellAt(x, z), n = r.next(); if (used.has(c) || shut.has(c) || st.cells.has(c)) continue;

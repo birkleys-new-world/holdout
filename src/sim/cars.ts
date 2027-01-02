@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import { GROUPS, isBig } from './config.ts';
 import { letGo } from './carry.ts';
 import { consume, countOf, makeItem, rareFinds, rollLoot, type Item, type ItemId } from './items.ts';
+import { placeOfPoi, settle } from './loot.ts';
 import type { Bill } from './builds.ts';
 import { flat, level } from './levels.ts';
 import { gripAt } from './exposure.ts';
@@ -146,7 +147,8 @@ export class Cars {
   trunk(c: Car) {
     const { sim } = this; if (c.trunk >= 0) return sim.containers[c.trunk]; if (!sim.auth) return null;
     const q = spot(c, 0, -1.7), seed = (Math.imul(Math.round(c.hx * 8), 49979687) ^ Math.imul(Math.round(c.hz * 8), 67867967) ^ sim.seed) >>> 0;
-    const b = sim.addContainer('trunk', q.x, q.z, c.yaw, rareFinds(seed, 'trunk', rollLoot(new Rng(seed), 'trunk'))); c.trunk = b.id; this.mark(c); sim.emit({ t: 'container', c: b }); return b;
+    const at = sim.map.pois.filter(o => Math.hypot(o.x - c.hx, o.z - c.hz) < o.r).sort((a, b) => a.r - b.r)[0]; // whose car it was
+    const b = sim.addContainer('trunk', q.x, q.z, c.yaw, settle(seed, 'trunk', placeOfPoi(at?.kind ?? 'town'), rareFinds(seed, 'trunk', rollLoot(new Rng(seed), 'trunk')))); c.trunk = b.id; this.mark(c); sim.emit({ t: 'container', c: b }); return b;
   }
   carOf(box: number) { return this.sim.cars.find(c => c.trunk === box && box >= 0); }
   /** It went up: whoever is in it is thrown out, and most of what was in the trunk is ash. */

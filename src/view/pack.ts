@@ -4,6 +4,7 @@ import { TIERS } from '../sim/config.ts';
 import { CAR, JOBS, type Car, type CarJob } from '../sim/cars.ts';
 import { benchAt, isPlaceable, RECIPES } from '../sim/builds.ts';
 import { CONTAINERS, countOf, hasAtt, ITEMS, itemKg, itemName, magCap, MELEE, PACKS, VESTS, weightOf, type Gun, type Item, type ItemId } from '../sim/items.ts';
+import { usesLeft } from '../sim/injuries.ts';
 import { capacityOf, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
 import { canJam, nextRound } from '../sim/upkeep.ts';
@@ -28,7 +29,7 @@ export const NOTE: Record<ItemId, string> = {
   keys: 'Opens every locked flat, quietly.',
   flatkey: 'Opens one flat. Read the tag.',
   valMag: 'For the VSS.',
-  surgkit: 'Surgical kit.', antibiotics: 'Antibiotics.', morphine: 'Morphine.',
+  surgkit: 'Does all a medkit does, faster and to full health, three times over.', antibiotics: 'Heals you slowly for four minutes.', morphine: 'Eight minutes with next to no pain. Far stronger than pills.',
   battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',
   knife: 'Kills quietly from behind.', bat: 'Rocks them back.', machete: 'A heavy blade.', axe: 'The hardest hit, and the most tiring.',
   vest1: 'Light armour.', vest2: 'Heavy armour.', pack1: 'Carries 15 kg.', pack2: 'Carries 22 kg.', pack3: 'Carries 32 kg.', gun: 'A gun.',
@@ -40,7 +41,7 @@ const kgs = (n: number) => `${n.toFixed(1)} kg`;
 const about = (g: Gun) => `${TIERS[g.def.tier]}: ${g.def.job.toLowerCase()}.`;
 const loaded = (g: Gun) => g.mag === null ? 'No magazine' : g.def.cyl ? `${g.mag + +g.chamber} loaded` : `${g.mag}+${+g.chamber} loaded`;
 const dirty = (g: Gun) => g.dirt < 1 ? '' : `<span${g.dirt >= 50 ? ' class="bad"' : ''}>${Math.round(g.dirt)}% dirty</span>`;
-const detail = (i: Item) => i.id === 'suppressor' ? `${Math.ceil(i.dura!)}%` : i.gun ? loaded(i.gun) : VESTS[i.id] ? `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%` : i.n > 1 ? `×${i.n}` : '';
+const detail = (i: Item) => i.id === 'surgkit' ? `${usesLeft(i)} uses` : i.id === 'suppressor' ? `${Math.ceil(i.dura!)}%` : i.gun ? loaded(i.gun) : VESTS[i.id] ? `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%` : i.n > 1 ? `×${i.n}` : '';
 
 /** act: what a click does, 'mine' for your own things and 'take' for a box's. */
 function groups(list: Item[], act: 'mine' | 'take', only: Section | 'all', extra = '') {

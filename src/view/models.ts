@@ -324,9 +324,12 @@ const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
   smgMagX: () => new Kit().cyl(0.09, 0.09, 0.05, 0, 0.03, 0, 0x3a3d40, 0, 0, 0, 16).box(0.05, 0.04, 0.1, 0, 0.03, 0.1, 0x2c2f31).build(), rifleMagX: () => new Kit().cyl(0.11, 0.11, 0.07, 0, 0.04, 0, 0x2f3234, 0, 0, 0, 16).box(0.07, 0.05, 0.12, 0, 0.04, 0.13, 0x3a3d40).build(),
   valMag: () => new Kit().box(0.032, 0.04, 0.17, 0, 0.02, -0.01, 0x25272a).box(0.032, 0.04, 0.06, 0, 0.02, 0.095, 0x25272a, 0, 0.22).box(0.022, 0.03, 0.03, 0, 0.03, -0.1, 0xc39a45).build(),
   flatkey: () => new Kit().box(0.03, 0.01, 0.09, 0, 0.005, 0, 0xb8ad80).build(),
-  surgkit: () => new Kit().box(0.3, 0.12, 0.22, 0, 0.06, 0, 0x3f6b54).build(),
-  antibiotics: () => new Kit().box(0.1, 0.04, 0.06, 0, 0.02, 0, 0xe6e2d2).build(),
-  morphine: () => new Kit().box(0.08, 0.03, 0.05, 0, 0.015, 0, 0xd9c46a).build(),
+  // A surgeon's roll, open: green canvas, steel instruments in their loops, a white cross on the flap.
+  surgkit: () => { const k = new Kit().round(0.36, 0.05, 0.22, 0.02, 0, 0.025, 0, 0x2f5c49).box(0.34, 0.012, 0.09, 0, 0.056, -0.06, 0x3f6b54).box(0.07, 0.004, 0.022, 0, 0.065, -0.06, 0xeeeeea).box(0.022, 0.004, 0.07, 0, 0.065, -0.06, 0xeeeeea).box(0.32, 0.006, 0.012, 0, 0.066, 0.045, 0x1f3d31); for (let i = 0; i < 6; i++) k.cyl(0.006, 0.006, 0.11, -0.125 + i * 0.05, 0.062, 0.045, 0xb9bcb8, Math.PI / 2, 0, 0, 6); return k.build(); },
+  // A blister strip on its box.
+  antibiotics: () => { const k = new Kit().box(0.13, 0.035, 0.085, 0, 0.018, 0, 0xe6e2d2).box(0.132, 0.012, 0.03, 0, 0.026, -0.02, 0x3a6ea5).box(0.12, 0.006, 0.06, 0.015, 0.04, 0.02, 0xaeb4b8); for (let i = 0; i < 8; i++) k.cyl(0.009, 0.009, 0.008, -0.027 + (i % 4) * 0.028, 0.046, 0.006 + (i >> 2) * 0.028, 0xd7503c, 0, 0, 0, 8); return k.build(); },
+  // An autoinjector: tube, red cap, needle end.
+  morphine: () => new Kit().cyl(0.022, 0.022, 0.13, 0, 0.022, 0, 0xd9c46a, Math.PI / 2, 0, 0, 10).cyl(0.024, 0.024, 0.03, 0, 0.022, -0.078, 0xa3271d, Math.PI / 2, 0, 0, 10).cyl(0.012, 0.014, 0.03, 0, 0.022, 0.078, 0x33363a, Math.PI / 2, 0, 0, 8).box(0.046, 0.006, 0.05, 0, 0.042, 0.005, 0xeeeeea).build(),
   lmgBox: () => new Kit().box(0.24, 0.16, 0.13, 0, 0.08, 0, 0x4b5237).box(0.12, 0.02, 0.04, 0, 0.165, 0, 0xc39a45).build(), r357: () => new Kit().box(0.13, 0.08, 0.09, 0, 0.04, 0, 0x7a5a2c).box(0.135, 0.025, 0.095, 0, 0.045, 0, 0xc9c1a2).build(),
   suppressor: () => new Kit().cyl(0.024, 0.024, 0.22, 0, 0.025, 0, 0x141516, Math.PI / 2, 0, 0, 14).cyl(0.026, 0.026, 0.02, 0, 0.026, 0.1, 0x53585b, Math.PI / 2, 0, 0, 14).build(), reddot: () => ATT.reddot().build(),
   foregrip: () => new Kit().box(0.03, 0.036, 0.11, 0, 0.018, 0, 0x202325).box(0.034, 0.06, 0.014, 0, 0.03, -0.05, 0x3a3d40).build(), gunlight: () => new Kit().cyl(0.018, 0.016, 0.1, 0, 0.02, 0, 0x26292b, Math.PI / 2, 0, 0, 10).cyl(0.022, 0.018, 0.03, 0, 0.022, 0.055, 0x1a1c1d, Math.PI / 2, 0, 0, 10).cyl(0.018, 0.018, 0.004, 0, 0.022, 0.071, 0xe8e6d2, Math.PI / 2, 0, 0, 10).build(),
