@@ -20,14 +20,13 @@ import { Replica } from './net/replica.ts';
 import { pickZombie } from './sim/ballistics.ts';
 import { clamp, wrap } from './sim/rng.ts';
 import { Sim } from './sim/sim.ts';
-import { beamAngle, HordeView, PlayerView } from './view/actors.ts';
+import { beamAngle, DeadView, PlayerView } from './view/actors.ts';
 import { Audio } from './view/audio.ts';
 import { Fx } from './view/fx.ts';
 import { FireView } from './view/fire.ts';
 import { Weather } from './view/weather.ts';
 import { WaterView } from './view/water.ts';
 import { WildlifeView } from './view/wildlife.ts';
-import { FOG, STORM } from './sim/nights.ts';
 import { feltBy } from './sim/exposure.ts';
 import { TrackView } from './view/tracks.ts';
 import { Hud } from './view/hud.ts';
@@ -154,7 +153,7 @@ const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w 
 class Game {
   cars: CarView;
   practice: Practice | null;
-  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
+  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; dead: DeadView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -196,7 +195,7 @@ class Game {
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
     const c = m.shadow.camera; c.left = c.bottom = -SH; c.right = c.top = SH; c.near = 1; c.far = 70; scene.add(m, m.target);
-    this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.horde = new HordeView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
+    this.world = new WorldView(sim, scene); this.world.builds.car = id => this.cars.where(id); this.story = new StoryView(scene, c => this.panels.queue.push(c), sim); this.dead = new DeadView(scene); const cookie = flashlightCookie(); this.me = new PlayerView(scene, cookie, rep ? this.id : 0); this.me.wear(locker.look); // this tab's own pick, not the last one saved by any tab
     if (rep) for (let i = 1; i <= MAX_PLAYERS; i++) if (i !== this.id) { const v = new PlayerView(scene, cookie, i, true); v.wear(net?.seats.find(s => s.id === i)?.look); v.group.visible = false; this.friends.set(i, v); } // all made now: adding lights later would stall
     this.fx = new Fx(scene); this.tracks = new TrackView(scene); this.fire = new FireView(scene); this.fire.onAsh = () => this.world.burnGrass(); this.world.glows = this.fire.glows; this.weather = new Weather(sim, scene); this.water = new WaterView(sim, scene); this.animals = new WildlifeView(scene, audio);
     this.fx.onCasing = (x, z, s) => audio.casing(x, z, s);
@@ -214,7 +213,7 @@ class Game {
     const ui = this.panels, { sim } = this; if (!this.rep && !ui.map) return;
     if (ui.map) { const o = ui.sheet.over; if (o) ui.queue.push({ c: 'ping', x: o.x, z: o.z, kind: 'go' }); return; }
     const { z } = this.aim, x = sim.floors.floorAt(this.aim.x, z) ? this.aim.x : flat(this.aim.x), near = (l: { x: number; z: number }[], r: number) => l.some(o => Math.hypot(o.x - x, o.z - z) < r);
-    ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.horde.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
+    ui.queue.push({ c: 'ping', x, z, kind: near(sim.zombies.filter(q => (this.dead.fade.get(q.id) ?? 0) > 0.4), 1.6) ? 'danger' : near(sim.ground, 0.9) || near(sim.containers, 0.9) ? 'loot' : 'go' });
   }
   /** Take up the graphics settings. */
   private lush = opt('plants');
@@ -302,12 +301,12 @@ class Game {
     // Aim at whatever the cursor covers: a limb if it's on a zombie, else level with the gun.
     if (this.panels.busy) { i.ax = this.aim.x; i.ay = this.aim.y; i.az = this.aim.z; return i; }
     if (this.scoped) { // through the scope: aim where the crosshair sits, at any height
-      const h = headOf(this.p), skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
+      const h = headOf(this.p), skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.dead.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
       const s = scopeAim(this.sim, new THREE.Vector3(h.x, h.y, h.z), scopeDir(this.look.yaw, this.look.pitch), skip); this.aim.copy(s.point); this.range = s.range;
       i.ads = true; i.ax = s.point.x; i.ay = s.point.y; i.az = s.point.z; return i;
     }
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(mouse.x / innerWidth * 2 - 1, 1 - mouse.y / innerHeight * 2), this.steady);
-    const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.horde.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
+    const { origin: o, direction: d } = ray.ray, skip = new Set<number>(); for (const z of this.sim.zombies) if ((this.dead.fade.get(z.id) ?? 0) < 0.4) skip.add(z.id);
     if (!this.p.alive) low = false; this.hud.low = low;
     // Looking down, you aim at the ground under the cursor; a throw always goes there.
     this.point(o, d, skip, low || i.nade || i.lure || !!i.cmds?.some(c => c.c === 'molotov'));
@@ -361,7 +360,7 @@ class Game {
     // A jump this far is a teleport: move the camera and load everything at once.
     const far = Math.hypot(x - this.focus.x, z - this.focus.z) > 25; if (far) this.focus.set(x, viewer.base, z);
     this.day += clamp(sim.light - this.day, -dt * 0.4, dt * 0.4); if (far) this.day = sim.light;
-    const sky = this.weather; sky.update(run ? dt : 0, this.focus.x, this.focus.z, this.day, this.fx, far, sim.indoors(ex, z)); this.world.power = sky.power; this.hud.deaf = feltBy(sim, eye).hearing; this.hud.glare(this.day > 0.4 && sim.soil(this.focus.x, this.focus.z).depth > 0.3); audio.weather(run ? sky.rain : 0, run ? sky.wind : 0, run ? sky.gust : 0, sky.snow, sim.indoors(ex, z));
+    const sky = this.weather; sky.update(run ? dt : 0, this.focus.x, this.focus.z, this.day, this.fx, far, sim.indoors(ex, z)); this.hud.deaf = feltBy(sim, eye).hearing; this.hud.glare(this.day > 0.4 && sim.soil(this.focus.x, this.focus.z).depth > 0.3); audio.weather(run ? sky.rain : 0, run ? sky.wind : 0, run ? sky.gust : 0, sky.snow, sim.indoors(ex, z));
     this.hud.sky(sky, this.scoped ? this.look.yaw : Math.PI, dt);
     this.cars.update(a, run ? dt : 0, this.focus.x, this.focus.z, own && p.seat === 0 ? p.car : -1, off, this.fx);
     audio.car(run ? [...sim.garage.live].map(c => ({ x: c.x, z: c.z, v: sim.garage.speed(c), gas: Math.abs(c.m!.gas), skid: c.m!.skid, on: !!sim.garage.driver(c) && !sim.garage.fault(c), rough: ![1, 3, 6].includes(sim.groundAt(cellAt(c.x, c.z))), sick: c.engine < 35 || sim.garage.fuel(c) < 0.15, inside: eye.car === c.id })) : []);
@@ -373,9 +372,9 @@ class Game {
     for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.ride = this.cars.seat(q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
     this.missions.update(sim, sim.time, id => id === p.id ? this.me : this.friends.get(id));
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
-    this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
+    this.dead.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     this.water.update(run ? dt : 0, sim.time, this.focus.x, this.focus.z); this.animals.update(sim, run ? dt : 0, sim.time, this.visible, this.focus.x, this.focus.z, this.day < 0.35);
-    this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.horde.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
+    this.fire.update(sim, run ? dt : 0, sim.time, this.focus.x, this.focus.z, this.cam, this.fx, id => this.dead.fade.get(id) ?? 0); audio.blaze(run ? this.fire.glows : []);
     if (run) this.fx.update(dt, this.cam);
     this.tracks.update(sim, dt, this.focus.x, this.focus.z);
     if (run || !sim.wrecks.hot.size) audio.fuming(this.fx.fumes([...sim.wrecks.hot].map(i => sim.tanks[i]), WRECK.warn, run ? dt : 0)); else audio.fuming([]);
@@ -413,8 +412,8 @@ class Game {
   light() {
     const W = this.weather, k = this.day * (1 - 0.35 * W.storm), h = this.sim.hour, t = this.sim.phase === 'day' ? (h - 6) / 14 : 0.3, low = 1 - Math.min(1, Math.sin(clamp(t, 0.02, 0.98) * Math.PI) * 1.5), s = this.sun, flash = W.flash * opt('flash') / 100;
     const mix = (a: number, b: number, q: number) => A.set(a).lerp(B.set(b), q);
-    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) * (1 - 0.4 * W.out * (1 - k)) + flash * (3.2 + 4.5 * k);
-    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) * (1 - 0.35 * W.out * (1 - k)) + flash * (2.6 + 3 * k); const grey = W.storm * clamp(k * 1.5, 0, 1); s.color.lerp(CLOUD, grey * 0.45); this.sky.color.lerp(CLOUD, grey * 0.35); s.intensity *= 1 + 0.3 * grey; this.sky.intensity *= 1 + 0.45 * grey; // overcast, but still easy to read
+    s.color.copy(mix(0x9db8e6, 0xfff0d8, Math.min(1, k * 1.6)).lerp(B.set(0xff9a55), low * 0.75 * Math.min(1, k * 3))); s.intensity = (1.5 + 2 * k) * (1 - 0.35 * W.storm) * (1 - 0.45 * W.fog) + flash * (3.2 + 4.5 * k);
+    this.sky.color.copy(mix(0x6a86b0, 0xb4c6d8, k)); this.sky.groundColor.copy(mix(0x34342a, 0x57523e, k)); this.sky.intensity = (1.35 + 1.05 * k) + flash * (2.6 + 3 * k); const grey = W.storm * clamp(k * 1.5, 0, 1); s.color.lerp(CLOUD, grey * 0.45); this.sky.color.lerp(CLOUD, grey * 0.35); s.intensity *= 1 + 0.3 * grey; this.sky.intensity *= 1 + 0.45 * grey; // overcast, but still easy to read
     const bg = mix(0x070a0e, 0x8d979c, k).lerp(B.set(0xa87a58), low * 0.35 * k * (1 - W.storm)).lerp(CLOUD_BG, grey * 0.6); (this.scene.background as THREE.Color).copy(bg); const f = this.scene.fog as THREE.Fog; f.color.copy(bg); const out = Math.max(0, this.dist - 29), want = SH + 4 * Math.ceil(out / 4.5); f.near = 24 + 8 * k + out; f.far = 60 + 40 * k + out * 1.6;
     if (want !== this.span) { this.span = want; const c = s.shadow.camera; c.left = c.bottom = -want; c.right = c.top = want; c.updateProjectionMatrix(); } if (this.scoped && W.fog) { f.near *= 1 - 0.8 * W.fog; f.far *= 1 - 0.75 * W.fog; }
     const dx = k > 0.02 ? (0.5 - t) * 34 : -13, dz = k > 0.02 ? 13 : -9, g = this.span * 2 / s.shadow.mapSize.x, x = Math.round(this.focus.x / g) * g, z = Math.round(this.focus.z / g) * g; // snap to texels: no shadow shimmer
