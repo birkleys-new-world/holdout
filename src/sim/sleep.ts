@@ -60,7 +60,7 @@ function beside(sim: Sim, u: Built) {
 /** Out of bed, for whatever reason. Does nothing to someone who is up. */
 export function wake(sim: Sim, p: Player, why: 'rested' | 'noise' | 'hurt' | 'self') {
   if (!p.sleep || !sim.auth) return;
-  const u = sim.builds.list.get(p.sleep); p.sleep = 0;
+  const u = sim.builds.list.get(p.sleep); p.sleep = 0; p.prone = 0; p.crouch = 1; // you get up from a crouch, not off your belly
   p.groggy = why === 'rested' ? -SLEEP.up : SLEEP.up + SLEEP.groggy;
   if (u) { const s = beside(sim, u); settle(p, s.x, s.z); p.body.setTranslation({ x: s.x, y: 0.9, z: s.z }, true); }
   sim.emit({ t: 'wake', p: p.id, why });
