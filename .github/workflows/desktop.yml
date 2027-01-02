@@ -1,7 +1,7 @@
 name: desktop
 
 # Builds the Windows app and runs its self test and a real old-to-new update on Windows. By hand, or on a version tag (which also
-# makes a release, only if all of that passed).
+# makes a release, only if all of that and the whole test suite (tests.yml) passed).
 on:
   workflow_dispatch:
   push:
@@ -76,8 +76,13 @@ jobs:
             ${{ runner.temp }}/update-case-*.log
           retention-days: 7
 
+  # The whole suite, before anything can be published.
+  tests:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/tests.yml
+
   release:
-    needs: build
+    needs: [build, tests]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,0 +1,54 @@
+name: tests
+
+# Types, web build and every test file. On main, by hand, and (called by desktop.yml) before a tag can be released.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: node node_modules/typescript/bin/tsc --noEmit
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: node node_modules/vite/bin/vite.js build
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      # One file at a time, so the timing tests measure the code and not each other.
+      - run: >-
+          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/10
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./.github/annotate-reporter.mjs --test-reporter-destination=stdout
+          "test/*.test.ts"
