@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Sim } from '../src/sim/sim.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
+import { level, OFF } from '../src/sim/levels.ts';
 import { CELL, CYCLE, GRID, ROWS, SLEEP, type Mat } from '../src/sim/config.ts';
 import { cellAt, type WallSpec } from '../src/sim/structures.ts';
 import { sendZombie, spawnZombie } from '../src/sim/zombies.ts';
@@ -167,4 +168,16 @@ test('dev: tired sets the hours, visitors sends some of the dead', () => {
   const { sim, p, step } = home(); sim.phaseT = 1e6;
   step({ 1: { cmds: [{ c: 'dev', op: 'tired', a: 30 }] } }); assert.ok(Math.abs(p.tired - 30) < 0.01);
   step({ 1: { cmds: [{ c: 'dev', op: 'visitors' }] } }); assert.ok(sim.zombies.length > 0); assert.ok(sim.zombies.some(z => z.ht > 0));
+});
+
+test('a bed upstairs: sleep in it, and get up on the same floor', () => {
+  const sim = new Sim(4), p = sim.addPlayer(1); (sim as any).dropAt = -1;
+  const quiet = () => { for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); };
+  const b = sim.floors.list.find(q => q.floors > 1)!, s = b.stairs[0], at = s.at + s.dir * 4, mid = (s.lo + s.hi) / 2, up = s.axis === 'x' ? { x: at + OFF, z: mid } : { x: mid + OFF, z: at };
+  sim.teleport(p, up.x, up.z); quiet(); const bed = sim.builds.add('bed', p.x, p.z, 0); sim.phase = 'night'; sim.phaseT = CYCLE.night(1); p.tired = 30; p.yaw = 0; p.inv = []; /* with planks, the stairhead offers to be barricaded first */
+  const run = (inp: Partial<PlayerInput>) => sim.step(new Map([[1, { ...emptyInput(), ax: bed.x, az: bed.z, ...inp }]]));
+  for (let i = 0; i < 200 && !p.sleep; i++) run({ use: true });
+  assert.equal(p.sleep, bed.id, JSON.stringify({ i: p.interact?.kind, a: p.action?.kind, msg: sim.events.filter((e: any) => e.t === 'msg'), phaseT: sim.phaseT, t: p.tired, lv: [level(p.x), level(bed.x)] })); assert.equal(level(p.x), level(bed.x)); assert.ok(level(p.x) > 0);
+  assert.doesNotThrow(() => waysIn(sim, bed.x, bed.z));
+  run({}); run({ mz: 1 }); assert.equal(p.sleep, 0); assert.equal(level(p.x), level(bed.x)); assert.ok(Math.hypot(p.x - bed.x, p.z - bed.z) < 2.5);
 });
