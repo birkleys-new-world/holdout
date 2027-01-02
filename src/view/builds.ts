@@ -11,8 +11,14 @@ import { Rng } from '../sim/rng.ts';
 import type { Sim } from '../sim/sim.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { boxGeo, generatorGeo } from './models.ts';
+import { furnishGeo, lampBulbGeo, stoveGlowGeo, storeGeo } from './basegeo.ts';
 
+/** Lit by a running generator? (builds.ts) */
+export const lampOn = (sim: Sim, b: Built) => sim.builds.lampOn(b);
+/** A lamp's light: how high it hangs, how far it reaches and how wide. It borrows one of the floodlights' lights. */
+const LAMP = { y: 1.42, range: 7, angle: 1.35 };
 const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
+  ...furnishGeo, ...storeGeo,
   benchkit: () => boxGeo.bench(),
   sandbag: () => {
     const k = new Kit(), r = new Rng(5), C = [0x8f8059, 0x9c8c63, 0x857650, 0xa0916a];
@@ -62,6 +68,7 @@ export class BuildView {
   private ghost: THREE.Mesh | null = null; private kind: PlaceKind | null = null;
   /** A fixed number of real lights, handed to the nearest lamps: adding lights would recompile every shader. */
   private lights: THREE.SpotLight[] = []; private glass: THREE.BufferGeometry | null = null; private cold = new THREE.MeshBasicMaterial({ color: 0x3a3d3e }); private hot = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.3, 3.5) });
+  private bulb: THREE.BufferGeometry | null = null; private stove: THREE.BufferGeometry | null = null; private warm = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.1, 1.3) }); private ember = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.9, 0.25) });
   private cords: THREE.Mesh | null = null; private cordKey = ''; private wedge: THREE.Mesh;
   private hemp = new THREE.MeshStandardMaterial({ color: 0xb59a68, roughness: 0.95 });
   /** Where a car is drawn at the moment. */ car: ((id: number) => { x: number; z: number; yaw: number } | null) | null = null;
@@ -75,16 +82,22 @@ export class BuildView {
   private geo(k: PlaceKind) { let g = this.geos.get(k); if (!g) this.geos.set(k, g = GEO[k]()); return g; }
   /** fx, fz: what the camera looks at. dark: 0 by day to 1 at night. */
   private power(sim: Sim, time: number, fx: number, fz: number, dark: number) {
-    const { cables } = sim.builds, on = cables.filter(c => c.g.on).map(c => ({ ...c, d: apart(c.l.x, c.l.z, fx, fz) })).filter(c => c.d < 46).sort((a, b) => a.d - b.d);
-    const lit = new Set(on.map(c => c.l.id)); for (const [id, m] of this.at) if (m.children[0]) (m.children[0] as THREE.Mesh).material = lit.has(id) ? this.hot : this.cold;
+    const cables = sim.builds.cables.filter(c => c.l.kind === 'flood'), on = cables.filter(c => c.g.on).map(c => ({ ...c, d: apart(c.l.x, c.l.z, fx, fz) })).filter(c => c.d < 46).sort((a, b) => a.d - b.d);
+    const lit = new Set(on.map(c => c.l.id)); for (const [id, m] of this.at) if (m.children[0] && sim.builds.list.get(id)?.kind === 'flood') (m.children[0] as THREE.Mesh).material = lit.has(id) ? this.hot : this.cold;
+    const lamps: { u: Built; d: number }[] = [];
+    for (const b of sim.builds.list.values()) if (b.kind === 'lamp') { const lit = lampOn(sim, b), bulb = this.at.get(b.id)?.children[0] as THREE.Mesh | undefined; if (bulb) bulb.material = lit ? this.warm : this.cold; const d = apart(b.x, b.z, fx, fz); if (lit && d < 30) lamps.push({ u: b, d }); }
     // Headlights share the lamps: the nearest win.
-    const cars = sim.cars.filter(c => c.lights && c.battery && !sim.garage.gone(c)).map(c => ({ c, d: Math.hypot(c.x - fx, c.z - fz) - 12 })).filter(o => o.d < 46), all = [...on.map(l => ({ l, d: l.d })), ...cars].sort((a, b) => a.d - b.d);
+    const cars = sim.cars.filter(c => c.lights && c.battery && !sim.garage.gone(c)).map(c => ({ c, d: Math.hypot(c.x - fx, c.z - fz) - 12 })).filter(o => o.d < 46), all = [...on.map(l => ({ l, d: l.d })), ...cars, ...lamps].sort((a, b) => a.d - b.d);
     this.lights.forEach((s, i) => {
-      const it = all[i], b = this.beams[i]; if (it && 'c' in it) {
+      const it = all[i], b = this.beams[i], lamp = !!it && 'u' in it; s.angle = lamp ? LAMP.angle : FLOOD.angle; s.distance = lamp ? LAMP.range : FLOOD.range; // uniforms only: nothing recompiles
+      if (it && 'u' in it) { // straight down from under the shade
+        s.position.set(it.u.x, LAMP.y, it.u.z); lift(s.position); s.target.position.set(s.position.x, s.position.y - 1, s.position.z + 0.01); s.intensity = 5 + 14 * dark; s.color.set(0xffd9a0); b.dir.w = 0; return;
+      }
+      if (it && 'c' in it) {
         const o = this.car?.(it.c.id) ?? it.c, q = spot(o, 0, 2.5); b.from.set(q.x, 0.75, q.z); b.off = 0; b.dir.set(Math.sin(o.yaw), -0.06, Math.cos(o.yaw), 1);
         s.position.copy(b.from); s.target.position.set(q.x + b.dir.x * 5, 0.45, q.z + b.dir.z * 5); s.intensity = 40 + 480 * dark; s.color.set(0xfff0d2); return;
       }
-      s.color.set(0xe6efff); const c = it?.l; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
+      s.color.set(0xe6efff); const c = it && 'l' in it ? it.l : null; if (!c) { s.intensity = 0; b.dir.w = 0; return; }
       const a = yawOf('flood', c.l.turn), tip = tipOf(level(c.l.x)), h = Math.cos(tip); b.from.set(c.l.x + Math.sin(a) * 0.15, FLOOD.y, c.l.z + Math.cos(a) * 0.15); b.off = c.l.x - flat(c.l.x); lift(b.from); b.dir.set(Math.sin(a) * h, -Math.sin(tip), Math.cos(a) * h, 1);
       const low = c.g.fuel <= 20 ? 0.7 + 0.3 * Math.sign(Math.sin(time * 13) + Math.sin(time * 7.3) + 0.6) : 1; // running on fumes
       s.position.copy(b.from); s.target.position.set(b.from.x + b.dir.x * 5, b.from.y + b.dir.y * 5, b.from.z + b.dir.z * 5); s.intensity = (35 + 190 * dark) * low;
@@ -99,12 +112,13 @@ export class BuildView {
   }
   private cordMat = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 });
   update(sim: Sim, time: number, fx: number, fz: number, dark: number) {
-    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = b.kind === 'rope' ? mesh(hanging(sim, b), this.hemp) : mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); lift(m.position); if (b.kind === 'flood') m.add(new THREE.Mesh(this.glass ??= lampGlass(), this.cold)); this.at.set(id, m); this.scene.add(m); } if (b.kind === 'rope') { m.rotation.y = yawOf('rope', b.turn); continue; } m.visible = shown(b.x, b.z); this.wear(m, b); }
+    for (const [id, b] of sim.builds.list) { let m = this.at.get(id); if (!m) { m = b.kind === 'rope' ? mesh(hanging(sim, b), this.hemp) : mesh(this.geo(b.kind), this.mats[0]); m.position.set(b.x, 0, b.z); lift(m.position); if (b.kind === 'flood') m.add(new THREE.Mesh(this.glass ??= lampGlass(), this.cold)); else if (b.kind === 'lamp') m.add(new THREE.Mesh(this.bulb ??= lampBulbGeo(), this.cold)); else if (b.kind === 'heater') m.add(new THREE.Mesh(this.stove ??= stoveGlowGeo(), this.ember)); this.at.set(id, m); this.scene.add(m); } if (b.kind === 'rope') { m.rotation.y = yawOf('rope', b.turn); continue; } m.visible = shown(b.x, b.z); this.wear(m, b); }
     for (const [id, m] of this.at) if (!sim.builds.list.has(id)) { this.scene.remove(m); if (m.material === this.hemp) m.geometry.dispose(); this.at.delete(id); }
     for (const b of sim.builds.list.values()) if (b.kind === 'generator') { const m = this.at.get(b.id)!; m.position.y = up(b.x, b.z) + (b.on ? Math.abs(Math.sin(time * 47)) * 0.008 : 0); }
+    this.ember.color.setRGB(2.6, 0.9, 0.25).multiplyScalar(0.8 + 0.12 * Math.sin(time * 9) + 0.08 * Math.sin(time * 23)); // the stove draws
     this.power(sim, time, fx, fz, dark);
   }
-  private wear(m: THREE.Mesh, b: Built) { m.material = this.mats[b.wear]; m.scale.y = 1 - b.wear * (b.kind === 'generator' || b.kind === 'flood' ? 0.03 : 0.13); m.rotation.y = yawOf(b.kind, b.turn) + b.wear * 0.02; }
+  private wear(m: THREE.Mesh, b: Built) { m.material = this.mats[b.wear]; m.scale.y = 1 - b.wear * (b.kind === 'sandbag' || b.kind === 'wire' || b.kind === 'spikes' || b.kind === 'cans' ? 0.13 : 0.03); m.rotation.y = yawOf(b.kind, b.turn) + b.wear * 0.02; }
   /** Show where the thing would go; null hides it. */
   preview(kind: PlaceKind | null, x = 0, z = 0, turn = 0, ok = true) {
     if (kind !== this.kind) { if (this.ghost) this.scene.remove(this.ghost); this.ghost = null; this.kind = kind; if (kind) { this.ghost = new THREE.Mesh(this.geo(kind), this.ok); if (kind === 'flood') this.ghost.add(this.wedge); this.scene.add(this.ghost); } }

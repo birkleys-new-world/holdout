@@ -11,6 +11,8 @@ import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
 import type { Sim } from './sim.ts';
+import { isBed, lyingGap, sleeperIn } from './sleep.ts';
+import { SLEEP } from './config.ts';
 import { HIDE } from './plants.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
 import { followTrail } from './tracks.ts';
@@ -240,7 +242,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   }
   z.staggerAmt = approach(z.staggerAmt, z.stagger > 0 ? Math.min(1, z.stagger * 1.6) : 0, dt * 6);
   z.flinch = Math.max(0, z.flinch - dt * 2.2); z.flinchAmt = approach(z.flinchAmt, z.flinch, dt * (z.flinch > z.flinchAmt ? 14 : 4));
-  const { p, d } = sim.prey(z.x, z.z), tx = p ? onto(p.x, z.x) : 0, fast = z.type === 'runner' && sim.phase === 'night'; // runners only run after dark
+  const near = sim.prey(z.x, z.z), p = near.p, d = p?.sleep ? lyingGap(sim, p, z.x, z.z) : near.d, tx = p ? onto(p.x, z.x) : 0, fast = z.type === 'runner' && sim.phase === 'night'; // runners only run after dark
 
   z.groanT -= dt;
   if (z.groanT <= 0) {
@@ -279,7 +281,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       const range = d < clearRange ? sightRange(clearRange, sightBetween(sim, z.x, z.z, p.x, p.z), p.prone > 0.5, p.crouch > 0.5) : clearRange; // fog, rain and snow in between
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false, veil = false;
-      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p), ey = z.type === 'crawler' ? 0.6 : 1.55; look = sim.canSee(z.x, ey, z.z, h.x, h.y, h.z); if (look && p.car < 0 && d >= feel) { veil = sim.plants.veil(z.x, ey, z.z, h.x, h.y * HIDE.aim, h.z) >= 1; look = !veil; } } // lean out and they can see your head
+      if (d < range && (d < feel || ang < (z.alert > 0 ? 1.5 : 1.1) || z.aware)) { const h = headOf(p); if (p.sleep) h.y = SLEEP.head; /* above the bed, not inside it */ const ey = z.type === 'crawler' ? 0.6 : 1.55; look = sim.canSee(z.x, ey, z.z, h.x, h.y, h.z); if (look && p.car < 0 && d >= feel) { veil = sim.plants.veil(z.x, ey, z.z, h.x, h.y * HIDE.aim, h.z) >= 1; look = !veil; } } // lean out and they can see your head
       veiled = veil; if (look && z.aware) z.sees = true;
       else if (look) {
         // An unaware zombie needs a moment to make you out: less when you are close, standing, lit or moving fast.
@@ -423,6 +425,8 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       gx = nx - z.x; gz = nz - z.z; go = true;
       if (ob !== 'free') {
         const close = Math.hypot(gx, gz) < (isBig(z.type) ? 0.95 : 0.78);
+        // Somebody asleep on it: they come up to the bed without a sound, not over or through it.
+        const m2 = close && sim.builds.at.get(n); if (m2 && isBed(m2) && sleeperIn(sim, m2.id) && !isBig(z.type)) { turn(Math.atan2(gx, gz), 6); setV(0, 0, 6); return; }
         if (close && ob === 'vault' && !z.crawl && !isBig(z.type)) { if (startClimb(sim, z, n)) return; }
         if (close) { z.attackT = 0.001; z.target = 'structure'; z.struck = false; z.bashCell = n; z.bashProp = -1; turn(Math.atan2(gx, gz), 6); return; }
       } else {
@@ -455,6 +459,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   if (z.rage > 0) speed *= SCREAM.speed;
   if (z.type !== 'crawler') speed *= sim.builds.slow(z.x, z.z); // it slips under the wire
   speed *= z.mire;
+  if (z.trek && !z.aware && d > SLEEP.danger) speed *= Math.min(sim.rate, SLEEP.hurry); // far off and unseen, it keeps up with the clock
   if (!go) { setV(0, 0, 5); z.stuck = 0; return; }
   speed *= wadeSpeed(sim, z.x, z.z);
 

@@ -4,22 +4,24 @@ import { CAR, SEATS, spot } from './cars.ts';
 import { isWater } from './water.ts';
 import { mallOf, riverOf, tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
-import { weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
+import { SLEEP, weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId, rareFinds, rollLoot, type ContainerKind, type Item } from './items.ts';
 import { settle, type Place } from './loot.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
-import { POWER } from './builds.ts';
+import { footprint, POWER, whyNot, type PlaceKind } from './builds.ts';
 import { FIRE } from './fire.ts';
 import { canCarry, canShare, share, hold, legsBroken, letGo } from './carry.ts';
 import { unhurt, WOUNDS } from './injuries.ts';
+import { storesAt } from './base.ts';
+import { STORE_KINDS, type StoreKind } from './items.ts';
 import { canJam, JAM } from './upkeep.ts';
 import { FORCED } from './weather.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
 import { PLANT, type PlantName } from './plants.ts';
 import { openNotes } from './story.ts';
 import { WHYS } from './gore.ts';
-import { damageZombie, spawnZombie } from './zombies.ts';
+import { damageZombie, sendZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellAt, cellX, cellZ, type Door } from './structures.ts';
@@ -27,13 +29,35 @@ import { flatKey } from './flats.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'lootbox' | 'water' | 'dog' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
+export type DevOp = 'lootbox' | 'water' | 'dog' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'quest' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore' | 'homekit' | 'basecamp' | 'hurtme' | 'tired' | 'visitors';
 
 /** How often the 'why' button has been pressed. */
 let asked = 0;
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
 const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
+const HOME = [...STORE_KINDS, 'barrier', 'hesco', 'toolwall', 'machines', 'stretcher', 'hammock', 'bed', 'heater', 'lamp', 'radioset', 'muffler'] as const;
+/** A whole tier-3 base's furniture, wherever it fits in the building you are in. The generator and its housing go outside. */
+function basecamp(sim: Sim, p: Player) {
+  const inside = sim.indoors(p.x, p.z);
+  const spot = (kind: PlaceKind, out = false, by?: { x: number; z: number }) => {
+    const c = by ?? p;
+    for (const seen of [true, false]) for (let r = 1; r < 10; r += 0.5) for (let a = 0; a < 6.28; a += 0.25) for (const turn of [0, 1]) {
+      const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r;
+      if ((inside && sim.indoors(x, z) === out) || (seen && !out && !sim.canSee(p.x, 1.2, p.z, x, 1.2, z)) || whyNot(sim, p, kind, x, z, turn, true)) continue;
+      return { x, z, turn };
+    }
+    return null;
+  };
+  const box = (kind: 'bench' | StoreKind, at: { x: number; z: number; turn: number }) => { const f = footprint(kind === 'bench' ? 'benchkit' : kind, at.x, at.z, at.turn), c = sim.addContainer(kind, f.x, f.z, at.turn ? Math.PI / 2 : 0, []); c.searched = true; sim.emit({ t: 'container', c }); };
+  let missed = 0;
+  if (!storesAt(sim, p).some(c => c.kind === 'bench')) { const at = spot('benchkit'); if (!at) return sim.emit({ t: 'msg', p: p.id, text: 'No room for a workbench here' }); box('bench', at); }
+  for (const k of STORE_KINDS) { const at = spot(k); if (at) box(k, at); else missed++; }
+  for (const k of ['toolwall', 'machines', 'stretcher', 'bed', 'hammock', 'heater', 'radioset', 'lamp'] as const) { const at = spot(k); if (at) sim.builds.add(k, at.x, at.z, at.turn); else missed++; }
+  const g = spot('generator', true);
+  if (g) { const u = sim.builds.add('generator', g.x, g.z, g.turn); sim.builds.refuel(u); const m = spot('muffler', true, u); if (m && Math.hypot(m.x - u.x, m.z - u.z) < POWER.muffle[0]) sim.builds.add('muffler', m.x, m.z, m.turn); else missed++; } else missed += 2;
+  sim.emit({ t: 'msg', p: p.id, text: missed ? `Base set up. No room for ${missed} things` : 'Base set up' });
+}
 export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, arg?: string | number) {
   const b = typeof arg === 'number' ? arg : undefined; // only the quest tools take a word
   const n = Number(a ?? 1);
@@ -94,6 +118,8 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'page': { const t = openNotes(sim).sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0]; if (t) { const s = sim.openNear(t.x, t.z); sim.teleport(p, s.x, s.z); } break; }
     case 'god': sim.dev.god = !sim.dev.god; break;
     case 'gore': gore(sim, p, String(a), b); break;
+    case 'tired': p.tired = Math.max(0, Math.min(SLEEP.spent, n)); p.rested = 0; break;
+    case 'visitors': if (!sim.stream.draw(p.x, p.z, 3, 200)) for (let i = 0; i < 3; i++) { const s = sim.findSpot(p.x, p.z, 22, 30); if (s) { const q = spawnZombie(sim, 'walker', s.x, s.z, false); sendZombie(q, p.x, p.z, 60); } } break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;
     case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; unhurt(p); break;
@@ -177,6 +203,9 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
     case 'melee': p.melee = a === 'none' ? null : makeItem(a as ItemId); break;
     case 'bench': stash(p.inv, makeItem('benchkit')); break;
+    case 'homekit': for (const id of HOME) stash(p.inv, makeItem(id)); for (const [id, k] of [['plank', 60], ['nails', 120], ['scrap', 60], ['cloth', 60], ['plate', 8], ['battery', 1], ['battery', 1], ['fuel', 3]] as const) stash(p.inv, makeItem(id, k)); break;
+    case 'basecamp': basecamp(sim, p); break;
+    case 'hurtme': for (const w of WOUNDS) p[w] = 85; p.hp = 30; p.bleed = 1; break;
     case 'boom': { const x = p.x + Math.sin(p.yaw) * 9, z = p.z + Math.cos(p.yaw) * 9; sim.explode(x, 0.3, z, a === 'fuel' ? 9 : 6.5, 300, p.id, a === 'fuel'); break; } // 9 m ahead
     case 'molotovs': stash(p.inv, makeItem('molotov', 3)); stash(p.inv, makeItem('molotov', 3)); break;
     case 'ignite': if (a === 'me') p.fire = FIRE.clothes; else for (const z of sim.zombies) if (Math.hypot(z.x - p.x, z.z - p.z) < 25) sim.fire.ignite(z, p.id); break;

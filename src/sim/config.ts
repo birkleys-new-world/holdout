@@ -312,3 +312,35 @@ export const CYCLE = {
   armored: (n: number) => n < 4 ? 0 : Math.min(0.08, 0.01 * n),
   warn: 45,        // dusk warning
 };
+
+/** What storage holds, in kilos. Furniture you find is small; what you build is not. Anything not listed holds `other`. */
+export const STORE = {
+  holds: { closet: 90, shelving: 60, gunrack: 70, ammochest: 60, medchest: 30, bench: 40, trunk: 60 } as Record<string, number>, other: 20,
+  free: ['bag', 'airdrop', 'body'], // never full
+  crush: 60, reach: 1.3, // damage a second from a brute that close to built storage, and how close that is
+};
+/** The operating stretcher. need: what it takes from the medical cabinet, the other stores or a pack. time: seconds alone; a friend doing it is quicker (share). */
+export const SURGERY = { time: 9, helped: 0.55, hp: 100, numb: 60 };
+/** Sleep and tiredness. Everything is in hours of the game's clock unless it says seconds. */
+export const SLEEP = {
+  /** Awake this long before you feel it, and this long until it is at its worst. */
+  fresh: 18, spent: 40,
+  /** At its worst: share of speed lost, and how much more the aim sways and spreads. */
+  slow: 0.16, sway: 0.9, spread: 0.35,
+  /** Well rested: hours it lasts after a full sleep in a good bed, and the steadier aim. */
+  rested: 12, steady: 0.25,
+  /** Hours of sleep that take you from spent to fresh, in a hammock with nothing around it = 1. */
+  need: 8, quality: { hammock: 0.85, bed: 1.1 }, comfort: { heater: 0.12, lamp: 0.05, radioset: 0.05 },
+  /** How much faster time goes: everyone asleep, and when only some are (times the share asleep). */
+  all: 10, some: 3,
+  /** Seconds to lie down, to get up, and with a clouded head after being woken. */
+  lie: 2, up: 0.9, groggy: 4,
+  /** Metres a sleeper hears an ordinary racket (breaking wood), fresh and spent. A shot carries three times as far. */
+  ear: 20, earSpent: 10,
+  /** A dead one this near that is after something puts the clock back to real time. Further off, one on its way somewhere keeps up with the clock, to at most `hurry` times its pace. */
+  danger: 20, hurry: 4,
+  /** Share of a game hour: how many of the dead near a dark, quiet, shut house find it; what gives you away multiplies that. from: how far off they are drawn from. */
+  visit: { hourly: 0.15, from: 60, open: 3, noise: 2, light: 1.5, blood: 1.5 },
+  /** On the bed: half the length of a lying body, and how high the head is. cosy: how near a stove or lamp must be. search: cells looked through for ways in. */
+  body: 0.7, head: 0.75, cosy: 5, search: 4000,
+};

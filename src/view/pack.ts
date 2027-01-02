@@ -2,16 +2,18 @@
 // Only builds the page as text; panels.ts puts it on screen and turns clicks into commands.
 import { TIERS } from '../sim/config.ts';
 import { CAR, JOBS, type Car, type CarJob } from '../sim/cars.ts';
-import { benchAt, isPlaceable, RECIPES, recipesFor } from '../sim/builds.ts';
+import { benchAt, GROUPS_OF, isPlaceable, RECIPES, recipesFor, type BuildGroup, type Recipe } from '../sim/builds.ts';
+import { holds, isStore, KITS, missing, storesAt, tierAt, type Kit } from '../sim/base.ts';
+import { weapon } from '../sim/config.ts';
 import { CONTAINERS, countOf, hasAtt, ITEMS, itemKg, itemName, magCap, MELEE, PACKS, VESTS, weightOf, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { usesLeft } from '../sim/injuries.ts';
 import { capacityOf, type Player } from '../sim/player.ts';
-import type { Sim } from '../sim/sim.ts';
+import type { Container, Sim } from '../sim/sim.ts';
 import { canJam, nextRound } from '../sim/upkeep.ts';
 import { icon, svg } from './icons.ts';
 
 export type Section = 'med' | 'ammo' | 'att' | 'throw' | 'build' | 'mat' | 'gear';
-export const SECTIONS: [Section, string, ItemId][] = [['med', 'Medical', 'medkit'], ['ammo', 'Ammo', 'pistolMag'], ['att', 'Attachments', 'reddot'], ['throw', 'Throwables', 'frag'], ['build', 'Defences', 'sandbag'], ['mat', 'Materials', 'nails'], ['gear', 'Guns and gear', 'vest1']];
+export const SECTIONS: [Section, string, ItemId][] = [['med', 'Medical', 'medkit'], ['ammo', 'Ammo', 'pistolMag'], ['att', 'Attachments', 'reddot'], ['throw', 'Throwables', 'frag'], ['build', 'Building', 'sandbag'], ['mat', 'Materials', 'nails'], ['gear', 'Guns and gear', 'vest1']];
 export const sectionOf = (id: ItemId): Section => {
   const k = ITEMS[id].kind; if (id === 'frag' || id === 'bottle' || id === 'molotov') return 'throw'; if (id === 'plank' || id === 'plate') return 'mat';
   return k === 'gun' || k === 'gear' || MELEE[id] ? 'gear' : k === 'tool' ? 'mat' : k;
@@ -25,6 +27,8 @@ export const NOTE: Record<ItemId, string> = {
   molotov: 'Sets the ground and anything wooden alight. Throw with G.',
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
+  closet: 'Put it down in your base: holds a lot of anything.', shelving: 'Room for materials.', gunrack: 'Keeps long guns, and the loadouts you save.', ammochest: 'Keeps ammo and things to throw.', medchest: 'Keeps medicine where the stretcher can use it.',
+  barrier: 'Longer and tougher than sandbags.', hesco: 'Takes a brute a long while.', toolwall: 'Near the bench it makes this a workshop.', machines: 'With a tool wall: the best there is to build.', stretcher: 'Hold E at it to operate: sets every injury right.', hammock: 'Somewhere to sleep.', bed: 'Better sleep than a hammock.', heater: 'Warm and dry: you sleep better.', lamp: 'Light indoors, needs power.', radioset: 'Hear the forecast at home.', muffler: 'Beside a generator: far quieter.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
   keys: 'Opens locked flats quietly, unless somebody changed the lock.',
   flatkey: 'Opens that one door, quietly.',
@@ -74,16 +78,26 @@ function gear(p: Player) {
     + (v ? card('vest', -1, icon(v), ITEMS[v.id].name, '', detail(v)) : blank('No armour', ''))
     + (k ? card('pack', -1, icon(k), ITEMS[k.id].name, '', p.mule ? 'No limit' : `${PACKS[k.id]} kg`) : blank('No backpack', ''));
 }
-function recipes(sim: Sim, p: Player) {
-  const bench = benchAt(sim, p), have = (id: ItemId) => countOf(p.inv, id) + (bench ? countOf(bench.items, id) : 0);
-  const list = (l: typeof RECIPES) => l.map(r => `<button class="r make" data-act="craft" data-id="${r.id}">${icon({ uid: 0, id: r.id, n: 1 })}<span>${ITEMS[r.id].name}</span><em>${(Object.entries(r.cost) as [ItemId, number][]).map(([id, n]) => `<u class="${have(id) < n ? 'no' : ''}">${n} ${id === 'plank' ? n > 1 ? 'planks' : 'plank' : ITEMS[id].name.toLowerCase().replace(' metal', '')}</u>`).join('')}</em></button>`).join('');
-  return `${bench ? `<h3>At the workbench</h3><div class="grid">${list(recipesFor(sim).filter(r => r.bench))}</div>` : ''}<h3>By hand</h3><div class="grid">${list(recipesFor(sim).filter(r => !r.bench))}</div><p class="none">${bench ? 'Uses what you carry and what is stored in the bench.' : 'Stand at a workbench for plates, traps, a generator and lights.'}</p>`;
+/** How good the workshop is here. Standing at a bench counts as one, whatever else. */
+const workshop = (sim: Sim, p: Player) => Math.max(tierAt(sim, p.x, p.z), benchAt(sim, p) ? 1 : 0);
+/** What a recipe is waiting for, or null. */
+const needs = (r: Recipe, tier: number, bench: boolean) => !r.bench ? null : !bench ? 'Needs a workbench' : tier >= (r.tier ?? 1) ? null : r.tier === 2 ? 'Needs a tool wall' : tier < 2 ? 'Needs a tool wall and a machine shop' : 'Needs a machine shop';
+const NEXT = ['Stand at your workbench, or make a workbench kit and put it down indoors', 'Next: a tool wall near the bench', 'Next: a machine shop near the bench', 'Everything can be made here'];
+const costs = (r: Recipe, have: (id: ItemId) => number) => (Object.entries(r.cost) as [ItemId, number][]).map(([id, n]) => `<u class="${have(id) < n ? 'no' : ''}">${n} ${id === 'plank' ? n > 1 ? 'planks' : 'plank' : ITEMS[id].name.toLowerCase().replace(' metal', '')}</u>`).join('');
+/** The build menu: where the workshop stands, a tab for each group, and the list. */
+function recipes(sim: Sim, p: Player, group: BuildGroup | 'all') {
+  const bench = benchAt(sim, p), tier = workshop(sim, p), boxes = bench ? [...new Set([bench, ...storesAt(sim, p)])] : [];
+  const have = (id: ItemId) => boxes.reduce((n, c) => n + countOf(c.items, id), countOf(p.inv, id));
+  const row = (r: Recipe) => { const no = needs(r, tier, !!bench), own = have(r.id); return `<button class="r make${no ? ' locked' : ''}" data-act="${no ? 'locked' : 'craft'}" data-id="${r.id}">${icon({ uid: 0, id: r.id, n: 1 })}<span>${ITEMS[r.id].name}${r.n > 1 ? ` ×${r.n}` : ''}</span><small>${own ? `have ${own}` : ''}</small><em>${no ? `<b>${no}</b>` : ''}${costs(r, have)}</em></button>`; };
+  const tabs = ([['all', 'All'], ...GROUPS_OF] as [string, string][]).map(([id, name]) => `<button data-act="group" data-id="${id}" class="${group === id ? 'on' : ''}">${name}</button>`).join('');
+  const list = GROUPS_OF.filter(([g]) => group === 'all' || g === group).map(([g, name]) => `<h3>${name}</h3><div class="grid makes">${recipesFor(sim).filter(r => r.group === g).map(row).join('')}</div>`).join('');
+  return { head: `<p class="shop"><b>${tier ? `Workshop level ${tier} of 3` : 'No workbench'}</b>${NEXT[tier]}</p><div class="tabs groups">${tabs}</div>`, list: `${list}<p class="none">${bench ? 'Uses what you carry, then what is stored at your base.' : 'Away from a workbench only your pack counts.'}</p>` };
 }
-export interface PackView { tab: Section | 'all'; /** Showing what you can build instead of what you carry. */ make: boolean }
+export interface PackView { tab: Section | 'all'; /** Showing what you can build instead of what you carry. */ make: boolean; group?: BuildGroup | 'all' }
 export function packPage(sim: Sim, p: Player, v: PackView) {
-  const kg = weightOf(p.inv), cap = capacityOf(p), tab = v.make ? '' : v.tab;
+  const kg = weightOf(p.inv), cap = capacityOf(p), tab = v.make ? '' : v.tab, make = v.make ? recipes(sim, p, v.group ?? 'all') : null;
   const tabs = `<button data-act="tab" data-id="all" class="${tab === 'all' ? 'on' : ''}">All</button>` + SECTIONS.map(([s, name, ic]) => `<button data-act="tab" data-id="${s}" title="${name}" class="${tab === s ? 'on' : ''}">${svg(ic)}</button>`).join('') + `<button data-act="make" class="end${v.make ? ' on' : ''}">Build</button>`;
-  return `<section class="worn">${gear(p)}</section><section class="mine"><div class="head"><h2>Your pack</h2><div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%${kg > cap ? ';background:var(--red)' : ''}"></u></i></div></div><div class="tabs">${tabs}</div><div class="scroll">${v.make ? recipes(sim, p) : groups(p.inv, 'mine', v.tab, nextRound(p.inv) ? '<button class="quiet" data-act="repack">Repack half-empty (L)</button>' : '')}</div></section>`;
+  return `<section class="worn">${gear(p)}</section><section class="mine"><div class="head"><h2>Your pack</h2><div class="kg"><b>${kg.toFixed(1)}</b>${p.mule ? '' : ` / ${cap}`} kg<i><u style="width:${Math.min(100, kg / cap * 100)}%${kg > cap ? ';background:var(--red)' : ''}"></u></i></div></div><div class="tabs">${tabs}</div>${make?.head ?? ''}<div class="scroll">${make ? make.list : groups(p.inv, 'mine', v.tab, nextRound(p.inv) ? '<button class="quiet" data-act="repack">Repack half-empty (L)</button>' : '')}</div></section>`;
 }
 const WHEEL = ['Front left', 'Front right', 'Rear left', 'Rear right'];
 /** The state of a car, with a button for everything that can be done about it. A button that can't be used says why. */
@@ -100,15 +114,30 @@ function carPage(sim: Sim, p: Player, c: Car) {
   ];
   return `<h2>Car</h2><p class="cs ${fault ? c.dead ? 'bad' : 'warn' : 'ok'}">${busy ? JOBS[busy.note as CarJob]?.doing ?? '' : fault ? c.dead ? 'Will never run again, but it has parts' : fault : 'Ready to drive. Close this and tap E to get in'}</p><i class="cb"><u></u></i><div class="car">${rows.join('')}</div>`;
 }
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const heft = (c: Container) => { const max = holds(c), used = weightOf(c.items); return max === Infinity ? '' : `<div class="kg held"><b>${used.toFixed(1)}</b> / ${max} kg<i><u style="width:${Math.min(100, used / max * 100)}%${used > max - 0.05 ? ';background:var(--red)' : ''}"></u></i></div>`; };
+/** What a saved loadout holds, in a line or two. */
+const contents = (k: Kit) => [...k.guns.flatMap(g => g ? `<b>${weapon(g.id).name}${g.att.length ? ` +${g.att.length}` : ''}</b>` : []), ...[k.melee, k.vest, k.pack].flatMap(id => id ? ITEMS[id].name : []), ...k.items.map(([id, n]) => `${n}× ${ITEMS[id].name}`)].join(' · ') || 'Nothing at all';
+/** The three loadouts, at a gun rack. One click wears one. */
+function loadouts(sim: Sim, p: Player) {
+  const btn = (op: string, n: number, text: string) => `<button data-act="kit" data-op="${op}" data-slot="${n}">${text}</button>`;
+  return Array.from({ length: KITS }, (_, n) => {
+    const k = p.kits[n]; if (!k) return `<div class="kit blank"><header><b>Loadout ${n + 1}</b>${btn('save', n, 'Save')}</header><p>Empty. Save keeps what you carry now.</p></div>`;
+    const gone = missing(sim, p, k);
+    return `<div class="kit"><header><b>${esc(k.name || `Loadout ${n + 1}`)}</b>${btn('wear', n, 'Wear')}${btn('save', n, 'Save')}${btn('clear', n, 'Clear')}</header><p>${contents(k)}</p>${gone.length ? `<p class="warn">Missing: ${esc(gone.join(', '))}</p>` : ''}</div>`;
+  }).join('');
+}
 /** The window beside whatever you are searching, or nothing. */
 export function lootPage(sim: Sim, p: Player) {
   const box = p.open >= 0 ? sim.containers[p.open] : null; if (!box) return '';
-  const car = sim.garage.carOf(box.id); if (car) return `<div class="two"><div>${carPage(sim, p, car)}</div><div class="boot"><h2>Trunk</h2><div class="scroll">${box.items.length ? groups(box.items, 'take', 'all') : '<p class="none">Empty</p>'}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}</div></div>`;
-  return `<h2>${CONTAINERS[box.kind].name}</h2><div class="scroll">${groups(box.items, 'take', 'all')}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}`;
+  const car = sim.garage.carOf(box.id); if (car) return `<div class="two"><div>${carPage(sim, p, car)}</div><div class="boot"><h2>Trunk</h2>${heft(box)}<div class="scroll">${box.items.length ? groups(box.items, 'take', 'all') : '<p class="none">Empty</p>'}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}</div></div>`;
+  const home = box.kind === 'bench' || isStore(box.kind) && storesAt(sim, p).includes(box);
+  const held = `<h2>${CONTAINERS[box.kind].name}</h2>${heft(box)}<div class="scroll">${groups(box.items, 'take', 'all')}</div>${box.items.length ? '<button class="go" data-act="all">Take everything</button>' : ''}${home ? '<button class="go put" data-act="stash">Put everything away</button>' : ''}`;
+  return box.kind === 'gunrack' ? `<div class="two racks"><div class="boot"><h2>Loadouts</h2><div class="scroll">${loadouts(sim, p)}</div></div><div class="boot">${held}</div></div>` : held;
 }
 
 /** What the mouse is over: the data on the button. */
-export interface Over { act?: string; uid?: string; slot?: string; id?: string }
+export interface Over { act?: string; uid?: string; slot?: string; id?: string; op?: string }
 /** The line along the bottom: what it is, and what each click does. */
 export function packInfo(sim: Sim, p: Player, o: Over | null) {
   const box = p.open >= 0 ? sim.containers[p.open] : null, line = (ic: string, name: string, note: string, keys: [string, string][]) => `${ic}<p><b>${name}</b>${note}</p>${keys.map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}`;
@@ -128,6 +157,10 @@ export function packInfo(sim: Sim, p: Player, o: Over | null) {
     case 'clean': return g ? line(svg('cloth'), `Clean the ${g.def.name}`, `Takes 1 cloth and a few seconds standing still. You have ${countOf(p.inv, 'cloth')}.`, [['Click', 'Clean']]) : idle;
     case 'melee': case 'vest': case 'pack': { const i = p[o.act]; return i ? line(icon(i), ITEMS[i.id].name, `${NOTE[i.id]}${VESTS[i.id] ? ` Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : ''}`, [['Click', 'Take off']]) : idle; }
     case 'craft': { const r = RECIPES.find(q => q.id === id); return r ? line(svg(id), ITEMS[id].name, `${r.note}.`, [['Click', r.n > 1 ? `Make ${r.n}` : 'Make one']]) : idle; }
+    case 'locked': { const r = RECIPES.find(q => q.id === id); return r ? line(svg(id), ITEMS[id].name, `${r.note}. ${needs(r, workshop(sim, p), !!benchAt(sim, p)) ?? ''}.`, []) : idle; }
+    case 'group': return line(svg('benchkit'), GROUPS_OF.find(g => g[0] === o.id)?.[1] ?? 'Everything', 'What there is to make.', []);
+    case 'stash': return line(svg('closet'), 'Put everything away', 'What you are not wearing or keeping for your loadout, each to the store that suits it.', [['Click', 'Put away']]);
+    case 'kit': return o.op === 'wear' ? line(svg('gunrack'), 'Wear this loadout', 'Puts away what is not in it and takes what is from the base.', [['Click', 'Wear']]) : o.op === 'save' ? line(svg('gunrack'), 'Save', 'Keeps what you carry now as this loadout.', [['Click', 'Save']]) : line(svg('gunrack'), 'Clear', 'Forgets this loadout. Nothing is moved.', [['Click', 'Clear']]);
     case 'repack': return line(svg('pistolMag'), 'Repack magazines', 'Fills your fullest magazines from the emptiest, one round at a time.', [['Click', 'Start']]);
     case 'make': return line(svg('benchkit'), 'Build', 'What you can make here.', []);
     case 'all': return line(svg('pack1'), 'Take everything', 'Lightest first, until your pack is full.', []);
