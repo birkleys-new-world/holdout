@@ -115,6 +115,6 @@ test('the torch stays as you left it, with one word about it at dusk; the dev to
   const { sim, p, run, log, empty } = start(); sim.dev.god = true; const dev = (op: string) => { log.length = 0; run(1 / 60, { cmds: [{ c: 'dev', op } as Cmd] }); };
   sim.phaseT = 46; run(48); assert.equal(sim.phase, 'night'); assert.ok(!p.light); assert.equal(log.filter(e => e.t === 'msg' && /flashlight/i.test(e.text)).length, 1);
   const t = sim.phaseT; run(5); dev('night'); assert.ok(sim.phase === 'night' && sim.phaseT > t); assert.equal(sim.day, 1); dev('census'); assert.ok(log.some(e => e.t === 'banner' && /awake/.test(e.big)));
-  empty(); const at = sim.findSpot(p.x, p.z, 52, 58)!; sim.stream.addPop(at.x, at.z, 'walker'); dev('racket'); run(1.1); assert.equal(sim.stream.count(p.x, p.z, 150).walking + sim.zombies.length, 1);
+  sim.setWeather('clear'); empty(); const at = sim.findSpot(p.x, p.z, 47, 49)!; /* in earshot of a shot in calm air */ sim.stream.addPop(at.x, at.z, 'walker'); dev('racket'); run(1.1); assert.equal(sim.stream.count(p.x, p.z, 150).walking + sim.zombies.length, 1);
   empty(); sim.stream.addPop(at.x, at.z, 'walker'); dev('roam'); assert.equal(sim.stream.count(p.x, p.z, 150).walking + sim.zombies.filter(z => z.ht > 0).length, 1); void makeItem;
 });
