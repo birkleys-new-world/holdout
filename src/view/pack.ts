@@ -9,7 +9,7 @@ import { canJam, nextRound } from '../sim/upkeep.ts';
 import { icon, svg } from './icons.ts';
 
 export type Section = 'med' | 'ammo' | 'att' | 'throw' | 'build' | 'mat' | 'gear';
-export const SECTIONS: [Section, string, ItemId][] = [['med', 'Medical', 'medkit'], ['ammo', 'Ammo', 'pistolMag'], ['att', 'Attachments', 'reddot'], ['throw', 'Throwables', 'frag'], ['build', 'Defences', 'sandbag'], ['mat', 'Materials', 'nails'], ['gear', 'Guns and gear', 'vest1']];
+export const SECTIONS: [Section, string, ItemId][] = [['med', 'Medical', 'medkit'], ['ammo', 'Ammo', 'pistolMag'], ['att', 'Attachments', 'reddot'], ['throw', 'Throwables', 'frag'], ['build', 'Building', 'sandbag'], ['mat', 'Materials', 'nails'], ['gear', 'Guns and gear', 'vest1']];
 export const sectionOf = (id: ItemId): Section => {
   const k = ITEMS[id].kind; if (id === 'frag' || id === 'bottle' || id === 'molotov') return 'throw'; if (id === 'plank' || id === 'plate') return 'mat';
   return k === 'gun' || k === 'gear' || MELEE[id] ? 'gear' : k === 'tool' ? 'mat' : k;
@@ -23,6 +23,8 @@ export const NOTE: Record<ItemId, string> = {
   molotov: 'Sets the ground and anything wooden alight. Throw with G.',
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
+  closet: 'Put it down in your base: holds a lot of anything.', shelving: 'Room for materials.', gunrack: 'Keeps long guns, and the loadouts you save.', ammochest: 'Keeps ammo and things to throw.', medchest: 'Keeps medicine where the stretcher can use it.',
+  barrier: 'Longer and tougher than sandbags.', hesco: 'Takes a brute a long while.', toolwall: 'Near the bench it makes this a workshop.', machines: 'With a tool wall: the best there is to build.', stretcher: 'Hold E at it to operate: sets every injury right.', hammock: 'Somewhere to sleep.', bed: 'Better sleep than a hammock.', heater: 'Warm and dry: you sleep better.', lamp: 'Light indoors, needs power.', radioset: 'Hear the forecast at home.', muffler: 'Beside a generator: far quieter.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
   keys: 'Opens every locked flat, quietly.',
   battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',

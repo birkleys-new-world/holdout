@@ -6,6 +6,7 @@ import { Rng } from '../sim/rng.ts';
 import type { PropKind } from '../sim/sim.ts';
 import type { Roof } from '../sim/structures.ts';
 import { Kit, mesh } from './geo.ts';
+import { furnishGeo, storeGeo } from './basegeo.ts';
 
 export const propGeo: Record<PropKind, () => THREE.BufferGeometry> = {
   wreck: () => { // a burnt-out car: crushed roof, sprung bonnet, bare rims, one wheel gone
@@ -82,6 +83,7 @@ export const propGeo: Record<PropKind, () => THREE.BufferGeometry> = {
 
 /** Containers stand on the floor; front faces +z. */
 export const boxGeo: Record<ContainerKind, () => THREE.BufferGeometry> = {
+  ...storeGeo,
   cabinet: () => { const k = new Kit().box(1, 0.8, 0.46, 0, 0.42, 0, 0x7c5a3a).box(1.04, 0.05, 0.5, 0, 0.83, 0, 0x8f6b47); for (const a of [-1, 1]) k.box(0.45, 0.62, 0.02, a * 0.24, 0.42, 0.235, 0x8a6542).box(0.02, 0.12, 0.03, a * 0.05, 0.45, 0.25, 0xc2ab6a); return k.build(); },
   cupboard: () => { const k = new Kit().box(1.2, 0.85, 0.52, 0, 0.43, 0, 0xb8b7a6).box(1.22, 0.05, 0.56, 0, 0.88, 0, 0x5a5d5c); for (const a of [-1, 0, 1]) k.box(0.36, 0.66, 0.02, a * 0.39, 0.42, 0.265, 0xc9c8b8).box(0.1, 0.02, 0.03, a * 0.39, 0.68, 0.28, 0x55585a); return k.box(0.4, 0.03, 0.34, 0.2, 0.9, 0, 0x8f9596).cyl(0.02, 0.02, 0.18, 0.2, 0.98, -0.18, 0xa7adae).build(); },
   dresser: () => { const k = new Kit().box(1, 0.88, 0.46, 0, 0.45, 0, 0x6c4a31).box(1.05, 0.04, 0.5, 0, 0.9, 0, 0x80593b); for (let i = 0; i < 3; i++) k.box(0.92, 0.24, 0.02, 0, 0.2 + i * 0.27, 0.235, 0x7a5438).box(0.14, 0.025, 0.03, -0.22, 0.2 + i * 0.27, 0.25, 0xb79b55).box(0.14, 0.025, 0.03, 0.22, 0.2 + i * 0.27, 0.25, 0xb79b55); return k.box(0.2, 0.02, 0.28, -0.28, 0.93, 0, 0x8c8f88).cyl(0.05, 0.06, 0.16, 0.3, 1, 0, 0x4f6b70).build(); },
@@ -261,7 +263,11 @@ export function gunModels(mat: THREE.Material): Record<string, GunModel> {
 }
 
 const magGeo = (w: number, l: number) => () => new Kit().box(w, 0.04, l, 0, 0.02, 0, 0x3a3d40).box(w * 0.7, 0.03, 0.03, 0, 0.03, l / 2, 0xc39a45).build();
+/** Furniture still to be put down lies on the floor as a small model of itself. */
+const packed = (make: () => THREE.BufferGeometry) => () => make().scale(0.26, 0.26, 0.26);
+const FURNITURE = Object.fromEntries(Object.entries({ ...storeGeo, ...furnishGeo }).map(([id, make]) => [id, packed(make)])) as Record<keyof typeof storeGeo | keyof typeof furnishGeo, () => THREE.BufferGeometry>;
 const ITEM: Record<Exclude<ItemId, 'gun'>, () => THREE.BufferGeometry> = {
+  ...FURNITURE,
   battery: () => new Kit().box(0.3, 0.2, 0.19, 0, 0.1, 0, 0x1d2023).box(0.31, 0.03, 0.2, 0, 0.2, 0, 0x2f5f9a).cyl(0.018, 0.018, 0.04, 0.1, 0.23, 0.05, 0xa33a2a).cyl(0.018, 0.018, 0.04, -0.1, 0.23, 0.05, 0x9a9d9c).box(0.2, 0.012, 0.03, 0, 0.225, -0.05, 0x111111).build(),
   tire: () => new Kit().cyl(0.33, 0.33, 0.22, 0, 0.11, 0, 0x121213, 0, 0, 0, 20).cyl(0.19, 0.19, 0.235, 0, 0.11, 0, 0x74787a, 0, 0, 0, 12).cyl(0.06, 0.06, 0.25, 0, 0.11, 0, 0x2a2c2d).build(),
   pistolMag: magGeo(0.05, 0.14), smgMag: magGeo(0.05, 0.24), rifleMag: magGeo(0.08, 0.22), akMag: magGeo(0.08, 0.25), pistolMagX: magGeo(0.05, 0.24), akMagX: magGeo(0.09, 0.34),
