@@ -1,10 +1,12 @@
+import { Rng } from './rng.ts';
 // Testing shortcuts. They run inside the simulation; in co-op the server only takes them from the host.
 import { CAR, SEATS, spot } from './cars.ts';
 import { isWater } from './water.ts';
 import { mallOf, riverOf, tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
 import { weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
-import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
+import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId, rareFinds, rollLoot, type ContainerKind, type Item } from './items.ts';
+import { settle, type Place } from './loot.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
 import { POWER } from './builds.ts';
@@ -20,11 +22,12 @@ import { WHYS } from './gore.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
-import { cellAt, cellX, cellZ } from './structures.ts';
+import { cellAt, cellX, cellZ, type Door } from './structures.ts';
+import { flatKey } from './flats.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
+export type DevOp = 'lootbox' | 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'gore';
 
 /** How often the 'why' button has been pressed. */
 let asked = 0;
@@ -111,6 +114,11 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'jam': case 'dirt': { // the gun in hand
       const g = gunOf(p); if (!canJam(g)) { sim.emit({ t: 'msg', p: p.id, text: `The ${g.def.name} can’t jam` }); break; }
       if (op === 'dirt') g.dirt = Math.max(0, Math.min(100, n)); else { p.reload = null; if (!g.chamber) g.chamber = true; g.jam = a === 'double' && g.def.feed === 'mag' ? JAM.double : a === 'dud' ? JAM.hidden : JAM.stuck; } break;
+    }
+    case 'lootbox': { // a box already searched, filled as that place would fill it: press again for another roll
+      if (!sim.auth) break; const place = a as Place, [kind, role] = EXAMPLE[place], x = p.x + Math.sin(p.yaw) * 1.3, z = p.z + Math.cos(p.yaw) * 1.3;
+      let items: Item[] = []; for (let i = 0; i < 20 && !items.length; i++) { const s = sim.rng.int(1e9); items = settle(s, kind, place, rareFinds(s, kind, rollLoot(new Rng(s), kind)), role); }
+      const c = sim.addContainer(kind, x, z, p.yaw + Math.PI, items); c.searched = true; p.open = c.id; sim.emit({ t: 'container', c }); sim.emit({ t: 'msg', p: p.id, text: `An example from: ${place}` }); break;
     }
     case 'stuff': for (const id of Object.keys(ITEMS) as ItemId[]) if (id !== 'gun') stash(p.inv, makeItem(id, Math.min(3, ITEMS[id].stack))); break; // one of everything, for looking at the inventory
     case 'wheel': // something for every slot of the item and grenade wheels
@@ -199,6 +207,11 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       const l = sim.map.buildings.filter(q => q.kind === a), d = (q: (typeof l)[0]) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z); if (!l.length) { sim.emit({ t: 'msg', p: p.id, text: 'None of those yet: walk further out' }); break; }
       if (l.every(q => seen.has(q))) for (const q of l) seen.delete(q); const q = l.filter(o => !seen.has(o)).sort((x, y) => d(x) - d(y))[0]; seen.add(q); sim.teleport(p, (q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); break;
     }
+    case 'flatkey': { // the key to the vault or nurse's flat of the nearest block
+      if (!sim.auth) break; const mid = (d: Door) => Math.hypot(flat(d.hx) - flat(p.x), d.hz - p.z), d = sim.st.doors.filter(d => d.flat?.own === a).sort((x, y) => mid(x) - mid(y))[0];
+      if (!d) { sim.emit({ t: 'msg', p: p.id, text: 'No such flat yet: walk further out' }); break; }
+      const it = flatKey(sim, d); stash(p.inv, it); sim.heardOfKey(it); break;
+    }
     case 'furniture': { const k = a as PropKind, x = p.x + Math.sin(p.yaw) * 1.9, z = p.z + Math.cos(p.yaw) * 1.9; if (PROPS[k]) sim.spawnProp({ kind: k, x, y: -1, z, q: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) }, hp: -1 }); break; }
     case 'boxes': { // what is in the building you stand in, and how much of it is empty
       const b = sim.map.buildings.find(q => flat(p.x) > q.x0 && flat(p.x) < q.x1 && p.z > q.z0 && p.z < q.z1), l = b ? sim.containers.filter(c => flat(c.x) > b.x0 && flat(c.x) < b.x1 && c.z > b.z0 && c.z < b.z1) : [];
@@ -238,6 +251,12 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     }
   }
 }
+
+/** The box that shows each kind of place best, and the room it stands in. */
+const EXAMPLE: Record<Place, [ContainerKind, string?]> = {
+  farm: ['wardrobe'], rural: ['wardrobe'], town: ['wardrobe'], flat: ['wardrobe'], police: ['gunlocker'], military: ['gunlocker'], hospital: ['medcab'], clinic: ['medcab'], pharmacy: ['medshelf'],
+  hunting: ['gunlocker'], shop: ['toolshelf', 'diy'], school: ['locker'], fire: ['hatch'], industry: ['toolbox'], wild: ['duffel'], nurseflat: ['medcab'], vaultflat: ['gunlocker'], holdout: ['gunlocker'],
+};
 
 /** To the nearest river: its shallows, the deep middle, or the bank. */
 function toWater(sim: Sim, p: Player, where: string) {

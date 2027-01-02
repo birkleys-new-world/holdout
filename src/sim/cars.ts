@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import { GROUPS, isBig } from './config.ts';
 import { letGo } from './carry.ts';
 import { consume, countOf, makeItem, rareFinds, rollLoot, type Item, type ItemId } from './items.ts';
+import { placeOfPoi, settle } from './loot.ts';
 import type { Bill } from './builds.ts';
 import { flat, level } from './levels.ts';
 import { gripAt } from './exposure.ts';
@@ -146,7 +147,8 @@ export class Cars {
   trunk(c: Car) {
     const { sim } = this; if (c.trunk >= 0) return sim.containers[c.trunk]; if (!sim.auth) return null;
     const q = spot(c, 0, -1.7), seed = (Math.imul(Math.round(c.hx * 8), 49979687) ^ Math.imul(Math.round(c.hz * 8), 67867967) ^ sim.seed) >>> 0;
-    const b = sim.addContainer('trunk', q.x, q.z, c.yaw, rareFinds(seed, 'trunk', rollLoot(new Rng(seed), 'trunk'))); c.trunk = b.id; this.mark(c); sim.emit({ t: 'container', c: b }); return b;
+    const at = sim.map.pois.filter(o => Math.hypot(o.x - c.hx, o.z - c.hz) < o.r).sort((a, b) => a.r - b.r)[0]; // whose car it was
+    const b = sim.addContainer('trunk', q.x, q.z, c.yaw, settle(seed, 'trunk', placeOfPoi(at?.kind ?? 'town'), rareFinds(seed, 'trunk', rollLoot(new Rng(seed), 'trunk')))); c.trunk = b.id; this.mark(c); sim.emit({ t: 'container', c: b }); return b;
   }
   carOf(box: number) { return this.sim.cars.find(c => c.trunk === box && box >= 0); }
   /** It went up: whoever is in it is thrown out, and most of what was in the trunk is ash. */
@@ -325,7 +327,7 @@ export class Cars {
     if (wheel) Object.assign(i, { shove: L.shove, nade: L.nade, lure: L.lure, cmds: undefined });
     // Out of your own window: ahead, behind and your side, but not across the car.
     const m = c.m ?? c, side = Math.sign(seatOf(p)[0]), across = (yaw: number, by: number) => { const a = wrap(yaw - m.yaw) * side; return a < -by && a > by - Math.PI ? a : 0; }, aim = (yaw: number, d: number) => { i.ax = p.x + Math.sin(yaw) * d; i.az = p.z + Math.cos(yaw) * d; };
-    const over = across(Math.atan2(inp.ax - p.x, inp.az - p.z), LEAN.over), armed = !!g, no = wheel && g && !g.def.side ? `Only a pistol works from the driver's seat${p.guns[2] ? ': press 3' : ''}` : !ads ? 'Aim to lean out of the window, then shoot' : over || across(p.gunYaw, LEAN.over + 0.12) ? 'The car is in the way' : '';
+    const over = across(Math.atan2(inp.ax - p.x, inp.az - p.z), LEAN.over), armed = !!g, no = wheel && g && !g.def.side ? `Only a pistol or a sawn-off works from the driver's seat${p.guns[2] ? ': press 3' : ''}` : !ads ? 'Aim to lean out of the window, then shoot' : over || across(p.gunYaw, LEAN.over + 0.12) ? 'The car is in the way' : '';
     if (wheel && !ads) aim(m.yaw, 8); else if (ads && over) aim(m.yaw + (over > -Math.PI / 2 ? -LEAN.over : LEAN.over - Math.PI) * side, Math.hypot(inp.ax - p.x, inp.az - p.z));
     if (armed ? no || p.ads < LEAN.ready : wheel) i.fire = false; if (armed && no && (inp.fire && !L.fire || inp.ads && !L.ads && !ads) && sim.auth) this.out(() => sim.emit({ t: 'msg', p: p.id, text: no }));
     this.seat(p); p.vx = p.vz = 0; act(i); if (!p.alive || p.car < 0) return;

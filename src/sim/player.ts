@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import { ATTACH, BOUND, GORE, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
-import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
+import { CARE, careFor, dulled, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, spend, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
 import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
 import { TIMBER, type Stairs } from './floors.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
@@ -16,7 +16,7 @@ import { devCommand, type DevOp } from './dev.ts';
 import { approach, clamp, Rng, wrap } from './rng.ts';
 import { depthAt, speedIn, splashNoise, WADE } from './water.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
-import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
+import { cellAt, cellX, cellZ, MAX_BOARDS, lockOf, opensWith, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
 import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
@@ -64,7 +64,7 @@ export interface Player {
   yaw: number; pyaw: number; aimYaw: number; gunYaw: number; gunPitch: number;
   hp: number; stamina: number; winded: boolean; bleed: number; pain: number; /** seconds their clothes stay alight */ fire: number;
   /** Injuries by body part, 0 to 100 (see injuries.ts), and seconds of painkillers left. */
-  wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number;
+  wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number; /** seconds of morphine, and of antibiotics, still working */ dope: number; mend: number;
   /** Holding on to a friend (see carry.ts): their id when you are helping them, minus their id when they are helping you. */
   carry: number;
   crouch: number; ads: number; ready: number; blocked: number; phase: number; speed: number; light: boolean;
@@ -106,7 +106,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
   return {
     name: `Player ${id}`, kills: 0, down: 0, downs: 0, helped: 0, air: 0, away: false, n: 0, lag: 0,
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
-    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0,
+    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, dope: 0, mend: 0, carry: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
     inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8)], melee: makeItem('knife'), pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
@@ -150,6 +150,7 @@ export function pickUp(sim: Sim, p: Player, it: Item): boolean {
   else if (VESTS[it.id] && !p.vest) { p.vest = it; snd(sim, p, 'loot'); return true; }
   else if (MELEE[it.id] && !p.melee) { p.melee = it; snd(sim, p, 'loot'); return true; }
   const all = carry(p, it);
+  if (all && it.id === 'flatkey') sim.heardOfKey(it);
   if (all) snd(sim, p, 'click'); else say(sim, p, 'Too heavy to carry');
   return all;
 }
@@ -241,8 +242,10 @@ function heal(sim: Sim, p: Player, want?: Care) {
   if (!countOf(p.inv, kind)) return;
   if (kind === 'pills') { if (p.numb > INJURY.numb * 0.8) return say(sim, p, 'You just took some'); }
   else if (kind === 'splint') { if (!worstBreak(p)) return say(sim, p, 'Nothing is broken'); }
-  else if (!p.bleed && p.hp > 92 && !lightWound(p) && !(kind === 'medkit' && worstBreak(p))) return say(sim, p, worstBreak(p) ? 'A bandage won’t fix that: you need a splint' : 'Not hurt');
-  p.action = { kind, t: 0, dur: CARE[kind].time }; p.reload = null; snd(sim, p, kind === 'pills' ? 'click' : 'bandage');
+  else if (kind === 'morphine') { if (p.dope > INJURY.morph.secs * 0.8) return say(sim, p, 'You just took some'); }
+  else if (kind === 'antibiotics') { if (p.mend > INJURY.anti.secs * 0.5) return say(sim, p, 'The last dose is still working'); if (p.hp > 92 && !lightWound(p)) return say(sim, p, 'Not hurt'); }
+  else if (!p.bleed && p.hp > 92 && !lightWound(p) && !((kind === 'medkit' || kind === 'surgkit') && worstBreak(p))) return say(sim, p, worstBreak(p) ? 'A bandage won’t fix that: you need a splint' : 'Not hurt');
+  p.action = { kind, t: 0, dur: CARE[kind].time }; p.reload = null; snd(sim, p, kind === 'pills' || kind === 'antibiotics' ? 'click' : 'bandage');
 }
 const say = (sim: Sim, p: Player, text: string) => sim.emit({ t: 'msg', p: p.id, text });
 const snd = (sim: Sim, p: Player, id: string) => sim.emit({ t: 'sound', id, x: p.x, z: p.z, p: p.id });
@@ -327,7 +330,7 @@ function window(sim: Sim, p: Player, yaw: number) {
 function shoot(sim: Sim, p: Player) {
   // Randomness follows from the input number, so a client's prediction and the server agree on every shot.
   const g = gunOf(p), d = g.def, r = new Rng(p.id * 7919 + p.n * 104729 + sim.map.seed), m = p.muzzle;
-  const h = handling(g), quiet = hasAtt(g, 'suppressor'), back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
+  const h = handling(g), can = hasAtt(g, 'suppressor'), quiet = can || !!d.quiet, back = stock(g), from = new Vector3(m.x - Math.sin(p.yaw) * back, m.y, m.z - Math.cos(p.yaw) * back);
   if (p.car >= 0) { const l = window(sim, p, p.gunYaw); from.set(p.x + Math.sin(p.gunYaw) * l, m.y, p.z + Math.cos(p.gunYaw) * l); } // out of the car window
   if (p.gunPitch < -0.1) { // down out of an upstairs window: over the sill, on the same line
     const o = sim.floors.out(p.x, m.y, p.z, Math.sin(p.gunYaw), Math.cos(p.gunYaw)), gs = Math.sin(p.gunYaw), gc = Math.cos(p.gunYaw), l = o ? (o.x - from.x) * gs + (o.z - from.z) * gc : 0;
@@ -347,11 +350,11 @@ function shoot(sim: Sim, p: Player) {
   if (d.t.pump) p.pump = d.t.pump;
   else {
     if (g.mag) { g.mag--; g.chamber = true; }
-    if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: false });
+    if (!d.cyl) sim.emit({ t: 'casing', x: p.x + Math.sin(p.yaw) * 0.45, y: m.y, z: p.z + Math.cos(p.yaw) * 0.45, yaw: p.yaw, shell: d.ammo === 'shells' });
   }
   sim.noise(p.x, p.z, d.noise * h.noise);
-  const jam = foul(g, quiet, r); if (jam) { say(sim, p, jam === JAM.double ? 'Double feed: press R to clear it, or switch guns' : 'Jammed: press R to clear it'); snd(sim, p, 'jam'); }
-  if (quiet) { // it burns out in the end
+  const jam = foul(g, can, r); if (jam) { say(sim, p, jam === JAM.double ? 'Double feed: press R to clear it, or switch guns' : 'Jammed: press R to clear it'); snd(sim, p, 'jam'); }
+  if (can) { // it burns out in the end
     g.can = Math.round((g.can - 100 / (ATTACH.suppressor.shots[d.id] ?? 100)) * 100) / 100;
     if (g.can <= 0) { g.can = 0; g.att = g.att.filter(a => a !== 'suppressor'); say(sim, p, 'Your suppressor has burned out'); snd(sim, p, 'dry'); }
   }
@@ -670,7 +673,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       max += (PLAYER.prone - max) * p.prone;
       if (shifting) max *= 0.3;
     }
-    max *= (1 - 0.12 * heavy) * g.def.weight * (0.72 + 0.28 * clamp(p.hp / 60, 0, 1)) * (fwd < -0.2 ? 0.75 : 1) * (1 - INJURY.leg.speed * ill.leg) * (legsBroken(p) > 1 ? 1 - (1 - INJURY.leg.both) * (p.numb > 0 ? INJURY.dull : 1) : 1);
+    max *= (1 - 0.12 * heavy) * g.def.weight * (0.72 + 0.28 * clamp(p.hp / 60, 0, 1)) * (fwd < -0.2 ? 0.75 : 1) * (1 - INJURY.leg.speed * ill.leg) * (legsBroken(p) > 1 ? 1 - (1 - INJURY.leg.both) * dulled(p) : 1);
     if (laden) max = Math.min(max, p.carry > 0 ? MISSION.pair : MISSION.laden); else if (p.carry > 0) max = Math.min(max, hauling ? CARRY.drag : CARRY.assist);
     if (p.haul) max = Math.min(max, PLAYER.walk * GORE.haul.walk); // a body in tow
     if (Math.abs(p.lean) > 0.05) max *= 0.75;
@@ -867,9 +870,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     else if (it.kind === 'door') {
       const d = it.d;
       if (d.lock === 1 && !d.braces && d.target === 0) {
-        if (tap && countOf(p.inv, 'keys')) decide(sim, () => { if (!sim.st.unlock(d)) return; snd(sim, p, 'rack'); say(sim, p, 'One of the keys fits'); sim.st.toggleDoor(d, p.x, p.z); });
-        else if (tap) { snd(sim, p, 'click'); sim.noise(p.x, p.z, 4); say(sim, p, 'Locked. Hold E to force it, or find a key'); }
-        else if (held) { p.action = { kind: 'force', t: 0, dur: (d.mat === 'metal' ? 5 : 2.6) * (countOf(p.inv, 'axe') ? 0.5 : 1), d }; if (first) snd(sim, p, 'shove'); }
+        const key = opensWith(p.inv, d);
+        if (tap && key) decide(sim, () => { if (!sim.st.unlock(d)) return; snd(sim, p, 'rack'); say(sim, p, key === 'own' ? 'The key turns' : 'One of the keys fits'); sim.st.toggleDoor(d, p.x, p.z); });
+        else if (tap) { snd(sim, p, 'click'); sim.noise(p.x, p.z, 4); say(sim, p, d.flat?.own && countOf(p.inv, 'keys') ? 'None of the caretaker’s keys fit: this one had the lock changed' : 'Locked. Hold E to force it, or find a key'); }
+        else if (held) { p.action = { kind: 'force', t: 0, dur: lockOf(d).time * (countOf(p.inv, 'axe') ? 0.5 : 1), d }; if (first) snd(sim, p, 'shove'); }
       } else if (d.target !== 0 ? hit('use') : tap && !d.braces) { decide(sim, () => sim.st.toggleDoor(d, p.x, p.z)); p.useT = -1; }
       else if (tap) p.action = { kind: 'pry', t: 0, dur: 0.9, d };
       else if (held && d.target === 0 && d.braces < MAX_BOARDS && planks) p.action = { kind: 'brace', t: 0, dur: 0.8, d };
@@ -952,20 +956,21 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (p.action) {
     const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'burn' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
+    if (a.kind === 'force' && inp.use) { const l = lockOf(a.d!); if (l.every && Math.floor((a.t + dt) / l.every) > Math.floor(a.t / l.every)) { sim.emit({ t: 'bash', x: a.d!.hx, z: a.d!.hz, mat: a.d!.mat }); sim.noise(p.x, p.z, l.heard); } } // a strong door is heard the whole time
     if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
       const nailed = () => { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); };
       decide(sim, () => { switch (a.kind) {
-        case 'bandage': case 'medkit': case 'splint': case 'pills': if (consume(p.inv, a.kind)) treat(p, a.kind); break;
+        case 'bandage': case 'medkit': case 'splint': case 'pills': case 'surgkit': case 'antibiotics': case 'morphine': if (spend(p.inv, a.kind)) treat(p, a.kind); break;
         case 'burn': sim.gore.torch(p, a.prop!); break;
         case 'beat': if (sim.fire.beat(p.x + sn * 0.8, p.z + cs * 0.8)) sim.emit({ t: 'sound', id: 'hiss', x: p.x + sn, z: p.z + cs }); break;
         case 'clean': { const g = p.guns[+a.note!]; if (g && consume(p.inv, 'cloth', UPKEEP.cloth)) { g.dirt = 0; say(sim, p, `The ${g.def.name} is clean`); snd(sim, p, 'rack'); } break; }
         case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
-        case 'treat': { const c = a.note as Care; if (c in CARE && consume(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
+        case 'treat': { const c = a.note as Care; if (c in CARE && spend(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
-        case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, 17); sim.st.toggleDoor(d, p.x, p.z); } break;
+        case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, lockOf(d).heard); sim.st.toggleDoor(d, p.x, p.z); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'repair': if (a.d ? sim.st.repairDoor(a.d) : sim.st.repairBoard(a.w!)) nailed(); break;
         case 'pry': { const got = a.d ? sim.st.unbrace(a.d) : sim.st.pryBoard(a.w!); if (got) { give(got > 1 ? [makeItem('plank'), makeItem('plate')] : [makeItem('plank')]); snd(sim, p, 'click'); } break; }

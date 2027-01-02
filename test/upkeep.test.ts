@@ -10,7 +10,8 @@ import { gunItem } from '../src/sim/items.ts';
 import { Rng } from '../src/sim/rng.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { cellAt } from '../src/sim/structures.ts';
-import { foul, JAM, jamChance, nextRound, UPKEEP } from '../src/sim/upkeep.ts';
+import { WEAPONS } from '../src/sim/config.ts';
+import { canJam, foul, JAM, jamChance, nextRound, UPKEEP } from '../src/sim/upkeep.ts';
 
 await RAPIER.init();
 
@@ -88,4 +89,11 @@ test('unlimited stamina: sprinting and shoving never tire you, and it switches o
   cmd({ c: 'dev', op: 'stamina' }); assert.ok(sim.dev.stamina); run(4, dash); assert.equal(p.stamina, 100); assert.ok(!p.winded);
   run(1 / 60, { shove: true }); run(1 / 30); assert.equal(p.stamina, 100);
   cmd({ c: 'dev', op: 'stamina' }); run(4, dash); assert.ok(p.stamina < 80);
+});
+
+test('crude guns jam more than service ones, by each gun\'s fault, and the revolver and break-open guns never', () => {
+  const at = (id: GunId) => { const g = makeGun(id); g.dirt = 80; return jamChance(g); };
+  for (const crude of ['mosin', 'obrez'] as const) for (const good of ['pistol', 'smg', 'ak', 'aksu', 'ak12', 'carbine'] as const) assert.ok(at(crude) > at(good) * 1.5, `${crude} v ${good}`);
+  assert.ok(at('ak12') < at('aksu'), 'fault counts'); for (const id of ['sawn', 'dbl', 'revolver'] as const) assert.ok(!canJam(makeGun(id)) && at(id) === 0, id);
+  for (const w of WEAPONS) assert.equal(canJam(makeGun(w.id)), !w.cyl, w.id);
 });

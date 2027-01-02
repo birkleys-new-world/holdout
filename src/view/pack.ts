@@ -1,8 +1,10 @@
 // What the inventory shows: worn gear, the pack in sections or what you can build, and a window for the box you are searching.
 // Only builds the page as text; panels.ts puts it on screen and turns clicks into commands.
+import { TIERS } from '../sim/config.ts';
 import { CAR, JOBS, type Car, type CarJob } from '../sim/cars.ts';
 import { benchAt, isPlaceable, RECIPES } from '../sim/builds.ts';
 import { CONTAINERS, countOf, hasAtt, ITEMS, itemKg, itemName, magCap, MELEE, PACKS, VESTS, weightOf, type Gun, type Item, type ItemId } from '../sim/items.ts';
+import { usesLeft } from '../sim/injuries.ts';
 import { capacityOf, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
 import { canJam, nextRound } from '../sim/upkeep.ts';
@@ -17,14 +19,17 @@ export const sectionOf = (id: ItemId): Section => {
 /** One line on what each thing is for. */
 export const NOTE: Record<ItemId, string> = {
   bandage: 'Stops bleeding and closes light wounds.', medkit: 'Heals you and sets a broken bone.', splint: 'Sets a broken arm or leg.', pills: 'Dulls the pain for a while.',
-  pistolMag: 'For the M9.', smgMag: 'For the MP5.', rifleMag: 'For the M4.', akMag: 'For the AKM.', lmgBox: 'For the M249.', pistolMagX: 'For the M9. Loaded before ordinary ones.', smgMagX: 'For the MP5. Loaded before ordinary ones.', rifleMagX: 'For the M4. Loaded before ordinary ones.', akMagX: 'For the AKM. Loaded before ordinary ones.',
-  shells: 'For the R870 and the double barrel.', r308: 'For the hunting rifle.', r357: 'For the revolver.',
+  pistolMag: 'For the Grach.', smgMag: 'For the Vityaz and the Saiga-9.', rifleMag: 'For the AK-74M, AKS-74U, AK-12 and RPK-74.', akMag: 'For the AKM and the Saiga carbine.', lmgBox: 'For the PKM.', pistolMagX: 'For the Grach. Loaded before ordinary ones.', smgMagX: 'For the Vityaz and the Saiga-9. Loaded before ordinary ones.', rifleMagX: 'For the AK-74M, AKS-74U, AK-12 and RPK-74. Loaded before ordinary ones.', akMagX: 'For the AKM and the Saiga carbine. Loaded before ordinary ones.',
+  shells: 'For every shotgun.', r308: 'For the Hunting Rifle, both Mosins, the SVT-40 and the SVD.', r357: 'For the revolver.',
   suppressor: 'Far quieter, but it burns out and dirties the gun faster.', reddot: 'Quicker, steadier aim.', foregrip: 'Less recoil and sway.', gunlight: 'A light on the gun.',
   molotov: 'Sets the ground and anything wooden alight. Throw with G.',
   frag: 'Loud, and hurts everyone near it. Throw with G.', bottle: 'Breaks loudly and draws them to it. Throw with G or U.',
   benchkit: 'Put it in a house to make that your base.', sandbag: 'Cover to shoot over.', wire: 'Slows them to a crawl.', spikes: 'Tears up legs, wears out.', cans: 'Rattles when they cross it.', generator: 'Runs 4 floodlights. Loud, needs fuel.', flood: 'Lights up the ground, needs power. Reaches further from a roof.', rope: 'Tie it at an upstairs window or a ledge to climb down, and back up.',
   plank: 'For boarding up and building.', nails: 'For boarding up and building.', scrap: 'For plates, traps and lights.', cloth: 'For bandages, splints and cleaning guns.', plate: 'Bolts over planks, far stronger.', fuel: 'Runs a generator, and fills molotovs.',
-  keys: 'Opens every locked flat, quietly.',
+  keys: 'Opens locked flats quietly, unless somebody changed the lock.',
+  flatkey: 'Opens that one door, quietly.',
+  valMag: 'For the VSS.',
+  surgkit: 'Does all a medkit does, faster and to full health, three times over.', antibiotics: 'Heals you slowly for four minutes.', morphine: 'Eight minutes with next to no pain. Far stronger than pills.',
   battery: 'Gets a car going again.', tire: 'Fits any car. Heavy.',
   knife: 'Kills quietly from behind.', bat: 'Rocks them back.', machete: 'A heavy blade.', axe: 'The hardest hit, and the most tiring.',
   vest1: 'Light armour.', vest2: 'Heavy armour.', pack1: 'Carries 15 kg.', pack2: 'Carries 22 kg.', pack3: 'Carries 32 kg.', gun: 'A gun.',
@@ -32,9 +37,11 @@ export const NOTE: Record<ItemId, string> = {
 const ORDER = Object.keys(ITEMS) as ItemId[];
 const sorted = (l: Item[]) => [...l].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id) || (b.rounds ?? 0) - (a.rounds ?? 0) || a.uid - b.uid);
 const kgs = (n: number) => `${n.toFixed(1)} kg`;
+/** How good a gun is and what it is for. */
+const about = (g: Gun) => `${TIERS[g.def.tier]}: ${g.def.job.toLowerCase()}.`;
 const loaded = (g: Gun) => g.mag === null ? 'No magazine' : g.def.cyl ? `${g.mag + +g.chamber} loaded` : `${g.mag}+${+g.chamber} loaded`;
 const dirty = (g: Gun) => g.dirt < 1 ? '' : `<span${g.dirt >= 50 ? ' class="bad"' : ''}>${Math.round(g.dirt)}% dirty</span>`;
-const detail = (i: Item) => i.id === 'suppressor' ? `${Math.ceil(i.dura!)}%` : i.gun ? loaded(i.gun) : VESTS[i.id] ? `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%` : i.n > 1 ? `×${i.n}` : '';
+const detail = (i: Item) => i.id === 'surgkit' ? `${usesLeft(i)} uses` : i.id === 'suppressor' ? `${Math.ceil(i.dura!)}%` : i.gun ? loaded(i.gun) : VESTS[i.id] ? `${Math.round(i.dura! / VESTS[i.id]!.dura * 100)}%` : i.n > 1 ? `×${i.n}` : '';
 
 /** act: what a click does, 'mine' for your own things and 'take' for a box's. */
 function groups(list: Item[], act: 'mine' | 'take', only: Section | 'all', extra = '') {
@@ -111,11 +118,11 @@ export function packInfo(sim: Sim, p: Player, o: Over | null) {
     case 'mine': case 'take': {
       const i = (o.act === 'mine' ? p.inv : box?.items ?? []).find(q => q.uid === Number(o.uid)); if (!i) return idle;
       const s = sectionOf(i.id), use = s === 'med' ? 'Use' : s === 'att' ? 'Fit to a gun' : s === 'gear' ? i.gun ? 'Equip' : MELEE[i.id] ? 'Swap to it' : 'Wear' : isPlaceable(i.id) ? 'Place' : '';
-      const note = i.gun ? `${loaded(i.gun)} ${dirty(i.gun)}` : i.rounds !== undefined ? `${i.rounds} of ${magCap(i.id)} rounds. ${NOTE[i.id]}` : MELEE[i.id] ? `${MELEE[i.id]!.dmg} damage. ${NOTE[i.id]}` : VESTS[i.id] ? `Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : NOTE[i.id];
+      const note = i.tag ? `The tag says “${i.tag}”. ${NOTE[i.id]}` : i.gun ? `${about(i.gun)} ${loaded(i.gun)} ${dirty(i.gun)}` : i.rounds !== undefined ? `${i.rounds} of ${magCap(i.id)} rounds. ${NOTE[i.id]}` : MELEE[i.id] ? `${MELEE[i.id]!.dmg} damage. ${NOTE[i.id]}` : VESTS[i.id] ? `Blocks ${Math.round(VESTS[i.id]!.block * 100)}%, ${detail(i)} left.` : NOTE[i.id];
       const keys: [string, string][] = o.act === 'take' ? [['Click', 'Take']] : [...(put ? [['Click', put]] : use ? [['Click', use]] : []) as [string, string][], ...(put && use && use !== 'Place' ? [['Shift', use]] : []) as [string, string][], ['Right click', 'Drop']];
       return line(icon(i), itemName(i), `${note} ${kgs(itemKg(i))}.`, keys);
     }
-    case 'gun': return g ? line(icon({ uid: 0, id: 'gun', n: 1, gun: g }), g.def.name, `${loaded(g)} ${dirty(g)}`, [['Click', put || 'Put in pack'], ['Right click', 'Drop']]) : idle;
+    case 'gun': return g ? line(icon({ uid: 0, id: 'gun', n: 1, gun: g }), g.def.name, `${about(g)} ${loaded(g)} ${dirty(g)}`, [['Click', put || 'Put in pack'], ['Right click', 'Drop']]) : idle;
     case 'part': return line(svg(id), ITEMS[id].name, NOTE[id], [['Click', 'Take off']]);
     case 'fit': return g ? line(svg(id), ITEMS[id].name, NOTE[id], [['Click', `Fit to the ${g.def.name}`]]) : idle;
     case 'clean': return g ? line(svg('cloth'), `Clean the ${g.def.name}`, `Takes 1 cloth and a few seconds standing still. You have ${countOf(p.inv, 'cloth')}.`, [['Click', 'Clean']]) : idle;

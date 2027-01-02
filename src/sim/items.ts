@@ -3,7 +3,7 @@ import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type 
 import { Rng } from './rng.ts';
 
 export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov' | 'battery' | 'tire' | 'keys';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov' | 'battery' | 'tire' | 'keys' | 'flatkey' | 'surgkit' | 'antibiotics' | 'morphine';
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
@@ -12,28 +12,32 @@ export interface Gun {
   /** Dirt from firing, 0 clean to 100 filthy, and what is jammed (see upkeep.ts). */
   dirt: number; jam: number;
 }
-export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun }
+export interface Item { uid: number; id: ItemId; n: number; rounds?: number; dura?: number; gun?: Gun; /** of a flat key: the door it fits, as its cell, and what the tag says */ door?: number; tag?: string }
 export interface ItemDef { name: string; kg: number; stack: number; kind: 'ammo' | 'med' | 'gear' | 'tool' | 'gun' | 'mat' | 'build' | 'att'; mag?: GunId; big?: boolean }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
   pistolMag: { name: 'Pistol magazine', kg: 0.35, stack: 1, kind: 'ammo', mag: 'pistol' },
   smgMag: { name: 'SMG magazine', kg: 0.55, stack: 1, kind: 'ammo', mag: 'smg' },
-  rifleMag: { name: 'Rifle magazine', kg: 0.5, stack: 1, kind: 'ammo', mag: 'carbine' },
-  akMag: { name: 'AK magazine', kg: 0.8, stack: 1, kind: 'ammo', mag: 'ak' },
-  lmgBox: { name: 'M249 ammo box', kg: 2.8, stack: 1, kind: 'ammo', mag: 'lmg' },
+  rifleMag: { name: '5.45 magazine', kg: 0.5, stack: 1, kind: 'ammo', mag: 'carbine' },
+  akMag: { name: '7.62 AK magazine', kg: 0.8, stack: 1, kind: 'ammo', mag: 'ak' },
+  lmgBox: { name: 'PKM ammo box', kg: 2.8, stack: 1, kind: 'ammo', mag: 'lmg' },
   pistolMagX: { name: 'Extended pistol magazine', kg: 0.6, stack: 1, kind: 'ammo', mag: 'pistol', big: true },
   smgMagX: { name: 'SMG drum', kg: 1, stack: 1, kind: 'ammo', mag: 'smg', big: true },
-  rifleMagX: { name: 'Rifle drum', kg: 1.1, stack: 1, kind: 'ammo', mag: 'carbine', big: true },
-  akMagX: { name: 'Extended AK magazine', kg: 1.2, stack: 1, kind: 'ammo', mag: 'ak', big: true },
+  rifleMagX: { name: '5.45 drum', kg: 1.1, stack: 1, kind: 'ammo', mag: 'carbine', big: true },
+  akMagX: { name: 'Extended 7.62 AK magazine', kg: 1.2, stack: 1, kind: 'ammo', mag: 'ak', big: true },
+  valMag: { name: 'VSS magazine', kg: 0.55, stack: 1, kind: 'ammo', mag: 'vss' },
   r357: { name: '.357 rounds', kg: 0.02, stack: 24, kind: 'ammo' },
   suppressor: { name: 'Suppressor', kg: 0.5, stack: 1, kind: 'att' },
   reddot: { name: 'Red dot sight', kg: 0.2, stack: 1, kind: 'att' },
   foregrip: { name: 'Foregrip', kg: 0.2, stack: 1, kind: 'att' },
   gunlight: { name: 'Weapon light', kg: 0.2, stack: 1, kind: 'att' },
   shells: { name: 'Shotgun shells', kg: 0.05, stack: 25, kind: 'ammo' },
-  r308: { name: '.308 rounds', kg: 0.04, stack: 20, kind: 'ammo' },
+  r308: { name: '7.62x54 rounds', kg: 0.04, stack: 20, kind: 'ammo' },
   bandage: { name: 'Bandage', kg: 0.1, stack: 5, kind: 'med' },
   medkit: { name: 'Medkit', kg: 0.9, stack: 1, kind: 'med' },
+  surgkit: { name: 'Surgical kit', kg: 1.2, stack: 1, kind: 'med' },
+  antibiotics: { name: 'Antibiotics', kg: 0.05, stack: 4, kind: 'med' },
+  morphine: { name: 'Morphine', kg: 0.05, stack: 3, kind: 'med' },
   splint: { name: 'Splint', kg: 0.4, stack: 3, kind: 'med' },
   pills: { name: 'Painkillers', kg: 0.05, stack: 4, kind: 'med' },
   frag: { name: 'Frag grenade', kg: 0.4, stack: 3, kind: 'tool' },
@@ -59,6 +63,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   battery: { name: 'Car battery', kg: 6, stack: 1, kind: 'mat' },
   tire: { name: 'Car tire', kg: 6, stack: 1, kind: 'mat' },
   keys: { name: "Caretaker's keys", kg: 0.2, stack: 1, kind: 'gear' },
+  flatkey: { name: 'Flat key', kg: 0.05, stack: 1, kind: 'gear' },
   rope: { name: 'Rope', kg: 1, stack: 3, kind: 'build' },
   knife: { name: 'Kitchen knife', kg: 0.3, stack: 1, kind: 'tool' },
   machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
@@ -129,7 +134,7 @@ export function makeItem(id: ItemId, n = 1, rounds?: number): Item {
 export const gunItem = (gun: Gun): Item => ({ uid: uid++, id: 'gun', n: 1, gun });
 export const itemName = (i: Item) => i.gun ? i.gun.def.name : ITEMS[i.id].name;
 /** Each gun on its own, without what is fitted. */
-export const GUN_KG: Record<string, number> = { pistol: 1, revolver: 1.2, smg: 2.8, carbine: 3.4, shotgun: 3.6, dbl: 3, rifle: 4.2, ak: 3.8, lmg: 7.8 };
+export const GUN_KG: Record<string, number> = { pistol: 1, revolver: 1.2, smg: 2.8, carbine: 3.4, shotgun: 3.6, dbl: 3, rifle: 4.2, ak: 3.8, lmg: 7.8, sawn: 2.2, mosin: 4, obrez: 2.3, svt: 3.9, saiga9: 3, saiga: 3.6, auto12: 3.5, aksu: 2.7, ak12: 3.5, rpk: 5.1, svd: 4.4, vss: 2.9 };
 export const itemKg = (i: Item) => ITEMS[i.id].kg * i.n + (i.gun?.def.id === 'lmg' ? GUN_KG.lmg - ITEMS.gun.kg : 0);
 export const weightOf = (inv: Item[]) => inv.reduce((s, i) => s + itemKg(i), 0);
 export const countOf = (inv: Item[], id: ItemId) => inv.reduce((s, i) => s + (i.id === id ? i.n : 0), 0);

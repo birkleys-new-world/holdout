@@ -2,8 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { ATTACH, WEAPONS, type GunId } from '../src/sim/config.ts';
-import { countOf, feeds, fit, gunCap, handling, ITEMS, magCap, makeGun, makeItem, rareFinds, rollLoot, type Item } from '../src/sim/items.ts';
+import { ATTACH, TIERS, WEAPONS, weapon, type GunId } from '../src/sim/config.ts';
+import { vmat } from '../src/view/geo.ts';
+import { SHOTS } from '../src/view/gunsounds.ts';
+import { HOLDS } from '../src/view/hold.ts';
+import { gunModels } from '../src/view/models.ts';
+import { NOTE } from '../src/view/pack.ts';
+import { moveRound } from '../src/sim/upkeep.ts';
+import { countOf, GUN_KG, feeds, fit, gunCap, handling, ITEMS, magCap, makeGun, makeItem, rareFinds, rollLoot, type Item } from '../src/sim/items.ts';
 import { emptyInput, type Cmd, type PlayerInput } from '../src/sim/player.ts';
 import { packGear, unpackGear, unpackInput } from '../src/net/protocol.ts';
 import { Rng } from '../src/sim/rng.ts';
@@ -101,4 +107,47 @@ test('the dev buttons fit and strip the gun in hand', () => {
   const { p, g, cmd } = yard('carbine'), dev = (a: string) => cmd({ c: 'dev', op: 'fit', a });
   dev('all'); assert.equal(g.att.length, 4); assert.equal(g.mag, 60); assert.equal(countOf(p.inv, 'rifleMagX'), 2); dev('none'); assert.equal(g.att.length, 0); assert.equal(g.big, false);
   dev('reddot'); assert.deepEqual(g.att, ['reddot']); dev('reddot'); assert.deepEqual(g.att, []);
+});
+
+const NEW = ['sawn', 'mosin', 'obrez', 'svt', 'saiga9', 'saiga', 'auto12', 'aksu', 'ak12', 'rpk', 'svd', 'vss'] as const;
+test('every gun has a model, a hold, ammunition, a weight, a sound and help text', () => {
+  const models = gunModels(vmat());
+  for (const w of WEAPONS) {
+    assert.ok(models[w.id] && HOLDS[w.id], w.id); assert.ok(ITEMS[w.ammo] && NOTE[w.ammo], w.id); assert.ok(GUN_KG[w.id] > 0 && w.job && TIERS[w.tier], w.id);
+    assert.deepEqual(Object.keys(models[w.id].att).sort(), [...w.rails].sort(), `${w.id}: a mount for each rail`);
+    assert.equal(!!models[w.id].mag, w.feed === 'mag', `${w.id}: a magazine that comes out, only if it does`);
+    assert.equal(!!HOLDS[w.id].butt, !w.side, `${w.id}: a side arm is held like a handgun`);
+    if (w.rails.includes('suppressor')) assert.ok(ATTACH.suppressor.shots[w.id], `${w.id}: suppressor life`);
+  }
+  for (const id of NEW) assert.ok(SHOTS[id], id);
+});
+test('guns share their ammunition, with one new kind, four tiers of at least four, and few scopes', () => {
+  const fed = (a: string) => WEAPONS.filter(w => w.ammo === a).map(w => w.id).sort();
+  assert.deepEqual(fed('rifleMag'), ['ak12', 'aksu', 'carbine', 'rpk']); assert.deepEqual(fed('akMag'), ['ak', 'saiga']); assert.deepEqual(fed('smgMag'), ['saiga9', 'smg']);
+  assert.deepEqual(fed('r308'), ['mosin', 'obrez', 'rifle', 'svd', 'svt']); assert.deepEqual(fed('shells'), ['auto12', 'dbl', 'sawn', 'shotgun']); assert.deepEqual(fed('valMag'), ['vss']);
+  const old = ['rifleMag', 'akMag', 'smgMag', 'pistolMag', 'lmgBox', 'shells', 'r308', 'r357'];
+  assert.deepEqual([...new Set(WEAPONS.map(w => w.ammo).filter(a => !old.includes(a)))], ['valMag']);
+  for (const t of [1, 2, 3, 4]) assert.ok(WEAPONS.filter(w => w.tier === t).length >= 4, `tier ${t}`);
+  assert.deepEqual(WEAPONS.filter(w => w.scope).map(w => w.id).sort(), ['rifle', 'svd', 'vss']);
+});
+test('each new gun fires itself dry, reloads and fires again', () => {
+  for (const id of NEW) {
+    const { p, g, run, tap, shots, log } = yard(id), w = g.def, full = w.capacity + 1, gap = (w.t.pump || 0) + 0.4;
+    const dry = (n: number) => { for (let i = 0; i < n + 1; i++) { g.dirt = 0; tap(gap); } };
+    dry(full); assert.equal(shots(), full, `${id} fired what it held`);
+    if (w.feed === 'mag') p.inv = [makeItem(w.ammo)]; else p.inv = [makeItem(w.ammo, 20)];
+    run(1 / 60, { reload: true }); run(12);
+    const held = g.mag! + +g.chamber, want = w.feed === 'tube' && w.cyl ? w.capacity + 1 : w.capacity;
+    assert.equal(held, want, `${id} reloaded`); if (w.feed === 'tube') assert.equal(countOf(p.inv, w.ammo), 20 - want, id);
+    dry(want); assert.equal(shots(), full + want, `${id} fired again`);
+    const out = log.filter(e => e.t === 'casing'); if (w.cyl) assert.equal(out.length, w.capacity + 1, `${id}: cases come out on opening`); else assert.ok(out.length && out.every(e => e.shell === (w.ammo === 'shells')), `${id} casings`);
+  }
+});
+test('the VSS is quiet as it is built, and wears nothing out', () => {
+  const y = yard('vss'); assert.ok(!y.g.def.rails.includes('suppressor')); y.tap(0.3); const e = y.log.find(e => e.t === 'shot'); assert.equal(e.quiet, true); assert.equal(y.g.can, 0); assert.ok(weapon('vss').noise < 20);
+  assert.ok(!y.log.some(e => e.t === 'msg' && /suppressor/.test(e.text)));
+});
+test('repacking starts with the magazines the gun in hand takes, whichever gun they are named for', () => {
+  const inv = [makeItem('pistolMag', 1, 4), makeItem('pistolMag', 1, 5), makeItem('rifleMag', 1, 4), makeItem('rifleMag', 1, 5)];
+  assert.ok(moveRound(inv, 'ak12')); assert.deepEqual(inv.map(i => [i.id, i.rounds]), [['pistolMag', 4], ['pistolMag', 5], ['rifleMag', 3], ['rifleMag', 6]]);
 });
