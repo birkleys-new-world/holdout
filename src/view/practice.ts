@@ -1,7 +1,7 @@
 // Practice on screen: the lesson card, the marker to where a lesson wants you, and the range panel. It draws PracticeView and passes clicks back.
 import * as THREE from 'three';
 import { settings } from '../settings.ts';
-import { WEAPONS, type GunId } from '../sim/config.ts';
+import { TIERS, WEAPONS, type GunId } from '../sim/config.ts';
 import { flat } from '../sim/levels.ts';
 import type { Practice, PracticeMode, PracticeView, TargetKind } from '../sim/practice.ts';
 
@@ -60,7 +60,7 @@ export class PracticeScreen {
   }
   private range(s: PracticeView, gun: GunId) {
     const q = s.score, b = (d: string, on: boolean, text: string) => `<button ${d} class="${on ? 'on' : ''}">${text}</button>`;
-    return `<h2>Shooting range</h2><div class="pg">${WEAPONS.map(w => b(`data-gun="${w.id}"`, w.id === gun, esc(w.name))).join('')}</div>
+    return `<h2>Shooting range</h2>${Object.entries(TIERS).map(([t, name]) => `<div class="pk">${name}</div><div class="pg">${WEAPONS.filter(w => w.tier === +t).map(w => b(`data-gun="${w.id}" title="${esc(w.job)}"`, w.id === gun, esc(w.name))).join('')}</div>`).join('')}
       <div class="pb">${b('data-targets="still"', s.targets === 'still', 'Still targets')}${b('data-targets="moving"', s.targets === 'moving', 'Moving targets')}</div>
       <dl>${[['Shots', q.shots], ['Hits', q.hits], ['Accuracy', `${accuracy(q.hits, q.shots)}%`], ['Heads', q.heads], ['Best run', q.best]].map(([k, n]) => `<dt>${k}</dt><dd>${n}</dd>`).join('')}</dl>
       <div class="pb"><button data-do="reset">Reset score</button></div><div class="pk">${keyed('<kbd>Esc</kbd>')} to pause or leave</div>`;

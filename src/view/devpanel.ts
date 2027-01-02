@@ -1,6 +1,6 @@
 // The dev tools panel. Everything on it comes from the lists below: the handy ones on top, the rest in sections that fold.
 // To add a tool, add a button to a section; the search finds it by itself. What each one does is in src/sim/dev.ts.
-import { WEAPONS } from '../sim/config.ts';
+import { TIERS, WEAPONS, type Tier } from '../sim/config.ts';
 import { ITEMS, type ItemId } from '../sim/items.ts';
 import { KINDS, MISSIONS } from '../sim/missions.ts';
 import type { DevOp } from '../sim/dev.ts';
@@ -9,6 +9,7 @@ import type { Sim } from '../sim/sim.ts';
 import { score, settings } from '../settings.ts';
 
 interface Tool { t: string; /** simulation command, or with `local` something main.ts does on this computer only */ op: string; a?: string | number; b?: number; local?: boolean; /** lit while this is on */ on?: keyof Sim['dev'] }
+const TIER_LIST = Object.entries(TIERS).map(([t, name]) => [+t as Tier, name] as const);
 const T = (t: string, op: DevOp, a?: string | number, b?: number): Tool => ({ t, op, a, b });
 const flip = (t: string, op: keyof Sim['dev'] & DevOp): Tool => ({ t, op, on: op });
 const here = (t: string, op: string): Tool => ({ t, op, local: true });
@@ -35,7 +36,7 @@ const SECTIONS: Section[] = [
     ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
     ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },
   { name: 'Guns', words: 'weapons ammo', groups: [
-    ['With ammo', WEAPONS.map(w => T(w.name, 'gun', w.id))],
+    ...TIER_LIST.map(([t, name]): [string, Tool[]] => [`${name}, with ammo`, WEAPONS.filter(w => w.tier === t).map(w => T(w.name, 'gun', w.id))]),
     ['Fit to the gun in hand', [T('Suppressor', 'fit', 'suppressor'), T('Red dot', 'fit', 'reddot'), T('Foregrip', 'fit', 'foregrip'), T('Weapon light', 'fit', 'gunlight'), T('Bigger magazine', 'fit', 'mag'), T('Everything', 'fit', 'all'), T('Take all off', 'fit', 'none'), T('Wear out suppressor', 'fit', 'worn')]],
     ['Jams and dirt', [T('Jam it', 'jam', 'stuck'), T('Double feed', 'jam', 'double'), T('Dud next round', 'jam', 'dud'), T('Clean', 'dirt', 0), T('Dirty', 'dirt', 50), T('Filthy', 'dirt', 100)]],
     ['Magazines', [T('Half-empty magazines', 'mags'), T('Mixed upgraded magazines', 'upmags')]]] },
@@ -67,7 +68,7 @@ const SECTIONS: Section[] = [
   { name: 'Vehicles', words: 'car cars drive driving engine battery tire fuel', note: 'Tap E at a car that runs to get in, hold E for its trunk and repairs. "Player speed" makes cars faster too.', groups: [
     ['Bring a car to me', [T('Working car', 'car', 'good'), T('Broken car', 'car', 'broken'), T('Dead car', 'car', 'dead'), T('Parts for repairs', 'car', 'parts')]],
     ['Nearest car', [T('Get in', 'car', 'in'), T('Fix everything', 'car', 'fix'), T('Pop a tire', 'car', 'pop'), T('Fill the tank', 'car', 'fill'), T('Empty the tank', 'car', 'empty'), T('Break the glass', 'car', 'glass'), T('Damage it', 'car', 'hurt'), T('4 plates', 'car', 'plates')]],
-    ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('6 walkers on my side', 'car', 'flank'), T('Pistol for the driver', 'gun', 'pistol'), T('Carbine for a passenger', 'gun', 'carbine'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
+    ['Try it', [T('15 walkers ahead', 'car', 'crowd'), T('6 walkers on my side', 'car', 'flank'), T('Pistol for the driver', 'gun', 'pistol'), T('AK-74M for a passenger', 'gun', 'carbine'), T('Friend gets in, or out', 'car', 'friend'), T('Go to a car on the road', 'car', 'go')]]] },
   { name: 'Fields and plants', words: 'corn wheat reeds grass hide hiding stealth farm flowers scarecrow', note: 'Zombies must be allowed to notice you, so turn off "Zombies ignore you" to try hiding. "Hidden" shows under your health while plants cover you.', groups: [
     ['Go to', [T('Corn', 'plants', 'corn'), T('Wheat', 'plants', 'wheat'), T('Reeds', 'plants', 'reeds'), T('Long grass', 'plants', 'grass')]],
     ['Grow around me', [T('Corn', 'plants', 'grow', 1), T('Wheat', 'plants', 'grow', 2), T('Reeds', 'plants', 'grow', 3), T('Long grass', 'plants', 'grow', 4)]],

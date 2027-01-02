@@ -1,5 +1,6 @@
 // Recorded sounds (CC0: the Free Firearm Sound Library and packs from OpenGameArt), with a few still synthesised.
 // Positional: volume, pan and muffling come from where it happened.
+import { weapon, type GunId } from '../sim/config.ts';
 import { flat, level, onto, STOREY } from '../sim/levels.ts';
 import { opt } from '../settings.ts';
 import type { SimEvent } from '../sim/sim.ts';
@@ -18,6 +19,12 @@ const GROUP = new Map(Object.entries(GROUPS).flatMap(([g, l]) => l.split(' ').ma
 /** Which volume slider an event goes by. */
 const groupOf = (e: SimEvent): Group => GROUP.get(e.t === 'sound' ? e.id : e.t) ?? 'world';
 interface Out { node: AudioNode; t: number; far: number }
+
+/** The guns without recordings of their own borrow the nearest one, pitched to size. */
+export const SHOTS: Record<string, [sample: string, rate: number]> = {
+  ak: ['carbine', 0.86], lmg: ['carbine', 0.94], dbl: ['shotgun', 0.9], revolver: ['pistol', 0.74], sawn: ['shotgun', 0.8], mosin: ['rifle', 0.9], obrez: ['rifle', 0.78], svt: ['rifle', 1.1],
+  saiga9: ['smg', 0.88], saiga: ['carbine', 0.8], auto12: ['shotgun', 1.08], aksu: ['carbine', 1.14], ak12: ['carbine', 1.03], rpk: ['carbine', 0.97], svd: ['rifle', 0.96], vss: ['smg', 0.8],
+};
 
 export class Audio {
   ctx: AudioContext | null = null; master!: GainNode; verb!: ConvolverNode; noise!: AudioBuffer;
@@ -261,11 +268,11 @@ export class Audio {
     switch (e.t) {
       case 'shot': {
         if (e.quiet) { // a cough and the clack of the action
-          const o = this.at(e.x, e.z, 0.5, 0.2), low = e.weapon === 'rifle' ? 0.7 : e.weapon === 'pistol' || e.weapon === 'smg' ? 1.15 : 0.9;
+          const d = weapon(e.weapon as GunId), o = this.at(e.x, e.z, d.quiet ? 0.36 : 0.5, 0.2), low = d.quiet ? 1.35 : d.damage >= 100 ? 0.7 : d.ammo === 'pistolMag' || d.ammo === 'smgMag' ? 1.15 : 0.9;
           this.nz(o, 0.1 / low, 'lowpass', 1900 * low, 260, 1.1); this.nz(o, 0.045, 'bandpass', 3600 * low, 1400, 0.4, 0.8); this.tone(o, 0.07, 'sine', 130 * low, 55, 0.5); this.click(o, 2300, 0.35); break;
         }
         // The guns without recordings of their own borrow the nearest one, pitched to size.
-        const [s, rate] = ({ ak: ['carbine', 0.86], lmg: ['carbine', 0.94], dbl: ['shotgun', 0.9], revolver: ['pistol', 0.74] } as Record<string, [string, number]>)[e.weapon] ?? [e.weapon, 1];
+        const [s, rate] = SHOTS[e.weapon] ?? [e.weapon, 1];
         const o = this.at(e.x, e.z, 1.1, 0.75), loud = s === 'shotgun' ? 2.2 : s === 'rifle' ? 2 : s === 'pistol' ? 1.5 : s === 'smg' ? 1.5 : 2;
         if (!o) break;
         // Close by you hear the recording made beside the gun; further off, the one made down the range.

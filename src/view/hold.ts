@@ -4,19 +4,31 @@ import * as THREE from 'three';
 import { jointWorld, P, type Pose } from '../sim/rig.ts';
 import { clamp } from '../sim/rng.ts';
 
-export interface Hold { /** what the firing hand closes round, and how far it leans forward */ hand: THREE.Vector3; rake: number; /** the other palm */ fore: THREE.Vector3; /** the end of the stock, or null for a handgun */ butt: THREE.Vector3 | null; /** how high the line of sight is */ sight: number }
+export interface Hold { /** what the firing hand closes round, and how far it leans forward */ hand: THREE.Vector3; rake: number; /** the other palm */ fore: THREE.Vector3; /** the end of the stock, or null for a handgun */ butt: THREE.Vector3 | null; /** how high the line of sight is */ sight: number; /** a handgun-style gun whose other hand goes under the barrel */ under?: boolean }
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** In each gun's own frame (models.ts): the barrel points along +z. */
 export const HOLDS: Record<string, Hold> = {
-  carbine: { hand: V(0, -0.055, -0.022), rake: 0.3, fore: V(0.006, -0.018, 0.205), butt: V(0, 0, -0.25), sight: 0.088 },
+  carbine: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.2), butt: V(0, -0.035, -0.305), sight: 0.088 },
   shotgun: { hand: V(0, -0.034, -0.085), rake: 0.78, fore: V(0.006, -0.03, 0.245), butt: V(0, -0.05, -0.29), sight: 0.062 },
   rifle: { hand: V(0, -0.037, -0.085), rake: 0.78, fore: V(0.006, -0.034, 0.185), butt: V(0, -0.05, -0.32), sight: 0.095 },
   dbl: { hand: V(0, -0.034, -0.085), rake: 0.78, fore: V(0.006, -0.018, 0.18), butt: V(0, -0.055, -0.305), sight: 0.056 },
-  smg: { hand: V(0, -0.06, -0.034), rake: 0.3, fore: V(0.006, -0.03, 0.2), butt: V(0, 0, -0.275), sight: 0.09 },
+  smg: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.185), butt: V(0, -0.012, -0.275), sight: 0.084 },
   ak: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.2), butt: V(0, -0.035, -0.305), sight: 0.088 },
   lmg: { hand: V(0, -0.066, -0.064), rake: 0.3, fore: V(0.006, -0.025, 0.2), butt: V(0, -0.02, -0.325), sight: 0.11 },
   pistol: { hand: V(0, -0.045, -0.014), rake: 0.2, fore: V(0.022, -0.058, 0.012), butt: null, sight: 0.056 },
   revolver: { hand: V(0, -0.045, -0.02), rake: 0.32, fore: V(0.022, -0.058, 0.008), butt: null, sight: 0.058 },
+  sawn: { hand: V(0, -0.048, -0.058), rake: 0.5, fore: V(0.006, -0.012, 0.11), butt: null, sight: 0.05, under: true },
+  obrez: { hand: V(0, -0.05, -0.065), rake: 0.55, fore: V(0.006, -0.028, 0.1), butt: null, sight: 0.062, under: true },
+  mosin: { hand: V(0, -0.037, -0.09), rake: 0.78, fore: V(0.006, -0.032, 0.21), butt: V(0, -0.055, -0.33), sight: 0.07 },
+  svt: { hand: V(0, -0.037, -0.09), rake: 0.78, fore: V(0.006, -0.032, 0.2), butt: V(0, -0.055, -0.33), sight: 0.078 },
+  saiga9: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.2), butt: V(0, -0.035, -0.305), sight: 0.088 },
+  saiga: { hand: V(0, -0.038, -0.085), rake: 0.7, fore: V(0.006, -0.014, 0.21), butt: V(0, -0.045, -0.312), sight: 0.088 },
+  auto12: { hand: V(0, -0.034, -0.085), rake: 0.78, fore: V(0.006, -0.032, 0.245), butt: V(0, -0.055, -0.3), sight: 0.064 },
+  aksu: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.17), butt: V(0, -0.012, -0.275), sight: 0.084 },
+  ak12: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.018, 0.23), butt: V(0, -0.025, -0.305), sight: 0.096 },
+  rpk: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.23), butt: V(0, -0.056, -0.32), sight: 0.088 },
+  svd: { hand: V(0, -0.052, -0.05), rake: 0.35, fore: V(0.006, -0.016, 0.22), butt: V(0, -0.04, -0.33), sight: 0.115 },
+  vss: { hand: V(0, -0.052, -0.05), rake: 0.35, fore: V(0.006, -0.018, 0.2), butt: V(0, -0.038, -0.29), sight: 0.115 },
   hands: { hand: V(-0.08, 0, 0), rake: 0.3, fore: V(0.12, 0.02, 0.04), butt: null, sight: 0 },
 };
 /** How a hand sits on a gun: the thumb up and the fingers forward; and palm up under the fore-end. */
@@ -33,7 +45,7 @@ export function fromHand(h: Hold, palm: THREE.Vector3, rot: THREE.Quaternion, po
 /** The other hand, where it rests: under the fore-end, round an upright foregrip, or over the first hand. */
 export function onFore(h: Hold, foregrip: THREE.Vector3 | null, pos: THREE.Vector3, rot: THREE.Quaternion, at: THREE.Vector3, o: THREE.Quaternion, /** held this much nearer: lying on your elbows */ near = 0) {
   if (foregrip) { o.copy(rot).multiply(q.setFromAxisAngle(AX, 0.12)).multiply(GRIP); at.copy(foregrip).add(v.set(0, -0.05, 0)).applyQuaternion(rot).add(pos).sub(v.set(-CURL.x, CURL.y, 0).applyQuaternion(o)); return; }
-  o.copy(rot).multiply(h.butt ? UNDER : q.setFromAxisAngle(AX, h.rake).multiply(GRIP)); at.copy(h.fore); if (h.butt) at.z -= near; at.applyQuaternion(rot).add(pos);
+  o.copy(rot).multiply(h.butt || h.under ? UNDER : q.setFromAxisAngle(AX, h.rake).multiply(GRIP)); at.copy(h.fore); if (h.butt) at.z -= near; at.applyQuaternion(rot).add(pos);
 }
 /** How the chest stands to the gun: a long one needs the left shoulder forward, a pistol both level. */
 export const blade = (h: Hold) => h.butt ? -0.56 : -0.08;
