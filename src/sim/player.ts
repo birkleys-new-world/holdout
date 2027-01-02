@@ -5,7 +5,7 @@ import { Vector3 } from 'three';
 import { ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
-import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
+import { CARE, careFor, dulled, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, spend, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
 import { clearSteps, cleared, foul, JAM, moveRound, nextRound, UPKEEP, canJam } from './upkeep.ts';
 import { TIMBER, type Stairs } from './floors.ts';
 import { flat, level, OFF, onto, STOREY } from './levels.ts';
@@ -63,7 +63,7 @@ export interface Player {
   yaw: number; pyaw: number; aimYaw: number; gunYaw: number; gunPitch: number;
   hp: number; stamina: number; winded: boolean; bleed: number; pain: number; /** seconds their clothes stay alight */ fire: number;
   /** Injuries by body part, 0 to 100 (see injuries.ts), and seconds of painkillers left. */
-  wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number;
+  wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number; /** seconds of morphine, and of antibiotics, still working */ dope: number; mend: number;
   /** Holding on to a friend (see carry.ts): their id when you are helping them, minus their id when they are helping you. */
   carry: number;
   crouch: number; ads: number; ready: number; blocked: number; phase: number; speed: number; light: boolean;
@@ -103,7 +103,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
   return {
     name: `Player ${id}`, kills: 0, down: 0, downs: 0, helped: 0, air: 0, away: false, n: 0, lag: 0,
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
-    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0,
+    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, dope: 0, mend: 0, carry: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
     inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8)], melee: makeItem('knife'), pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
@@ -238,8 +238,10 @@ function heal(sim: Sim, p: Player, want?: Care) {
   if (!countOf(p.inv, kind)) return;
   if (kind === 'pills') { if (p.numb > INJURY.numb * 0.8) return say(sim, p, 'You just took some'); }
   else if (kind === 'splint') { if (!worstBreak(p)) return say(sim, p, 'Nothing is broken'); }
-  else if (!p.bleed && p.hp > 92 && !lightWound(p) && !(kind === 'medkit' && worstBreak(p))) return say(sim, p, worstBreak(p) ? 'A bandage won’t fix that: you need a splint' : 'Not hurt');
-  p.action = { kind, t: 0, dur: CARE[kind].time }; p.reload = null; snd(sim, p, kind === 'pills' ? 'click' : 'bandage');
+  else if (kind === 'morphine') { if (p.dope > INJURY.morph.secs * 0.8) return say(sim, p, 'You just took some'); }
+  else if (kind === 'antibiotics') { if (p.mend > INJURY.anti.secs * 0.5) return say(sim, p, 'The last dose is still working'); if (p.hp > 92 && !lightWound(p)) return say(sim, p, 'Not hurt'); }
+  else if (!p.bleed && p.hp > 92 && !lightWound(p) && !((kind === 'medkit' || kind === 'surgkit') && worstBreak(p))) return say(sim, p, worstBreak(p) ? 'A bandage won’t fix that: you need a splint' : 'Not hurt');
+  p.action = { kind, t: 0, dur: CARE[kind].time }; p.reload = null; snd(sim, p, kind === 'pills' || kind === 'antibiotics' ? 'click' : 'bandage');
 }
 const say = (sim: Sim, p: Player, text: string) => sim.emit({ t: 'msg', p: p.id, text });
 const snd = (sim: Sim, p: Player, id: string) => sim.emit({ t: 'sound', id, x: p.x, z: p.z, p: p.id });
@@ -664,7 +666,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       max += (PLAYER.prone - max) * p.prone;
       if (shifting) max *= 0.3;
     }
-    max *= (1 - 0.12 * heavy) * g.def.weight * (0.72 + 0.28 * clamp(p.hp / 60, 0, 1)) * (fwd < -0.2 ? 0.75 : 1) * (1 - INJURY.leg.speed * ill.leg) * (legsBroken(p) > 1 ? 1 - (1 - INJURY.leg.both) * (p.numb > 0 ? INJURY.dull : 1) : 1);
+    max *= (1 - 0.12 * heavy) * g.def.weight * (0.72 + 0.28 * clamp(p.hp / 60, 0, 1)) * (fwd < -0.2 ? 0.75 : 1) * (1 - INJURY.leg.speed * ill.leg) * (legsBroken(p) > 1 ? 1 - (1 - INJURY.leg.both) * dulled(p) : 1);
     if (laden) max = Math.min(max, p.carry > 0 ? MISSION.pair : MISSION.laden); else if (p.carry > 0) max = Math.min(max, hauling ? CARRY.drag : CARRY.assist);
     if (Math.abs(p.lean) > 0.05) max *= 0.75;
     if (p.stumble > 0) max *= 0.4;
@@ -943,11 +945,11 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
       const nailed = () => { snd(sim, p, 'hammer'); sim.noise(p.x, p.z, 8); };
       decide(sim, () => { switch (a.kind) {
-        case 'bandage': case 'medkit': case 'splint': case 'pills': if (consume(p.inv, a.kind)) treat(p, a.kind); break;
+        case 'bandage': case 'medkit': case 'splint': case 'pills': case 'surgkit': case 'antibiotics': case 'morphine': if (spend(p.inv, a.kind)) treat(p, a.kind); break;
         case 'beat': if (sim.fire.beat(p.x + sn * 0.8, p.z + cs * 0.8)) sim.emit({ t: 'sound', id: 'hiss', x: p.x + sn, z: p.z + cs }); break;
         case 'clean': { const g = p.guns[+a.note!]; if (g && consume(p.inv, 'cloth', UPKEEP.cloth)) { g.dirt = 0; say(sim, p, `The ${g.def.name} is clean`); snd(sim, p, 'rack'); } break; }
         case 'repack': moveRound(p.inv, gunOf(p).def.id); snd(sim, p, 'round'); if (!nextRound(p.inv)) say(sim, p, 'Magazines repacked'); break;
-        case 'treat': { const c = a.note as Care; if (c in CARE && consume(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
+        case 'treat': { const c = a.note as Care; if (c in CARE && spend(p.inv, c)) { treat(q!, c); say(sim, q!, `${p.name} patched you up`); } break; }
         case 'board': if (sim.st.addBoard(a.w!)) { consume(p.inv, 'plank'); nailed(); } break;
         case 'force': if (sim.st.unlock(a.d!)) { const d = a.d!; sim.emit({ t: 'break', x: p.x + sn * 0.6, y: 1, z: p.z + cs * 0.6, mat: d.mat, size: 0.4 }); sim.noise(p.x, p.z, 17); sim.st.toggleDoor(d, p.x, p.z); } break;
         case 'brace': if (sim.st.brace(a.d!)) { consume(p.inv, 'plank'); nailed(); } break;
