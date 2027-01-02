@@ -927,6 +927,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
       else if (held && it.u.wear && countOf(p.inv, fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u: it.u }; p.reload = null; }
       else if (first && it.u.wear) say(sim, p, `You need ${ITEMS[fix].name.toLowerCase()} to repair this`);
+    } else if (it.kind === 'dog') { /* see dog.ts */
     } else if (strippable(it.c)) { // empty: tap to use it for storage, hold to break it up
       if (tap) p.open = it.c.id; else if (held) { p.action = { kind: 'salvage', t: 0, dur: 2, box: it.c }; p.reload = null; }
     } else if (hit('use')) {
