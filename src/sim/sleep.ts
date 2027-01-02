@@ -101,11 +101,10 @@ export function rateOf(sim: Sim) {
 }
 /** How good a night it is: the bed, and what is around it. */
 export function comfortOf(sim: Sim, u: Built) {
-  let q = SLEEP.quality[u.kind as 'hammock' | 'bed']; const got = new Set<string>(), all = [...sim.builds.list.values()];
-  const powered = (b: Built) => all.some(g => g.kind === 'generator' && g.on && Math.hypot(flat(g.x) - flat(b.x), g.z - b.z) < 14);
-  for (const b of all) {
+  let q = SLEEP.quality[u.kind as 'hammock' | 'bed']; const got = new Set<string>();
+  for (const b of sim.builds.list.values()) {
     const add = SLEEP.comfort[b.kind as keyof typeof SLEEP.comfort];
-    if (!add || got.has(b.kind) || level(b.x) !== level(u.x) || Math.hypot(b.x - u.x, b.z - u.z) > SLEEP.cosy || (b.kind === 'lamp' && !powered(b))) continue;
+    if (!add || got.has(b.kind) || level(b.x) !== level(u.x) || Math.hypot(b.x - u.x, b.z - u.z) > SLEEP.cosy || (b.kind === 'lamp' && !sim.builds.lampOn(b))) continue;
     got.add(b.kind); q += add;
   }
   return q;
@@ -116,7 +115,7 @@ export function lifeSigns(sim: Sim, p: Player, u: Built) {
   const all = [...sim.builds.list.values()], near = (b: Built, r: number) => Math.hypot(flat(b.x) - flat(u.x), b.z - u.z) < r, gens = all.filter(g => g.kind === 'generator' && g.on && near(g, 30));
   let k = waysIn(sim, u.x, u.z).length ? SLEEP.visit.open : 1;
   if (gens.some(g => !all.some(m => m.kind === 'muffler' && Math.hypot(m.x - g.x, m.z - g.z) < 2.5))) k *= SLEEP.visit.noise;
-  if (gens.length && (sim.builds.lit(u.x, u.z) || all.some(b => (b.kind === 'lamp' || b.kind === 'flood') && near(b, 12)))) k *= SLEEP.visit.light;
+  if (sim.builds.lit(u.x, u.z) || all.some(b => near(b, 12) && (b.kind === 'lamp' ? sim.builds.lampOn(b) : b.kind === 'flood' && sim.builds.source(b)?.on))) k *= SLEEP.visit.light;
   if (p.hp < 60 || WOUNDED.some(w => p[w] >= 45)) k *= SLEEP.visit.blood;
   return k;
 }

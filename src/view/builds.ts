@@ -14,7 +14,7 @@ import { boxGeo, generatorGeo } from './models.ts';
 import { furnishGeo, lampBulbGeo, stoveGlowGeo, storeGeo } from './basegeo.ts';
 
 /** Lit by a running generator? (builds.ts) */
-export const lampOn = (sim: Sim, b: Built) => (sim.builds as Sim['builds'] & { lampOn?(b: Built): boolean }).lampOn?.(b) ?? false;
+export const lampOn = (sim: Sim, b: Built) => sim.builds.lampOn(b);
 /** A lamp's light: how high it hangs, how far it reaches and how wide. It borrows one of the floodlights' lights. */
 const LAMP = { y: 1.42, range: 7, angle: 1.35 };
 const GEO: Record<PlaceKind, () => THREE.BufferGeometry> = {
