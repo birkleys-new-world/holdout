@@ -240,6 +240,25 @@ export class Audio {
     this.blazing.out.gain.setTargetAtTime(Math.min(0.13, v * 0.14) * rnd(0.8, 1.2), c.currentTime, 0.15); this.blazing.pan.pan.setTargetAtTime(v ? Math.max(-0.8, Math.min(0.8, side / v)) : 0, c.currentTime, 0.2);
     if (near && Math.random() < 0.05 + near.k * 0.14) { const o = this.at(near.x, near.z, 0.22, 0.2); if (Math.random() < 0.15) this.nz(o, 0.05, 'bandpass', rnd(700, 1300), 400, 0.8, 1.4); else this.click(o, rnd(1400, 4200), rnd(0.15, 0.7)); }
   }
+  private scraped = new Map<number, number>();
+  /** A body being dragged along: rough scrapes while whoever has it moves. Call every frame. */
+  drag(who: number, x: number, z: number, speed: number) {
+    const c = this.ctx; if (!c || c.state !== 'running' || speed < 0.25 || c.currentTime < (this.scraped.get(who) ?? 0)) return; this.scraped.set(who, c.currentTime + rnd(0.3, 0.46));
+    const o = this.at(x, z, 0.14, 0.1); this.nz(o, rnd(0.24, 0.36), 'bandpass', rnd(420, 680), 230, 0.6, 0.9, 0, 0.09); this.nz(o, 0.2, 'lowpass', 280, 110, 0.5, 0.7, 0.05, 0.05);
+  }
+  private buzz: { out: GainNode; pan: StereoPannerNode } | null = null;
+  /** Flies over what has lain too long: a thin wavering hum, only close by. Call every frame. */
+  flies(list: { x: number; z: number; k: number }[]) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; let v = 0, side = 0;
+    for (const s of list) { const w = s.k / (1 + (this.far(s.x, s.z) / 3) ** 2.4); v += w; side += w * (flat(s.x) - flat(this.px)) / 6; }
+    if (!v && !this.buzz) return;
+    if (!this.buzz) {
+      const f = c.createBiquadFilter(), pan = c.createStereoPanner(), out = c.createGain(); f.type = 'bandpass'; f.frequency.value = 520; f.Q.value = 1.4; out.gain.value = 0; f.connect(pan); pan.connect(out); out.connect(this.ambient);
+      for (const [hz, beat] of [[196, 6.3], [233, 8.9]]) { const o = c.createOscillator(), l = c.createOscillator(), d = c.createGain(); o.type = 'sawtooth'; o.frequency.value = hz; l.frequency.value = beat; d.gain.value = hz * 0.09; l.connect(d); d.connect(o.frequency); o.connect(f); o.start(); l.start(); }
+      this.buzz = { out, pan };
+    }
+    this.buzz.out.gain.setTargetAtTime(Math.min(0.02, v * 0.022) * rnd(0.5, 1.2), c.currentTime, 0.12); this.buzz.pan.pan.setTargetAtTime(v ? Math.max(-0.8, Math.min(0.8, side / v)) : 0, c.currentTime, 0.15);
+  }
   private rain: { out: GainNode; lp: BiquadFilterNode; wind: GainNode; wf: BiquadFilterNode } | null = null; private muffle!: BiquadFilterNode; private skyT = 0;
   /** Rain and wind, duller under a roof, and the deadened world of falling snow. All 0 to 1. Call every frame. */
   weather(rain: number, wind: number, gust: number, snow: number, inside: boolean) {

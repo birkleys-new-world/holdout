@@ -132,6 +132,7 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.hot = 0.7; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
+  /** The body they are dragging, if any: where the game keeps it. */ drag: { x: number; z: number } | null = null;
   /** Carrying the medicine crate, and where that is drawn. */ laden = false; load = new THREE.Vector3(); loadYaw = 0;
   /** Set while they sit in a car: where the seat is drawn, which one, and how the car stands. */ out = 0; ride: { x: number; z: number; yaw: number; steer: number; seat: number } | null = null;
   update(p: Player, alpha: number, dt: number, time: number, off = { x: 0, z: 0, yaw: 0 }, mate: Player | null = null) {
@@ -145,6 +146,8 @@ export class PlayerView {
     const legYaw = car ? car.yaw + wrap(yaw - car.yaw) * 0.65 * o : p.carry < 0 && this.sit > 0.05 && mate ? Math.atan2(x0 - mate.x, z0 - mate.z) : yaw;
     const towed = !!mate && p.carry < 0 && legsBroken(p) > 1, tows = !!mate && p.carry > 0 && legsBroken(mate) > 1; // on the ground behind someone, or pulling someone
     const mx = mate ? ground(mate.px + (mate.x - mate.px) * alpha) : 0, mz = mate ? mate.pz + (mate.z - mate.pz) * alpha : 0;
+    // Dragging a body: stooped and leaning away from it, both hands on it, the gun put away.
+    const haul = this.drag && !mate && !car && !flat && p.alive && !(p.down > 0) && pr < 0.5 ? this.drag : null, hx = haul ? ground(haul.x) - x0 : 0, hz = haul ? haul.z - z0 : 0, haulBend = haul ? 0.1 - 0.24 * (hx * Math.sin(yaw) + hz * Math.cos(yaw)) / (Math.hypot(hx, hz) || 1) : 0;
     this.sit += ((towed && !flat ? 1 : 0) - this.sit) * Math.min(1, dt * 7); if (car) this.sit = 1; const sit = this.sit;
     const upright = !flat && p.air <= 0 && !p.climb && !p.rope && pr < 0.02 && sit < 0.05 && motionReady();
     const grounded = !upright && !flat && p.air <= 0 && !p.climb && !p.rope && sit < 0.05 && motionReady();
@@ -152,7 +155,7 @@ export class PlayerView {
     let x = x0, z = z0, hipY: number; const mover = this.move, sore = p.numb > 0 ? INJURY.dull : 1, sL = p.wLegL >= INJURY.hurt ? p.wLegL * sore : 0, sR = p.wLegR >= INJURY.hurt ? p.wLegR * sore : 0, lame = Math.max(sL, sR) * (p.carry < 0 ? 0.45 : 1);
     if (upright) { // on your feet: real people's steps (motion.ts), pushed against something only as fast as you really get on
       if (dt > 0) { const k = Math.min(1, dt * 12), at = this.at; this.real += (Math.min(9, Math.hypot(x0 - at.x, z0 - at.y) / dt) - this.real) * k; at.set(x0, z0); } const go = Math.min(1, this.real / Math.max(0.3, Math.hypot(p.vx, p.vz)) + 0.12);
-      mover.update({ x: x0, z: z0, vx: p.vx * go, vz: p.vz * go, yaw, gait: lame > 18 ? sL >= sR ? 'limpL' : 'limpR' : cr > 0.45 || tows ? 'low' : 'up', low: tows ? 0.6 : cr, run }, dt);
+      mover.update({ x: x0, z: z0, vx: p.vx * go, vz: p.vz * go, yaw, gait: lame > 18 ? sL >= sR ? 'limpL' : 'limpR' : cr > 0.45 || tows || haul ? 'low' : 'up', low: tows ? 0.6 : haul ? Math.max(cr, 0.4) : cr, run }, dt);
       x = mover.hip.x; z = mover.hip.z; hipY = mover.hip.y; const k = Math.min(1, dt * 14), rest = 0.92 - cr * 0.3; this.bob += (clamp(rest - hipY, -0.1, 0.16) - this.bob) * k; this.shiftX += (x - x0 - this.shiftX) * k; this.shiftZ += (z - z0 - this.shiftZ) * k;
     } else {
       mover.stop(); this.at.set(x0, z0); this.bob = this.shiftX = this.shiftZ = 0;
@@ -167,7 +170,7 @@ export class PlayerView {
     if (upright) {
       // The hips are the recording's. The chest squares up to the gun and keeps the recording's sway; the head looks where you look.
       pose.q[P.pelvis].copy(mover.pelvis).multiply(q2.setFromEuler(eu.set(mover.tip.z * 0.5 + run * clamp(p.speed / 5, 0, 1) * 0.1, 0, -mover.tip.x * 0.5))); pose.p[P.pelvis].set(0, STAND - HIP, 0).applyQuaternion(pose.q[P.pelvis]); pose.p[P.pelvis].x += x; pose.p[P.pelvis].y += hipY; pose.p[P.pelvis].z += z;
-      const c = mover.chest, h = mover.head, bend = this.stoop + hit.bend + breath + st * 0.45 + cr * 0.3 + (tows ? 0.3 : 0), face = yaw + this.square * (1 - run), off = wrap(mover.yaw - yaw) * (1 - run), ahead = mover.tip.z * Math.cos(off) - mover.tip.x * Math.sin(off), aside = mover.tip.x * Math.cos(off) + mover.tip.z * Math.sin(off), body = mover.yaw + c.y * (0.4 + run * 0.6), turned = wrap(face - body);
+      const c = mover.chest, h = mover.head, bend = this.stoop + hit.bend + breath + st * 0.45 + cr * 0.3 + (tows ? 0.3 : 0) + haulBend, face = yaw + this.square * (1 - run), off = wrap(mover.yaw - yaw) * (1 - run), ahead = mover.tip.z * Math.cos(off) - mover.tip.x * Math.sin(off), aside = mover.tip.x * Math.cos(off) + mover.tip.z * Math.sin(off), body = mover.yaw + c.y * (0.4 + run * 0.6), turned = wrap(face - body);
       setTurn(pose, P.chest, q2.setFromEuler(eu.set((clamp(c.x, -0.1, 0.14) + (c.x - clamp(c.x, -0.1, 0.14)) * clamp(p.speed / 0.8, 0, 1)) * (0.65 + run * 0.35) + 0.05 + run * clamp(p.speed / 5, 0, 1) * 0.2 + ahead + p.ads * 0.06 + bend, body + turned * (1 - run * (1 - GLANCE.chest)) + hit.twist, c.z * 0.8 + leanA + hang - aside, 'YXZ')), 1);
       setTurn(pose, P.head, q2.setFromEuler(eu.set(clamp(h.x, -0.3, 0.3) * 0.4 + this.stoop * 1.1 + st * 0.2 + p.ads * 0.1 + run * 0.06, yaw + wrap(mover.yaw + clamp(h.y, -0.4, 0.4) - yaw) * (0.25 + run * (0.75 - GLANCE.head)), clamp(h.z, -0.2, 0.2) * 0.6 + leanA * 0.5, 'YXZ')), 1);
     } else if (grounded) { // hand, knee, hand, chest; and then elbows and knees in turn
@@ -177,7 +180,7 @@ export class PlayerView {
       setTurn(pose, P.chest, q2.copy(QY).multiply(d.chest), 1); setTurn(pose, P.head, q2.copy(QY).multiply(d.head), 1);
     } else {
       setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25) * (1 - sit) - (car ? 0.12 : 0.6) * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + hang * 0.5);
-      setJoint(pose, P.chest, breath + this.stoop + hit.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + (tows ? 0.3 : 0), (hit.twist + 0.22 * (1 - run) * (1 - dd) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + hang, 1);
+      setJoint(pose, P.chest, breath + this.stoop + hit.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + (tows ? 0.3 : 0) + haulBend, (hit.twist + 0.22 * (1 - run) * (1 - dd) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + hang, 1);
       setJoint(pose, P.head, -breath * 0.7 + this.stoop * 0.3 + (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr) - hit.twist * 0.8, p.ads * -0.12 - leanA * 0.5, 1);
     }
     if (upright || grounded) { /* legs further down, with the feet */
@@ -200,10 +203,10 @@ export class PlayerView {
 
     // Gun placement: up in the shoulder, before the eye, across the chest at a run, or in the hand that is not on the ground.
     const gun = gunOf(p), gm = this.guns[gun.def.id], how = HOLDS[gun.def.id] ?? HOLDS.carbine; dressGun(gm, gun);
-    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !(wheel && o < 0.35) && !this.laden;
+    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !(wheel && o < 0.35) && !this.laden && !haul;
     const gy = gunY(p) - (car ? 0 : sit * Math.max(0, gunY(p) - 0.7)), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0, sY = Math.sin(yaw), cY = Math.cos(yaw);
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9); this.hot -= dt;
-    const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9); this.square += ((idle || swing ? 0.2 : this.laden || mate || (wheel && o < 0.35) ? 0 : blade(how) * (1 - this.low)) - this.square) * Math.min(1, dt * 8);
+    const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9); this.square += ((idle || swing ? 0.2 : this.laden || haul || mate || (wheel && o < 0.35) ? 0 : blade(how) * (1 - this.low)) - this.square) * Math.min(1, dt * 8);
     const push = p.shoveT > 0.3 && !swing ? Math.sin((0.65 - p.shoveT) / 0.35 * Math.PI) : 0, chk = p.checkT > 0 ? 1 : 0, aim = ease(p.ads), lieK = grounded ? ease((this.lay - 0.75) / 0.25) : 0, thick = p.vest?.id === 'vest2' ? 0.035 : p.vest ? 0.01 : 0.015;
     const gyaw = yaw + wrap(p.gunYaw - p.yaw) + push * 1.1 + hit.out * 0.9, pitch = -p.gunPitch - p.blocked * 1.1 - this.tilt * 0.22 + sw * 1.1 + hit.out * 0.75;
     this.gunQ.setFromEuler(eu.set(pitch, gyaw, -this.tilt * 0.4 - chk * 0.7, 'YXZ'));
@@ -272,6 +275,10 @@ export class PlayerView {
           for (const s of [1, -1]) { T.set(x + ux * e + uz * 0.2 * s * k, h + 0.2, z + uz * e - ux * 0.2 * s * k); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.8 * s, -0.5, -sY * 0.8 * s).clone()); }
         } else { this.load.set(x + sY * f, h - 0.1 + this.group.position.y, z + cY * f); this.loadYaw = yaw; this.hold[0] = this.hold[1] = null;
         for (const s of [1, -1]) { T.set(x + cY * 0.4 * s + sY * (f - 0.04), h + 0.2, z - sY * 0.4 * s + cY * (f - 0.04)); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.8 * s, -0.5, -sY * 0.8 * s).clone()); } }
+      }
+      if (haul) { // both hands down on it, whichever way they face
+        const dx = ground(haul.x) - x, dz = haul.z - z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, e = Math.min(0.46, d), k = ux * sY + uz * cY < 0 ? -1 : 1; this.hold[0] = this.hold[1] = null;
+        for (const s of [1, -1]) { T.set(x + ux * e + uz * 0.13 * s * k, hipY - 0.24, z + uz * e - ux * 0.13 * s * k); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * s, -0.2, -sY * 0.7 * s).clone()); }
       }
       if (wheel && o < 0.35) for (const s of [1, -1]) { // hands on the steering wheel, turning with it
         const t = car!.steer * 2.2, u = Math.cos(t) * 0.16 * s, h = 0.95 + Math.sin(t) * 0.14 * s, f = 0.43 + (h - 0.95) * 0.5; T.set(x0 + cY * u + sY * f, h, z0 - sY * u + cY * f); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * s, -0.8, -sY * 0.7 * s).clone()); this.hold[s > 0 ? 0 : 1] = round(pose, s > 0, V.set(-Math.sin(t) * s * cY, Math.cos(t) * s * s, Math.sin(t) * s * sY).normalize().clone(), this.hq[s > 0 ? 0 : 1]);
