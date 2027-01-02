@@ -26,7 +26,8 @@ test('endless map: the starting map is exactly what it was, and has no family na
   // Pinned when fuel cans joined the loot tables; without them these were the values from before the endless map (8918f1e). Re-pinned when rareFinds added items to containers: with it switched off the older values still held, so nothing moved. If these move, every existing seed's start area moved.
   // Re-pinned when fields came: no trees grow in them and a body lies in some. With no fields (FIELDS.room = 99) the older values still hold: 4231215379, 1219474728, 2637665054.
   // Anything that changes how many random numbers worldgen draws (loot tables included) moves them; re-pin only on purpose. Last on purpose: towns with their own streets, new rooms and woods that cross tile edges. Then the hospital: with it switched off (no BIGS) the older values still hold: 3211695040, 3970432162, 1228996080. Then the apartments: with only the hospital in BIGS they are still 2910019159, 3253835551, 3802439673. Then the school: without it 2865124632, 1724274871, 3385475017. Then the fire station: without it 3908855692, 418404352, 3454024083.
-  const want: Record<number, number> = { 1: 4056777574, 7: 994710878, 1234: 2716668604 };
+  // Re-pinned when loot came to depend on the place (loot.ts): only item counts moved. With add(c.items.length) left out, 8463e34 and this give the same 3119737582, 2827799748, 3551084996, with the same number of containers.
+  const want: Record<number, number> = { 1: 846740718, 7: 3349684294, 1234: 1506274956 };
   for (const seed of [1, 7, 1234]) {
     const s = new Sim(seed);
     assert.equal(layout(s), want[seed], `seed ${seed} start area moved`);
