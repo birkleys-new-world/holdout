@@ -9,6 +9,7 @@ import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { carryFactor, FLASH, heardRadius, reach, soundAt } from './exposure.ts';
 import { clockAt, forcedAir, forcedSoil, newAir, outlook, OUTLOOK, STORM, storminessOf, Weather, WEATHER, type Air, type Forced, type Soil } from './weather.ts';
+import { placeKeys } from './flats.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
 import { generate, type WorldMap } from './worldgen.ts';
@@ -17,6 +18,7 @@ import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
 import { Missions } from './missions.ts';
 import { Quests } from './quests.ts';
+import { settle } from './loot.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
@@ -266,7 +268,7 @@ export class Sim {
     return t;
   }
   /** Upstairs last, so that nothing on the ground depends on it. */
-  private raise(t: { c: number; c1: number }, l: WorldMap['buildings']) { this.floors.raise(l, this.seed); t.c1 = this.containers.length; for (let id = t.c; id < t.c1; id++) this.touched.delete(id); }
+  private raise(t: { c: number; c1: number }, l: WorldMap['buildings']) { this.floors.raise(l, this.seed); placeKeys(this, t.c, l); t.c1 = this.containers.length; for (let id = t.c; id < t.c1; id++) this.touched.delete(id); }
   /** The nearest missing tile within reach of a player, if any. */
   wantTile(): [number, number] | null {
     let best: [number, number] | null = null, bd = REACH;
@@ -689,13 +691,25 @@ export class Sim {
     const d = this.drop!;
     if (!this.sinkDrop(dt)) return;
     this.drop = null; const { gift } = this; this.gift = null;
-    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, gift ?? rareFinds((this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0, 'airdrop', rollLoot(this.rng, 'airdrop')));
+    const s = (this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0;
+    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, gift ?? settle(s, 'airdrop', 'military', rareFinds(s, 'airdrop', rollLoot(this.rng, 'airdrop'))));
     this.emit({ t: 'container', c });
     this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
     this.noise(d.x, d.z, gift ? 25 : 60); if (gift) return;
     this.stream.draw(d.x, d.z, 5 + this.day * 2, DEAD.call);
   }
 
+  /** The operator, with something they know. */
+  radio(title: string, text: string) { this.banner(`Radio: ${title}`, text); this.emit({ t: 'sound', id: 'radio', x: 0, z: 0, p: 0 }); }
+  /** Flat keys already talked about, by door. */
+  private keysHeard = new Set<number>();
+  /** The first time somebody gets a flat key: the operator reads the tag back, and the block goes on the map. */
+  heardOfKey(it: Item) {
+    if (!this.auth || it.door === undefined || this.keysHeard.has(it.door)) return; this.keysHeard.add(it.door);
+    const d = this.st.doorAt.get(it.door), q = d && this.map.pois.filter(q => q.kind === 'apartments').sort((a, b) => Math.hypot(a.x - flat(d.hx), a.z - d.hz) - Math.hypot(b.x - flat(d.hx), b.z - d.hz))[0];
+    if (q && !q.known) { q.known = true; this.emit({ t: 'poi', id: q.id }); }
+    this.radio('a key with a tag', `${it.tag}. I know that block. If the door is still locked, nobody has had what is behind it`);
+  }
   /** Uncover the map around a player and note new places. */
   explore(p: { id?: number; x: number; z: number }) {
     if (this.auth) this.atlas.readSigns(p);
@@ -704,7 +718,7 @@ export class Sim {
       const a = cx + x, b = cz + z, i = Math.floor(a / SEEN), j = Math.floor(b / SEEN);
       this.fogPage(i, j)[(b - j * SEEN) * SEEN + a - i * SEEN] = 1;
     }
-    for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - px, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
+    for (const q of this.map.pois) if (!q.known && Math.hypot(q.x - px, q.z - p.z) < q.r + 7) if (this.auth) { q.known = true; this.emit({ t: 'poi', id: q.id }); if (q.kind === 'apartments') this.radio(q.name, 'People in that block held on to things: rifles in one flat, medicine in another. Those doors have locks of their own'); else this.banner(q.name, q.special ? 'Worth searching' : 'Found'); }
   }
 
   /** A bottle breaks on the first thing it hits: anything that changes its flight at once. */

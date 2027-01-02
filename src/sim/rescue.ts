@@ -54,7 +54,7 @@ export function updateCall(sim: Sim, dt: number) {
 /** Back in the fight, with a pistol and not much else. */
 function dropIn(sim: Sim, p: Player, x: number, z: number) {
   Object.assign(p, {
-    alive: true, down: 0, helped: 0, downs: 0, hp: 80, stamina: 100, bleed: 0, pain: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, winded: false, air: CALL.fall, crouch: 0, prone: 0, lean: 0, yawVel: 0, stumble: 0, fallen: 0,
+    alive: true, down: 0, helped: 0, downs: 0, hp: 80, stamina: 100, bleed: 0, pain: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, dope: 0, mend: 0, winded: false, air: CALL.fall, crouch: 0, prone: 0, lean: 0, yawVel: 0, stumble: 0, fallen: 0,
     guns: [null, null, makeGun('pistol')], cur: 2, nextGun: -1, swap: 0, pump: 0, reload: null, light: false,
     inv: [makeItem('pistolMag'), makeItem('pistolMag'), makeItem('pistolMag'), makeItem('pistolMag'), makeItem('bandage', 2)], pack: null, vest: null,
   });

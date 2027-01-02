@@ -234,7 +234,7 @@ export class PlayerView {
     onGrip(how, this.gunPos, this.gunQ, rightAt, this.hq[1]); onFore(how, hasAtt(gun, 'foregrip') && gm.att.foregrip ? gm.att.foregrip.position : null, this.gunPos, this.gunQ, HL, this.hq[0], lieK * LAID.near); const grip = HL.clone();
     let magVis = gun.def.feed === 'mag' && gun.mag !== null;
     let magOff = 0, pumpOff = 0;
-    if (p.pump > 0) { const k = clamp(1 - p.pump / gun.def.t.pump, 0, 1); pumpOff = k < 0.25 ? 0 : -Math.sin((k - 0.25) / 0.75 * Math.PI) * 0.11; if (gun.def.id === 'rifle') HL.copy(rackW); HL.add(V.set(0, 0, pumpOff).applyQuaternion(this.gunQ)); }
+    if (p.pump > 0) { const k = clamp(1 - p.pump / gun.def.t.pump, 0, 1); pumpOff = k < 0.25 ? 0 : -Math.sin((k - 0.25) / 0.75 * Math.PI) * 0.11; if (gun.def.modes[0] === 'BOLT') HL.copy(rackW); HL.add(V.set(0, 0, pumpOff).applyQuaternion(this.gunQ)); }
     const rest = HL.clone();
     if (p.reload) {
       const now = p.reload.steps[p.reload.i], st = { dur: now.dur, name: ({ unseat: 'out', clear: 'rack', reseat: 'in', most: 'in' } as Record<string, string>)[now.name] ?? now.name }, k = clamp(p.reload.t / st.dur, 0, 1);

@@ -27,13 +27,26 @@ export const MATERIALS: Record<Mat, { hp: number; pen: number; density: number; 
 };
 
 export type FireMode = 'SEMI' | 'AUTO' | 'PUMP' | 'BOLT';
-export type GunId = 'pistol' | 'shotgun' | 'carbine' | 'smg' | 'rifle' | 'revolver' | 'dbl' | 'ak' | 'lmg' | 'hands';
-export type AmmoId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'akMag' | 'lmgBox' | 'shells' | 'r308' | 'r357';
+export type GunId = 'pistol' | 'shotgun' | 'carbine' | 'smg' | 'rifle' | 'revolver' | 'dbl' | 'ak' | 'lmg'
+  | 'sawn' | 'mosin' | 'obrez' | 'svt' | 'saiga9' | 'saiga' | 'auto12' | 'aksu' | 'ak12' | 'rpk' | 'svd' | 'vss' | 'hands';
+export type AmmoId = 'pistolMag' | 'smgMag' | 'rifleMag' | 'akMag' | 'lmgBox' | 'shells' | 'r308' | 'r357' | 'valMag';
 export type BigMag = 'pistolMagX' | 'smgMagX' | 'rifleMagX' | 'akMagX';
 /** Things that fit on a gun. Each gun lists the ones it takes in `rails`. */
 export type AttId = 'suppressor' | 'reddot' | 'foregrip' | 'gunlight';
+/** How good a gun is, and so where it turns up. 1 crude: farms and village houses. 2 civilian: towns and shops. 3 service: police. 4 military. */
+export type Tier = 1 | 2 | 3 | 4;
+export const TIERS: Record<Tier, string> = { 1: 'Crude', 2: 'Civilian', 3: 'Service', 4: 'Military' };
 export interface WeaponDef {
   id: GunId;
+  tier: Tier;
+  /** What it is good for, in a few words, for the pack and the shooting range. */
+  job: string;
+  /** How readily it jams next to a sound service weapon (1). */
+  fault: number;
+  /** Has a scope to look through (Y). */
+  scope?: boolean;
+  /** Suppressed as it is built: a muffled shot and hardly any flash. */
+  quiet?: boolean;
   /** Inventory item this gun feeds from. */
   ammo: AmmoId;
   /** The bigger magazine it also takes, and how much that holds. */
@@ -67,48 +80,103 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: WeaponDef[] = [
-  { id: 'carbine', ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'M4 Carbine', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 780, capacity: 30,
+  { id: 'carbine', tier: 4, job: 'All-round rifle', fault: 0.9, ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'AK-74M', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 780, capacity: 30,
     muzzleVel: 880, damage: 46, pellets: 1, pen: 55, structural: 24, impulse: 44, spread: 0.0055,
     recoilPitch: 0.011, recoilYaw: 0.013, turnRate: 10, weight: 0.94, noise: 48, shake: 0.1, barrel: 0.92,
     t: { out: 0.5, stow: 0.55, in: 0.65, rack: 0.4, shell: 0, pump: 0, swap: 0.6 } },
-  { id: 'shotgun', ammo: 'shells', rails: ['reddot', 'gunlight'], side: false, name: 'R870 Shotgun', feed: 'tube', modes: ['PUMP'], rpm: 400, capacity: 6,
+  { id: 'shotgun', tier: 2, job: 'Rooms and doorways', fault: 1.2, ammo: 'shells', rails: ['reddot', 'gunlight'], side: false, name: 'MP-133 Shotgun', feed: 'tube', modes: ['PUMP'], rpm: 400, capacity: 6,
     muzzleVel: 400, damage: 24, pellets: 9, pen: 17, structural: 15, impulse: 30, spread: 0.042,
     recoilPitch: 0.05, recoilYaw: 0.035, turnRate: 8.5, weight: 0.92, noise: 46, shake: 0.26, barrel: 1.0,
     t: { out: 0.3, stow: 0, in: 0, rack: 0.5, shell: 0.52, pump: 0.52, swap: 0.65 } },
-  { id: 'pistol', ammo: 'pistolMag', bigMag: 'pistolMagX', big: 30, rails: ['suppressor', 'reddot', 'gunlight'], side: true, name: 'M9 Pistol', feed: 'mag', modes: ['SEMI'], rpm: 420, capacity: 15,
+  { id: 'pistol', tier: 3, job: 'Backup', fault: 1, ammo: 'pistolMag', bigMag: 'pistolMagX', big: 30, rails: ['suppressor', 'reddot', 'gunlight'], side: true, name: 'Grach Pistol', feed: 'mag', modes: ['SEMI'], rpm: 420, capacity: 15,
     muzzleVel: 380, damage: 33, pellets: 1, pen: 20, structural: 12, impulse: 32, spread: 0.011,
     recoilPitch: 0.024, recoilYaw: 0.018, turnRate: 15, weight: 1, noise: 34, shake: 0.045, barrel: 0.72,
     t: { out: 0.32, stow: 0.45, in: 0.5, rack: 0.32, shell: 0, pump: 0, swap: 0.35 } },
-  { id: 'smg', ammo: 'smgMag', bigMag: 'smgMagX', big: 50, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'MP5', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 800, capacity: 30,
+  { id: 'smg', tier: 3, job: 'Tight indoor spaces', fault: 1, ammo: 'smgMag', bigMag: 'smgMagX', big: 50, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'Vityaz SMG', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 800, capacity: 30,
     muzzleVel: 400, damage: 31, pellets: 1, pen: 20, structural: 11, impulse: 26, spread: 0.009,
     recoilPitch: 0.0065, recoilYaw: 0.009, turnRate: 12.5, weight: 0.98, noise: 34, shake: 0.05, barrel: 0.78,
     t: { out: 0.42, stow: 0.5, in: 0.58, rack: 0.4, shell: 0, pump: 0, swap: 0.5 } },
-  { id: 'rifle', ammo: 'r308', rails: ['suppressor'], side: false, name: 'Hunting Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 5,
+  { id: 'rifle', tier: 2, job: 'Long range', fault: 1.2, scope: true, ammo: 'r308', rails: ['suppressor'], side: false, name: 'Hunting Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 5,
     muzzleVel: 820, damage: 150, pellets: 1, pen: 115, structural: 60, impulse: 130, spread: 0.0022,
     recoilPitch: 0.055, recoilYaw: 0.025, turnRate: 7.5, weight: 0.92, noise: 52, shake: 0.34, barrel: 1.08,
     t: { out: 0.35, stow: 0, in: 0, rack: 0.55, shell: 0.5, pump: 0.95, swap: 0.7 } },
-  { id: 'revolver', ammo: 'r357', rails: ['reddot'], cyl: true, side: true, name: '.357 Revolver', feed: 'tube', modes: ['SEMI'], rpm: 170, capacity: 5,
+  { id: 'revolver', tier: 2, job: 'Backup that never jams', fault: 1, ammo: 'r357', rails: ['reddot'], cyl: true, side: true, name: '.357 Revolver', feed: 'tube', modes: ['SEMI'], rpm: 170, capacity: 5,
     muzzleVel: 430, damage: 80, pellets: 1, pen: 44, structural: 26, impulse: 70, spread: 0.01,
     recoilPitch: 0.052, recoilYaw: 0.03, turnRate: 14, weight: 1, noise: 42, shake: 0.13, barrel: 0.74,
     t: { out: 0.5, stow: 0, in: 0, rack: 0.4, shell: 0.36, pump: 0, swap: 0.4 } },
-  { id: 'dbl', ammo: 'shells', rails: [], cyl: true, side: false, name: 'Double Barrel', feed: 'tube', modes: ['SEMI'], rpm: 320, capacity: 1,
+  { id: 'dbl', tier: 1, job: 'Two big shots up close', fault: 1, ammo: 'shells', rails: [], cyl: true, side: false, name: 'Double Barrel', feed: 'tube', modes: ['SEMI'], rpm: 320, capacity: 1,
     muzzleVel: 400, damage: 28, pellets: 10, pen: 17, structural: 18, impulse: 34, spread: 0.058,
     recoilPitch: 0.062, recoilYaw: 0.04, turnRate: 10.5, weight: 0.97, noise: 48, shake: 0.3, barrel: 0.9,
     t: { out: 0.5, stow: 0, in: 0, rack: 0.4, shell: 0.42, pump: 0, swap: 0.55 } },
-  { id: 'ak', ammo: 'akMag', bigMag: 'akMagX', big: 45, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'AKM', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 600, capacity: 30,
+  { id: 'ak', tier: 3, job: 'Hits hard, runs dirty', fault: 0.7, ammo: 'akMag', bigMag: 'akMagX', big: 45, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'AKM', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 600, capacity: 30,
     muzzleVel: 715, damage: 58, pellets: 1, pen: 72, structural: 34, impulse: 58, spread: 0.0085,
     recoilPitch: 0.019, recoilYaw: 0.021, turnRate: 9, weight: 0.93, noise: 52, shake: 0.14, barrel: 0.94,
     t: { out: 0.55, stow: 0.55, in: 0.75, rack: 0.45, shell: 0, pump: 0, swap: 0.65 } },
-  { id: 'lmg', ammo: 'lmgBox', rails: ['reddot', 'gunlight'], bipod: true, side: false, name: 'M249 Machine Gun', feed: 'mag', modes: ['AUTO'], rpm: 760, capacity: 100,
+  { id: 'lmg', tier: 4, job: 'Holding a crowd off', fault: 0.9, ammo: 'lmgBox', rails: ['reddot', 'gunlight'], bipod: true, side: false, name: 'PKM Machine Gun', feed: 'mag', modes: ['AUTO'], rpm: 760, capacity: 100,
     muzzleVel: 900, damage: 48, pellets: 1, pen: 58, structural: 26, impulse: 48, spread: 0.011,
     recoilPitch: 0.017, recoilYaw: 0.022, turnRate: 6, weight: 0.8, noise: 54, shake: 0.11, barrel: 1.08,
     t: { out: 1.1, stow: 0.9, in: 1.9, rack: 0.8, shell: 0, pump: 0, swap: 1.1 } },
+  // Tier 1, crude: what was over the stove or cut down in a shed.
+  { id: 'sawn', tier: 1, job: 'One doorway, then run', fault: 1, ammo: 'shells', cyl: true, rails: [], side: true, name: 'Sawn-off Shotgun', feed: 'tube', modes: ['SEMI'], rpm: 340, capacity: 1,
+    muzzleVel: 360, damage: 24, pellets: 10, pen: 14, structural: 16, impulse: 38, spread: 0.11,
+    recoilPitch: 0.085, recoilYaw: 0.06, turnRate: 14, weight: 1, noise: 50, shake: 0.36, barrel: 0.72,
+    t: { out: 0.5, stow: 0, in: 0, rack: 0.4, shell: 0.42, pump: 0, swap: 0.38 } },
+  { id: 'mosin', tier: 1, job: 'Slow shots at long range', fault: 2.2, ammo: 'r308', rails: [], side: false, name: 'Old Mosin Rifle', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 4,
+    muzzleVel: 780, damage: 125, pellets: 1, pen: 105, structural: 52, impulse: 120, spread: 0.0065,
+    recoilPitch: 0.066, recoilYaw: 0.032, turnRate: 6.4, weight: 0.91, noise: 54, shake: 0.36, barrel: 1.16,
+    t: { out: 0.4, stow: 0, in: 0, rack: 0.75, shell: 0.68, pump: 1.3, swap: 0.9 } },
+  { id: 'obrez', tier: 1, job: 'Last resort', fault: 2.6, ammo: 'r308', rails: [], side: true, name: 'Sawn-off Mosin', feed: 'tube', modes: ['BOLT'], rpm: 300, capacity: 4,
+    muzzleVel: 560, damage: 88, pellets: 1, pen: 58, structural: 36, impulse: 90, spread: 0.034,
+    recoilPitch: 0.1, recoilYaw: 0.07, turnRate: 12.5, weight: 1, noise: 57, shake: 0.42, barrel: 0.74,
+    t: { out: 0.4, stow: 0, in: 0, rack: 0.7, shell: 0.68, pump: 1.25, swap: 0.45 } },
+  // Tier 2, civilian: bought over a counter with a licence.
+  { id: 'svt', tier: 2, job: 'Quick shots at range', fault: 1.8, ammo: 'r308', rails: [], side: false, name: 'SVT-40 Rifle', feed: 'tube', modes: ['SEMI'], rpm: 240, capacity: 9,
+    muzzleVel: 800, damage: 105, pellets: 1, pen: 98, structural: 46, impulse: 105, spread: 0.0055,
+    recoilPitch: 0.048, recoilYaw: 0.03, turnRate: 7, weight: 0.91, noise: 54, shake: 0.28, barrel: 1.12,
+    t: { out: 0.4, stow: 0, in: 0, rack: 0.6, shell: 0.5, pump: 0, swap: 0.8 } },
+  { id: 'saiga9', tier: 2, job: 'Light and easy indoors', fault: 1.3, ammo: 'smgMag', bigMag: 'smgMagX', big: 50, rails: ['suppressor', 'reddot', 'gunlight'], side: false, name: 'Saiga-9 Carbine', feed: 'mag', modes: ['SEMI'], rpm: 380, capacity: 30,
+    muzzleVel: 420, damage: 31, pellets: 1, pen: 21, structural: 11, impulse: 26, spread: 0.0075,
+    recoilPitch: 0.008, recoilYaw: 0.009, turnRate: 11.5, weight: 0.97, noise: 36, shake: 0.05, barrel: 0.86,
+    t: { out: 0.48, stow: 0.52, in: 0.66, rack: 0.45, shell: 0, pump: 0, swap: 0.55 } },
+  { id: 'saiga', tier: 2, job: 'Steady single shots', fault: 1.1, ammo: 'akMag', bigMag: 'akMagX', big: 45, rails: ['reddot', 'gunlight'], side: false, name: 'Saiga Hunting Carbine', feed: 'mag', modes: ['SEMI'], rpm: 330, capacity: 30,
+    muzzleVel: 700, damage: 55, pellets: 1, pen: 68, structural: 32, impulse: 56, spread: 0.007,
+    recoilPitch: 0.022, recoilYaw: 0.018, turnRate: 8.6, weight: 0.93, noise: 52, shake: 0.15, barrel: 0.98,
+    t: { out: 0.6, stow: 0.58, in: 0.82, rack: 0.5, shell: 0, pump: 0, swap: 0.7 } },
+  // Tier 3, service: police stations.
+  { id: 'auto12', tier: 3, job: 'Clearing rooms fast', fault: 1.2, ammo: 'shells', rails: ['reddot', 'gunlight'], side: false, name: 'MP-155 Shotgun', feed: 'tube', modes: ['SEMI'], rpm: 230, capacity: 7,
+    muzzleVel: 400, damage: 23, pellets: 9, pen: 17, structural: 15, impulse: 29, spread: 0.038,
+    recoilPitch: 0.042, recoilYaw: 0.03, turnRate: 8.2, weight: 0.91, noise: 47, shake: 0.24, barrel: 1.04,
+    t: { out: 0.3, stow: 0, in: 0, rack: 0.45, shell: 0.44, pump: 0, swap: 0.65 } },
+  { id: 'aksu', tier: 3, job: 'Short rifle for indoors', fault: 1.2, ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, rails: ['suppressor', 'reddot', 'gunlight'], side: false, name: 'AKS-74U', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 690, capacity: 30,
+    muzzleVel: 735, damage: 41, pellets: 1, pen: 46, structural: 21, impulse: 40, spread: 0.0115,
+    recoilPitch: 0.0135, recoilYaw: 0.017, turnRate: 12, weight: 0.97, noise: 50, shake: 0.11, barrel: 0.78,
+    t: { out: 0.48, stow: 0.52, in: 0.62, rack: 0.4, shell: 0, pump: 0, swap: 0.5 } },
+  // Tier 4, military: bases, depots and airdrops.
+  { id: 'ak12', tier: 4, job: 'The best all-round rifle', fault: 0.6, ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, rails: ['suppressor', 'reddot', 'foregrip', 'gunlight'], side: false, name: 'AK-12', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 700, capacity: 30,
+    muzzleVel: 900, damage: 48, pellets: 1, pen: 57, structural: 25, impulse: 45, spread: 0.004,
+    recoilPitch: 0.0085, recoilYaw: 0.0095, turnRate: 10.8, weight: 0.95, noise: 48, shake: 0.085, barrel: 0.92,
+    t: { out: 0.42, stow: 0.5, in: 0.55, rack: 0.34, shell: 0, pump: 0, swap: 0.52 } },
+  { id: 'rpk', tier: 4, job: 'Long bursts on the move', fault: 0.8, ammo: 'rifleMag', bigMag: 'rifleMagX', big: 60, bipod: true, rails: ['reddot', 'gunlight'], side: false, name: 'RPK-74', feed: 'mag', modes: ['AUTO', 'SEMI'], rpm: 620, capacity: 30,
+    muzzleVel: 960, damage: 49, pellets: 1, pen: 60, structural: 26, impulse: 46, spread: 0.006,
+    recoilPitch: 0.0095, recoilYaw: 0.012, turnRate: 7.8, weight: 0.88, noise: 50, shake: 0.09, barrel: 1.06,
+    t: { out: 0.55, stow: 0.58, in: 0.72, rack: 0.45, shell: 0, pump: 0, swap: 0.8 } },
+  { id: 'svd', tier: 4, job: 'The longest shots', fault: 0.8, ammo: 'r308', scope: true, rails: ['suppressor'], side: false, name: 'SVD Dragunov', feed: 'tube', modes: ['SEMI'], rpm: 200, capacity: 9,
+    muzzleVel: 830, damage: 140, pellets: 1, pen: 118, structural: 58, impulse: 125, spread: 0.0016,
+    recoilPitch: 0.04, recoilYaw: 0.02, turnRate: 7.2, weight: 0.91, noise: 53, shake: 0.28, barrel: 1.14,
+    t: { out: 0.38, stow: 0, in: 0, rack: 0.5, shell: 0.42, pump: 0, swap: 0.75 } },
+  { id: 'vss', tier: 4, job: 'Killing quietly', fault: 0.9, ammo: 'valMag', scope: true, quiet: true, rails: ['reddot', 'gunlight'], side: false, name: 'VSS Vintorez', feed: 'mag', modes: ['SEMI', 'AUTO'], rpm: 680, capacity: 20,
+    muzzleVel: 290, damage: 62, pellets: 1, pen: 60, structural: 26, impulse: 50, spread: 0.0045,
+    recoilPitch: 0.012, recoilYaw: 0.012, turnRate: 10.5, weight: 0.96, noise: 13, shake: 0.08, barrel: 0.96,
+    t: { out: 0.46, stow: 0.5, in: 0.62, rack: 0.4, shell: 0, pump: 0, swap: 0.55 } },
 ];
+
+/** A big bang: buckshot or a full-power round. A larger flash and a harder kick. */
+export const heavy = (d: WeaponDef) => d.pellets > 1 || d.damage >= 80;
 
 /** What each attachment does. Suppressor: noise is the share of the sound that is left when new, worn when nearly burned out;
  *  shots: how many it lasts on each gun; long: metres added to the barrel. Red dot, foregrip and weapon light: multipliers. */
 export const ATTACH = {
-  suppressor: { noise: 0.28, worn: 0.5, recoil: 0.88, turn: 0.93, long: 0.16, shots: { pistol: 255, smg: 330, carbine: 225, ak: 180, rifle: 60 } as Partial<Record<GunId, number>> },
+  suppressor: { noise: 0.28, worn: 0.5, recoil: 0.88, turn: 0.93, long: 0.16, shots: { pistol: 255, smg: 330, carbine: 225, ak: 180, rifle: 60, saiga9: 330, aksu: 170, ak12: 240, svd: 70 } as Partial<Record<GunId, number>> },
   reddot: { spread: 0.65, aim: 1.4, turn: 0.5 }, // spread and turn: only while aiming; aim: how fast it comes up
   foregrip: { recoil: 0.66, sway: 0.75 },
   gunlight: { range: 46, angle: 0.62, seen: 21 }, // seen: metres from which zombies spot it (17 for the plain torch)
@@ -116,7 +184,7 @@ export const ATTACH = {
 };
 
 /** Nothing in hand. Trigger shoves instead. */
-export const HANDS: WeaponDef = { id: 'hands', ammo: 'pistolMag', rails: [], side: true, name: 'Empty hands', feed: 'mag', modes: ['SEMI'], rpm: 60, capacity: 0,
+export const HANDS: WeaponDef = { id: 'hands', tier: 1, job: '', fault: 1, ammo: 'pistolMag', rails: [], side: true, name: 'Empty hands', feed: 'mag', modes: ['SEMI'], rpm: 60, capacity: 0,
   muzzleVel: 0, damage: 0, pellets: 0, pen: 0, structural: 0, impulse: 0, spread: 0, recoilPitch: 0, recoilYaw: 0, turnRate: 16, weight: 1, noise: 0, shake: 0, barrel: 0.45,
   t: { out: 0, stow: 0, in: 0, rack: 0, shell: 0, pump: 0, swap: 0.3 } };
 

@@ -5,7 +5,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Compass } from './view/compass.ts';
 import { SignView } from './view/signs.ts';
 import * as THREE from 'three';
-import { PLAYER, TICK, weapon, type GunId } from './sim/config.ts';
+import { PLAYER, TICK, weapon, type GunId, heavy } from './sim/config.ts';
 import { WRECK } from './sim/wrecks.ts';
 import { cellAt, cellX, cellZ } from './sim/structures.ts';
 import { nearestSiren } from './sim/sirens.ts';
@@ -45,7 +45,7 @@ import { flat, level, OFF, onto, STOREY, TOP } from './sim/levels.ts';
 import { apart, eye as viewer, look, up } from './view/storeys.ts';
 import { ACTIONS, LEVELS, opt, settings, SETTINGS, TABS } from './settings.ts';
 import { SettingsMenu } from './view/settingsmenu.ts';
-import { POWERS, SCOPED, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
+import { POWERS, scopeAim, scopeDir, scopeTurn } from './view/scope.ts';
 import { Practice, type PracticeMode } from './sim/practice.ts';
 import { practiceHash, PracticeScreen } from './view/practice.ts';
 import { PracticeHost } from './view/practicehost.ts';
@@ -149,7 +149,7 @@ let game: Game | null = null, net: Connection | null = null;
 let camp: Camp | null = null, slowGpu = false;
 
 const A = new THREE.Color(), B = new THREE.Color(), CLOUD = new THREE.Color(0xa9bbd0), CLOUD_BG = new THREE.Color(0x66717b);
-const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w === 'revolver';
+const big = (w: string) => heavy(weapon(w as GunId));
 
 class Game {
   cars: CarView;
@@ -165,9 +165,9 @@ class Game {
   override: ((i: PlayerInput) => void) | null = null;
   /** The rifle scope (Y): where it looks, magnification step, range under the crosshair, and the drift the gun adds (sway, recoil). */
   scoped = false; look = { yaw: 0, pitch: 0 }; power = 1; range = -1; drift = { yaw: 0, pitch: 0 }; private dir = new THREE.Vector3();
-  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && SCOPED.has(gunOf(p).def.id) && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
+  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && !!gunOf(p).def.scope && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
   setScope(on: boolean) {
-    if (on && !this.canScope()) { if (!SCOPED.has(gunOf(this.p).def.id)) this.hud.message('Only the Hunting Rifle has a scope'); return; }
+    if (on && !this.canScope()) { const d = gunOf(this.p).def; if (!d.scope) this.hud.message(`The ${d.name} has no scope`); return; }
     if (on === this.scoped) return;
     this.scoped = on; document.body.classList.toggle('scoped', on); if (on) this.practice?.signal('scope');
     if (on) { const p = this.p; this.look.yaw = p.gunYaw; this.look.pitch = clamp(p.gunPitch, -0.85, 0.45); this.drift.yaw = this.drift.pitch = 0; void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {}); }
