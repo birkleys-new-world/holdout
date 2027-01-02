@@ -89,7 +89,7 @@ test('a loadout is saved and put back on: nothing made or lost, and what is miss
   assert.deepEqual(tally(), before); assert.ok(said(/Close work on/));
   // Some of it gone: told so, and the rest still goes on.
   p.guns[0] = null; p.inv = []; for (const c of sim.containers) c.items = c.items.filter(i => i.gun?.def.id !== 'shotgun' && i.id !== 'shells'); stash(rack.items, makeItem('shells', 5));
-  assert.deepEqual(missing(sim, p, p.kits[1]!), ['R870 Shotgun', '15 × Shotgun shells', '2 × Bandage'].filter(Boolean) as string[]);
+  assert.deepEqual(missing(sim, p, p.kits[1]!), ['MP-133 Shotgun', '15 × Shotgun shells', '2 × Bandage'].filter(Boolean) as string[]);
   // A pack too small for it all: the rest stays in the stores.
   reset(); const r2 = box('gunrack', 1.5, 0); box('closet', 2.5, 0); give(['scrap', 20], ['generator', 1], ['plank', 10]); cmd({ c: 'kit', op: 'save', n: 0 });
   r2.items.push(...p.inv); p.inv = []; p.pack = null; p.kits = [{ ...p.kits[0]!, pack: undefined }, null, null]; const was = tally(); log.length = 0;

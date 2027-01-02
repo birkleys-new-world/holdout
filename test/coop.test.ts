@@ -206,6 +206,8 @@ test('down, crawl, revive; then lost, radio rescue and back by parachute', () =>
   const bag = sim.containers.at(-1)!; assert.equal(bag.kind, 'bag'); assert.ok(bag.items.some(i => i.id === 'medkit') && bag.items.some(i => i.gun)); assert.equal(c.rep.sim.containers.length, sim.containers.length);
   assert.ok(b.rep.eye !== b.rep.me, 'watches a friend');
   const r = sim.radios[0]; assert.ok(r, 'the world has a radio'); sim.teleport(pa, r.x + 0.9, r.z); sim.teleport(net.real(c), r.x - 1, r.z); sim.dev.god = true; net.run(1);
+  // The map builds outwards as players get near its edge, and each new tile brings its own dead: build what is wanted now, then empty the world.
+  while (sim.grow()) { /* */ } net.run(1); for (const ch of sim.stream.chunks.values()) ch.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z);
   let living = 0; for (let i = 0; i < 60 && living < 12; i++) { const u = r.x + Math.sin(i * 0.7) * 56, v = r.z + Math.cos(i * 0.7) * 56; if (sim.nav.isOpen(u, v) && !sim.indoors(u, v)) { sim.stream.addPop(u, v, 'walker'); living++; } } assert.ok(living > 5); // who lives round here: game() emptied the world
   a.input = { use: true, ax: r.x, az: r.z }; net.run(0.2); a.input = { ax: r.x, az: r.z }; net.run(3); assert.ok(sim.call, 'calling'); assert.ok(a.rep.sim.call);
   net.run(CALL.time * 0.5); assert.ok(sim.zombies.length > 2, 'the noise draws them'); assert.equal(sim.stream.total(), living, 'and only them'); net.run(CALL.time * 0.5 + 1);

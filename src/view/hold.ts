@@ -27,7 +27,7 @@ export const HOLDS: Record<string, Hold> = {
   aksu: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.17), butt: V(0, -0.012, -0.275), sight: 0.084 },
   ak12: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.018, 0.23), butt: V(0, -0.025, -0.305), sight: 0.096 },
   rpk: { hand: V(0, -0.055, -0.045), rake: 0.3, fore: V(0.006, -0.014, 0.23), butt: V(0, -0.056, -0.32), sight: 0.088 },
-  svd: { hand: V(0, -0.052, -0.05), rake: 0.35, fore: V(0.006, -0.016, 0.22), butt: V(0, -0.04, -0.33), sight: 0.115 },
+  svd: { hand: V(0, -0.052, -0.05), rake: 0.35, fore: V(0.006, -0.016, 0.212), butt: V(0, -0.04, -0.33), sight: 0.115 },
   vss: { hand: V(0, -0.052, -0.05), rake: 0.35, fore: V(0.006, -0.018, 0.2), butt: V(0, -0.038, -0.29), sight: 0.115 },
   hands: { hand: V(-0.08, 0, 0), rake: 0.3, fore: V(0.12, 0.02, 0.04), butt: null, sight: 0 },
 };
@@ -68,7 +68,7 @@ export function shouldered(pose: Pose, h: Hold, rot: THREE.Quaternion, yaw: numb
     v.copy(eye).addScaledVector(U, -h.sight); const t = w.add(v).sub(PK).dot(F); v.addScaledVector(F, -t); // slide it along the line of sight until the stock meets the shoulder
   } else {
     pose.p[P.chest].y; RD.set(0, 0.13, 0).applyQuaternion(pose.q[P.chest]).add(pose.p[P.chest]); RD.x += s * 0.4 - c * 0.03; RD.z += c * 0.4 + s * 0.03; RD.y += -0.07 * (1 - flat) + 0.03 * flat;
-    v.copy(eye).addScaledVector(U, -h.sight).addScaledVector(F, 0.4);
+    v.copy(eye).addScaledVector(U, -h.sight).addScaledVector(F, h.under ? 0.3 - 0.06 * flat : 0.4);
   }
   return o.lerpVectors(RD, v, a);
 }
