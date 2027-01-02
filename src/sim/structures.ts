@@ -20,7 +20,19 @@ export interface Door {
   lock: 0 | 1 | 2; // never had one, locked, or unlocked since
   wear: number;
   roll: boolean; // a shutter: it goes up into the wall, and open runs from 0 to 1
+  /** The front door of a flat. It comes from the plan, so every copy has it. */
+  flat?: FlatDoor;
 }
+/** own: this flat changed its lock, and only its own key opens it. */
+export interface FlatDoor { no: number; owner: string; plate: string; own?: 'vault' | 'nurse' }
+/** What it takes to force a locked door: seconds of work (half with an axe), how far off it is heard in metres, and how often it is heard while you are still at it (seconds, 0: only when it gives).
+ *  vault: the steel door of a flat full of guns, which also takes this much damage to break. */
+export const LOCKS: Record<'wood' | 'metal' | 'vault', { time: number; heard: number; every: number; hp?: number }> = {
+  wood: { time: 2.6, heard: 17, every: 0 }, metal: { time: 5, heard: 17, every: 0 }, vault: { time: 18, heard: 45, every: 1.5, hp: 1600 },
+};
+export const lockOf = (d: Door) => LOCKS[d.flat?.own === 'vault' ? 'vault' : d.mat === 'metal' ? 'metal' : 'wood'];
+/** What you carry that opens a lock: its own key, or the caretaker's ring for any flat that kept the old one. */
+export const opensWith = (inv: { id: string; door?: number }[], d: Door): 'own' | 'ring' | null => inv.some(i => i.id === 'flatkey' && i.door === d.cells[0]) ? 'own' : !d.flat?.own && inv.some(i => i.id === 'keys') ? 'ring' : null;
 export interface Roof { x0: number; z0: number; x1: number; z1: number; kind: 'gable' | 'flat'; color: number; total: number; gone: boolean; /** it is really the floor of the storey above (floors.ts) */ slab?: boolean }
 export interface Structure { id: number; cells: number[]; tint: number; roof: Roof | null; ring: number; dirty: boolean }
 export type WallSpec = Map<number, { mat: Mat; x: boolean; z: boolean; rows: boolean[]; ext?: boolean }>;
@@ -201,11 +213,11 @@ export class Structures {
   }
 
   /** nails: planks somebody put across it before you came. */
-  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood', lock = false, nails = 0, roll = false, up = false) {
+  addDoor(cells: number[], axis: 'x' | 'z', mat: Mat = 'wood', lock = false, nails = 0, roll = false, up = false, flat?: FlatDoor) {
     const first = cells[0];
     const hx = cellX(first) - (axis === 'x' ? CELL / 2 : 0), hz = cellZ(first) - (axis === 'z' ? CELL / 2 : 0);
-    const hp = (roll ? 1100 : mat === 'metal' ? 420 : 190) + nails * BRACE_HP;
-    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: +up, target: +up, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: nails, plates: 0, wear: 0, lock: lock ? 1 : 0, roll };
+    const hp = (flat?.own === 'vault' ? LOCKS.vault.hp! : roll ? 1100 : mat === 'metal' ? 420 : 190) + nails * BRACE_HP;
+    const d: Door = { id: this.doors.length, cells, axis, hx, hz, open: +up, target: +up, hp, maxHp: hp, alive: true, body: null, col: null, mat, braces: nails, plates: 0, wear: 0, lock: lock ? 1 : 0, roll, ...(flat ? { flat } : {}) };
     this.doors.push(d);
     for (const c of cells) this.doorAt.set(c, d);
     return d;

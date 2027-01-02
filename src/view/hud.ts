@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { BUILDS, isPlaceable, POWER, strippable, BAR_COST, STAIR_COST, WALL_COST } from '../sim/builds.ts';
 import { canCarry, legsBroken, partner } from '../sim/carry.ts';
 import { CARE, careFor, complaint, INJURY, PART, WOUNDS, worstBreak, type Care } from '../sim/injuries.ts';
+import { opensWith } from '../sim/structures.ts';
 import { CONTAINERS, countOf, feeds, gunCap, magCap, ITEMS, itemName, type ItemId } from '../sim/items.ts';
 import { CAR } from '../sim/cars.ts';
 import { ZOMBIES } from '../sim/config.ts';
@@ -149,7 +150,7 @@ export class Hud {
     const it = p.interact, st = p.reload?.steps[p.reload.i];
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
     if (it?.kind === 'flame') tip = `${E}Hold to beat out the flames`;
-    else if (it?.kind === 'door') tip = it.d.target ? `${E}${it.d.roll ? 'Pull the shutter down (loud)' : 'Close door'}` : it.d.lock === 1 && !it.d.braces ? countOf(p.inv, 'keys') ? `${E}Unlock` : `${E}Locked: hold to force it (loud)` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : plates && it.d.plates < it.d.braces ? ', hold to bolt a plate on' : it.d.wear ? `, hold to repair (${WEAR[it.d.wear]})` : ''}` : `${E}${it.d.roll ? 'Push the shutter up (loud)' : 'Open door'}${planks ? ', hold to nail it shut' : it.d.wear ? ', hold to repair' : ''}`;
+    else if (it?.kind === 'door') tip = it.d.target ? `${E}${it.d.roll ? 'Pull the shutter down (loud)' : 'Close door'}` : it.d.lock === 1 && !it.d.braces ? opensWith(p.inv, it.d) ? `${E}Unlock` : it.d.flat?.own && countOf(p.inv, 'keys') ? `${E}The caretaker’s keys don’t fit, the lock was changed: hold to force it (${it.d.flat.own === 'vault' ? 'slow and very loud' : 'loud'})` : `${E}Locked: hold to force it (${it.d.flat?.own === 'vault' ? 'slow and very loud' : 'loud'})` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : plates && it.d.plates < it.d.braces ? ', hold to bolt a plate on' : it.d.wear ? `, hold to repair (${WEAR[it.d.wear]})` : ''}` : `${E}${it.d.roll ? 'Push the shutter up (loud)' : 'Open door'}${planks ? ', hold to nail it shut' : it.d.wear ? ', hold to repair' : ''}`;
     else if (it?.kind === 'loot' && it.c.kind === 'bench') tip = `${E}Use workbench${strippable(it.c) ? ', hold to break it up' : ''}`;
     else if (it?.kind === 'loot' && strippable(it.c)) tip = `${E}Hold to break up the empty ${CONTAINERS[it.c.kind].name.toLowerCase()}`;
     else if (it?.kind === 'prop') tip = `${E}Hold to break up the ${NAMES[it.p.kind] ?? it.p.kind}${it.p.kind === 'wreck' ? ' for scrap' : ''}`;
@@ -172,6 +173,7 @@ export class Hud {
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : this.onAir(sim);
     else if (it?.kind === 'task') { const m = sim.missions.cur; tip = it.k.act === 'share' ? `${E}Take the other end: faster with two` : it.k.act === 'put' ? `${E}Put the crate down` : it.k.act === 'load' ? `${E}Hold to put the crate in the car, <kbd>Space</kbd>to put it down` : it.k.act === 'unload' ? `${E}Hold to take the crate out of the car` : it.k.act === 'lift' ? `${E}Hold to pick up the medicine crate` : m?.kind === 'strongbox' ? `${E}Hold to break it open${m.on ? '' : ' (it has an alarm)'}` : m?.kind === 'relay' ? `${E}Hold to start the relay (they will hear it)` : `${E}Hold to shut off the siren`; }
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
+    if (it?.kind === 'door' && it.d.flat) tip = `<i>${esc(it.d.flat.plate)}</i><br>${tip}`; // the name plate
     if (p.car >= 0) tip = p.seat && !p.ads ? `<kbd>RMB</kbd>Lean out to shoot &nbsp; ${E}Get out` : '';
     if (p.rope && p.rope < 1e6) tip = '<kbd>Space</kbd>Let go';
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${sim.missions.helping(p) ? 'the crate' : esc(partner(sim, p)?.name ?? '')}`;

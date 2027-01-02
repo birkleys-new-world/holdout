@@ -5,14 +5,14 @@
 import { ROWS, STRIDE, type Mat } from './config.ts';
 import { steadyMath as Math, type Rng } from './rng.ts';
 import type { Role, Space } from './rooms.ts';
-import { idx, type WallSpec } from './structures.ts';
+import { idx, type FlatDoor, type WallSpec } from './structures.ts';
 
 type Side = 'n' | 's' | 'e' | 'w';
 type Axis = 'x' | 'z';
 export type Cut = 'door' | 'mdoor' | 'shutter' | 'window' | 'gap' | 'open';
 export interface PlanRoom extends Space { role: Role; /** the dead shut in here, besides those wandering about */ pack?: number; /** nobody has been through it: full loot, where the rest of the building was picked over */ rich?: boolean }
 /** Of a door: locked, or planks across it. Of a window: planks across it. */
-export interface Shut { lock?: boolean; nails?: number; /** a shutter that was left up */ up?: boolean }
+export interface Shut { lock?: boolean; nails?: number; /** a shutter that was left up */ up?: boolean; /** the front door of a flat: its number, plate and whose lock it is */ flat?: FlatDoor }
 /** Where a staircase stands: against the wall on `side`, the first step at a0. at: that wall, if it is not the outside one. free: no wall there at all, so it has a rail on both sides (an escalator). */
 export interface Flight { side: Side; a0: number; dir: 1 | -1; at?: number; free?: boolean }
 export interface Sheet {
@@ -100,37 +100,54 @@ function hospital(r: Rng): Draft[] {
 }
 
 /** Who lived in a flat, or what became of it. bare: somebody has been through it. nest: nailed up from outside, for a reason. holdout: somebody lasted a while. */
-type Who = 'family' | 'hoarder' | 'handyman' | 'reader' | 'gardener' | 'drinkers' | 'musician' | 'bare' | 'nest' | 'holdout';
-interface Flat { u0: number; w: number; back: boolean; who: Who; lock: boolean }
+type Who = 'family' | 'hoarder' | 'handyman' | 'reader' | 'gardener' | 'drinkers' | 'musician' | 'bare' | 'nest' | 'holdout' | 'vault' | 'nurse' | 'clinic';
+interface Flat { u0: number; w: number; back: boolean; who: Who; lock: boolean; door?: FlatDoor }
+/** Names on the doors. A woman's takes an -a. */
+const RESIDENTS = ['Orlov', 'Belov', 'Sokolov', 'Zaitsev', 'Morozov', 'Lebedev', 'Volkov', 'Kuznetsov', 'Novikov', 'Fedorov', 'Baranov', 'Titov', 'Gusev', 'Komarov', 'Frolov', 'Ershov'];
+/** What is on the door: the number, the name, and for some of them a hint of who lived behind it. */
+function plate(r: Rng, who: Who, no: number): FlatDoor {
+  const name = r.pick(RESIDENTS);
+  if (who === 'vault') { const [owner, hint] = r.pick([[`Maj. ${name}`, 'A greatcoat button is nailed under the name'], [`Capt. ${name}`, 'Army boot scraper on the mat, and a lock newer than the door'], [`${name}, hunting society`, 'A gun club sticker, and a lock newer than the door']]); return { no, owner, plate: `Flat ${no} · ${owner}. ${hint}`, own: 'vault' }; }
+  if (who === 'nurse') { const [owner, hint] = r.pick([[`Nurse ${name}a`, '“Knock at any hour”, says a card'], [`Dr. ${name}`, 'A card gives the clinic hours'], [`Feldsher ${name}a`, 'A red cross is drawn on the name card']]); return { no, owner, plate: `Flat ${no} · ${owner}. ${hint}`, own: 'nurse' }; }
+  if (who === 'clinic') return { no, owner: 'Medpunkt', plate: `Flat ${no} · Medpunkt. A red cross in nail varnish` };
+  return { no, owner: name, plate: `Flat ${no} · ${name}` };
+}
 /** One flat, w cells along the corridor and 15 deep: bathroom and hall by the corridor, the rest at the windows. Drawn from its own corner,
  *  a cells along and b cells in from the corridor wall, and then put on its side of the corridor, half of them mirrored. */
 function flat(d: Draft, f: Flat, base: number) {
   const { r } = d, { w, who } = f, flip = r.next() < 0.5, U = (a: number) => f.u0 + (flip ? w - 1 - a : a), V = (b: number) => base + (f.back ? -b : b) + (f.back ? -1 : 1), bare = who === 'bare';
-  const room = (role: Role, a0: number, b0: number, a1: number, b1: number, pack = 0) => { const [u, v, x, z] = [U(a0), V(b0), U(a1), V(b1)]; d.s.rooms.push({ role, x0: Math.min(u, x), x1: Math.max(u, x), z0: Math.min(v, z), z1: Math.max(v, z), ...(pack ? { pack } : {}), ...(who === 'nest' || who === 'holdout' ? { rich: true } : {}) }); };
+  const room = (role: Role, a0: number, b0: number, a1: number, b1: number, pack = 0) => { const [u, v, x, z] = [U(a0), V(b0), U(a1), V(b1)]; d.s.rooms.push({ role, x0: Math.min(u, x), x1: Math.max(u, x), z0: Math.min(v, z), z1: Math.max(v, z), ...(pack ? { pack } : {}), ...(who === 'nest' || who === 'holdout' || who === 'vault' || who === 'nurse' || who === 'clinic' ? { rich: true } : {}) }); };
   const wide = (a: number, b0: number, b1: number) => d.down(U(a), Math.min(V(b0), V(b1)), Math.max(V(b0), V(b1))), along = (b: number, a: number, n: number, kind: Cut, shut?: Shut) => d.cut('x', V(b), Math.min(U(a), U(a + n - 1)), n, kind, shut), side = (a: number, b: number, n: number, kind: Cut) => d.cut('z', U(a), Math.min(V(b), V(b + n - 1)), n, kind);
   const big = w > 30, one = w < 20, boards = who === 'holdout' ? { nails: 3 } : undefined, look = (a: number, n: number) => along(15, a, n, 'window', boards), any = (role: Role): Role => bare ? 'bare' : role;
   // Bathroom and hall, and the way in.
-  const wet = one ? 5 : 6, end = big ? 24 : w - 1, way = wet + 2 + r.int(Math.max(1, end - wet - 5)); d.across(V(5), Math.min(U(0), U(w - 1)), Math.max(U(0), U(w - 1))); wide(wet, 0, 4); room(bare ? 'bare' : 'bath', 0, 0, wet - 1, 4); side(wet, 1, 2, 'door'); room(any('entry'), wet + 1, 0, end - (big ? 1 : 0), 4);
-  along(-1, way, 2, who === 'holdout' || (f.lock && r.next() < 0.25) ? 'mdoor' : 'door', { lock: f.lock || who === 'holdout', nails: who === 'nest' ? 2 + r.int(2) : 0 }); const tag = who === 'nest' ? 'nailed' : who === 'holdout' ? 'holdout' : f.lock ? 'locked' : bare ? 'bare' : 'flat'; d.s.marks.push({ tag, x0: U(way), x1: U(way), z0: V(-3), z1: V(-3) });
-  const main: Role = who === 'holdout' ? 'holdout' : who === 'hoarder' ? 'hoard' : who === 'reader' ? 'study' : who === 'gardener' ? 'greenery' : who === 'drinkers' ? 'drinkers' : who === 'musician' ? 'music' : who === 'handyman' && !big ? 'workshop' : 'living', pack = who === 'nest' ? 4 + r.int(3) : 0;
+  const wet = one ? 5 : 6, end = big ? 24 : w - 1, way = wet + 2 + r.int(Math.max(1, end - wet - 5)); d.across(V(5), Math.min(U(0), U(w - 1)), Math.max(U(0), U(w - 1))); wide(wet, 0, 4); room(bare ? 'bare' : who === 'clinic' ? 'wc' : 'bath', 0, 0, wet - 1, 4); side(wet, 1, 2, 'door'); room(any('entry'), wet + 1, 0, end - (big ? 1 : 0), 4);
+  along(-1, way, 2, who === 'holdout' || who === 'vault' || (who !== 'nurse' && f.lock && r.next() < 0.25) ? 'mdoor' : 'door', { lock: f.lock || who === 'holdout', nails: who === 'nest' ? 2 + r.int(2) : 0, flat: f.door }); const tag = who === 'nest' ? 'nailed' : who === 'holdout' ? 'holdout' : who === 'vault' ? 'vaultflat' : who === 'nurse' ? 'nurseflat' : who === 'clinic' ? 'clinicflat' : f.lock ? 'locked' : bare ? 'bare' : 'flat'; d.s.marks.push({ tag, x0: U(way), x1: U(way), z0: V(-3), z1: V(-3) });
+  const main: Role = who === 'holdout' ? 'holdout' : who === 'hoarder' ? 'hoard' : who === 'reader' ? 'study' : who === 'gardener' ? 'greenery' : who === 'drinkers' ? 'drinkers' : who === 'musician' ? 'music' : who === 'handyman' && !big ? 'workshop' : who === 'clinic' ? 'blockclinic' : 'living', pack = who === 'nest' ? 4 + r.int(3) : 0;
   // The kitchen is through the living room, whose window is the biggest.
-  const kit = one ? 7 : big ? 8 : 6; room(any('kitchen'), 0, 6, kit - 1, 14); look((kit >> 1) - 1, 2); wide(kit, 6, 14); side(kit, 8 + r.int(4), 2, 'gap');
+  const kit = one ? 7 : big ? 8 : 6; room(any(who === 'clinic' ? 'waiting' : 'kitchen'), 0, 6, kit - 1, 14); look((kit >> 1) - 1, 2); wide(kit, 6, 14); side(kit, 8 + r.int(4), 2, 'gap');
   if (one) { room(bare ? 'bare' : who === 'holdout' ? 'holdout' : 'bedsit', kit + 1, 6, w - 1, 14, pack); look(kit + 3, 4); along(5, kit + 2 + r.int(w - kit - 5), 2, 'door'); return; }
   const l = kit + 1, m = l + (big ? 11 : 8); room(any(main), l, 6, m - 1, 14, pack); look(l + (big ? 3 : 2), 4); along(5, l + 1 + r.int(m - l - 4), 2, r.next() < 0.5 ? 'gap' : 'door'); wide(m, 6, 14);
-  const e = big ? m + 8 : w; room(any('bedroom'), m + 1, 6, e - 1, 14); look(m + (e - m >> 1) - 1, 3); along(5, m + 2, 2, 'door'); if (!big) return;
+  const e = big ? m + 8 : w; room(any(who === 'vault' ? 'vault' : who === 'nurse' ? 'nursehome' : who === 'clinic' ? 'blockclinic' : 'bedroom'), m + 1, 6, e - 1, 14); look(m + (e - m >> 1) - 1, 3); along(5, m + 2, 2, who === 'vault' ? 'mdoor' : 'door'); if (!big) return;
   wide(e, 6, 14); room(any(who === 'family' ? 'nursery' : who === 'handyman' ? 'workshop' : 'bedroom'), e + 1, 6, w - 1, 14); look(e + (w - e >> 1) - 1, 2); // the far bedroom is reached through the little room
   wide(24, 0, 4); side(24, 1 + r.int(2), 2, 'door'); room(any(r.next() < 0.5 ? 'study' : 'storage'), 25, 0, w - 1, 4); along(5, e + 2, 2, 'door');
 }
+/** The odds that somebody has been through a flat. Flats that get something else later bring the share of bare ones to about 18%. */
+const BARE = 0.24;
 /** Four storeys along one corridor, with flats either side, the main stairs in the middle of the back and more stairs at one end. The main ones go on to the roof. */
 function apartments(r: Rng): Draft[] {
   const W = 84, D = 38, N = 16, S = 21, back = D - 1, floors = 4, all: Flat[][] = [];
   for (let k = 0; k < floors; k++) {
-    const l: Flat[] = [], add = (u0: number, w: number, side: boolean) => { const q = r.next(), who: Who = q < 0.36 ? 'bare' : r.pick(['family', 'family', 'family', 'hoarder', 'handyman', 'reader', 'gardener', 'drinkers', 'musician'] as Who[]); l.push({ u0, w, back: side, who, lock: who !== 'bare' && r.next() < 0.5 }); };
+    const l: Flat[] = [], add = (u0: number, w: number, side: boolean) => { const q = r.next(), who: Who = q < BARE ? 'bare' : r.pick(['family', 'family', 'family', 'hoarder', 'handyman', 'reader', 'gardener', 'drinkers', 'musician'] as Who[]); l.push({ u0, w, back: side, who, lock: who !== 'bare' && r.next() < 0.5 }); };
     for (const u of [1, 48]) if (!k && u > 1) add(u + 18, 17, true); else if (r.next() < 0.5) add(u, 35, true); else { add(u, 17, true); add(u + 18, 17, true); }
     for (const u of k ? [1, 25, 49] : [1, 49]) add(u, u === 25 ? 23 : 23, false); all.push(l);
   }
   // One flat somebody held, and two that were nailed shut, all of them upstairs.
   const up = r.shuffle(all.slice(1).flat()), held = up.find(f => f.w > 17)!; held.who = 'holdout'; held.lock = true; for (const f of up.filter(f => f !== held).slice(0, 2)) { f.who = 'nest'; f.lock = false; }
+  // The ones worth coming for, each with a lock of its own: somebody with guns, and somebody with medicine. Half the blocks had a clinic on the first floor too.
+  const free = up.filter(f => f.who !== 'holdout' && f.who !== 'nest' && f.w >= 23); free[0].who = 'vault'; free[1].who = 'nurse'; free[0].lock = free[1].lock = true;
+  if (r.next() < 0.5) { const f = r.shuffle(all[1].filter(f => free.slice(2).includes(f)))[0]; if (f) { f.who = 'clinic'; f.lock = false; } }
+  // Numbered floor by floor, the back of the corridor first.
+  let no = 0; for (const l of all) for (const f of [...l].sort((a, b) => +b.back - +a.back || a.u0 - b.u0)) f.door = plate(r, f.who, ++no);
   return all.map((l, k) => {
     const d = new Draft(r, W, D, 'concrete', 'drywall'), { s } = d; for (const v of [N, S]) d.across(v, 1, W - 2, 'brick');
     d.room('corridor', 1, N + 1, W - 2, S - 1); d.cut('z', 0, N + 2, 3, 'window'); if (k) d.cut('z', W - 1, N + 2, 3, 'window'); else d.cut('z', W - 1, N + 2, 2, 'mdoor');
@@ -266,11 +283,11 @@ export function drawBig(kind: BigKind, x: number, z: number, face: Side, r: Rng)
 
 /** A storey as walls to build, windows and doors to put in, and what furniture has to keep off. shift: cells east, for the storeys above. */
 export function frame(s: Sheet, shift: number) {
-  const cuts = new Map<number, Cut>(), wins: { cells: number[]; axis: Axis; nails: number }[] = [], doors: { cells: number[]; axis: Axis; mat: Mat; lock: boolean; nails: number; roll: boolean; up: boolean }[] = [], keep = new Set<number>(), ways = new Set<number>(), at = (axis: Axis, l: number, a: number) => (axis === 'x' ? idx(a, l) : idx(l, a)) + shift;
+  const cuts = new Map<number, Cut>(), wins: { cells: number[]; axis: Axis; nails: number }[] = [], doors: { cells: number[]; axis: Axis; mat: Mat; lock: boolean; nails: number; roll: boolean; up: boolean; flat?: FlatDoor }[] = [], keep = new Set<number>(), ways = new Set<number>(), at = (axis: Axis, l: number, a: number) => (axis === 'x' ? idx(a, l) : idx(l, a)) + shift;
   for (const c of s.cuts) {
     const cells = Array.from({ length: c.n }, (_, i) => at(c.axis, c.at, c.a + i)), n = c.axis === 'x' ? STRIDE : 1, win = c.kind === 'window'; if (cells.some(q => cuts.has(q))) continue;
     for (const q of cells) { cuts.set(q, c.kind); for (let i = win ? 1 : 2; i > 0; i--) { keep.add(q + n * i); keep.add(q - n * i); } if (!win) { ways.add(q + n); ways.add(q - n); } }
-    if (win) wins.push({ cells, axis: c.axis, nails: c.shut?.nails ?? 0 }); else if (c.kind === 'door' || c.kind === 'mdoor' || c.kind === 'shutter') doors.push({ cells, axis: c.axis, mat: c.kind === 'door' ? 'wood' : 'metal', lock: !!c.shut?.lock, nails: c.shut?.nails ?? 0, roll: c.kind === 'shutter', up: !!c.shut?.up });
+    if (win) wins.push({ cells, axis: c.axis, nails: c.shut?.nails ?? 0 }); else if (c.kind === 'door' || c.kind === 'mdoor' || c.kind === 'shutter') doors.push({ cells, axis: c.axis, mat: c.kind === 'door' ? 'wood' : 'metal', lock: !!c.shut?.lock, nails: c.shut?.nails ?? 0, roll: c.kind === 'shutter', up: !!c.shut?.up, flat: c.shut?.flat });
   }
   for (const q of s.clear) for (let z = q.z0; z <= q.z1; z++) for (let x = q.x0; x <= q.x1; x++) { keep.add(idx(x, z) + shift); if (x === (q.x0 + q.x1) >> 1 || z === (q.z0 + q.z1) >> 1) ways.add(idx(x, z) + shift); }
   const spec: WallSpec = new Map();

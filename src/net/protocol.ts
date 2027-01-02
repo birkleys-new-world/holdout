@@ -10,7 +10,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 34;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 35;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -131,9 +131,9 @@ export function unpackBusy(sim: Sim, p: Player, o: Busy | undefined) {
 export type WireGun = [GunId, number | null, 0 | 1, number, AttId[], number, 0 | 1, number, number];
 const packGun = (g: Gun): WireGun => [g.def.id, g.mag, g.chamber ? 1 : 0, g.mode, g.att, g.can, g.big ? 1 : 0, g.dirt, g.jam];
 const unpackGun = (g: WireGun): Gun => ({ def: weapon(g[0]), mag: g[1], chamber: !!g[2], mode: g[3], att: [...g[4]], can: g[5], big: !!g[6], dirt: g[7], jam: g[8] });
-export interface WireItem { u: number; id: ItemId; n: number; r?: number; d?: number; g?: WireGun }
-export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 100) / 100, g: i.gun && packGun(i.gun) });
-export const unpackItem = (w: WireItem): Item => { const i: Item = { uid: w.u, id: w.id, n: w.n }; if (w.r !== undefined) i.rounds = w.r; if (w.d !== undefined) i.dura = w.d; if (w.g) i.gun = unpackGun(w.g); return i; };
+export interface WireItem { u: number; id: ItemId; n: number; r?: number; d?: number; g?: WireGun; /** a flat key's door, and its tag */ o?: number; t?: string }
+export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 100) / 100, g: i.gun && packGun(i.gun), o: i.door, t: i.tag });
+export const unpackItem = (w: WireItem): Item => { const i: Item = { uid: w.u, id: w.id, n: w.n }; if (w.r !== undefined) i.rounds = w.r; if (w.d !== undefined) i.dura = w.d; if (w.g) i.gun = unpackGun(w.g); if (w.o !== undefined) i.door = w.o; if (w.t !== undefined) i.tag = w.t; return i; };
 export interface Gear { i: WireItem[]; g: (WireGun | null)[]; p?: WireItem; v?: WireItem; /** melee */ m?: WireItem }
 export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined, m: p.melee ? packItem(p.melee) : undefined });
 export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; p.melee = g.m ? unpackItem(g.m) : null; }

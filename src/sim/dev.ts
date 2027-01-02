@@ -20,11 +20,12 @@ import { openNotes } from './story.ts';
 import { damageZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
-import { cellAt, cellX, cellZ } from './structures.ts';
+import { cellAt, cellX, cellZ, type Door } from './structures.ts';
+import { flatKey } from './flats.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'flatkey' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'horde' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'special' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -196,6 +197,11 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       }
       const l = sim.map.buildings.filter(q => q.kind === a), d = (q: (typeof l)[0]) => Math.hypot((q.x0 + q.x1) / 2 - flat(p.x), (q.z0 + q.z1) / 2 - p.z); if (!l.length) { sim.emit({ t: 'msg', p: p.id, text: 'None of those yet: walk further out' }); break; }
       if (l.every(q => seen.has(q))) for (const q of l) seen.delete(q); const q = l.filter(o => !seen.has(o)).sort((x, y) => d(x) - d(y))[0]; seen.add(q); sim.teleport(p, (q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2); break;
+    }
+    case 'flatkey': { // the key to the vault or nurse's flat of the nearest block
+      if (!sim.auth) break; const mid = (d: Door) => Math.hypot(flat(d.hx) - flat(p.x), d.hz - p.z), d = sim.st.doors.filter(d => d.flat?.own === a).sort((x, y) => mid(x) - mid(y))[0];
+      if (!d) { sim.emit({ t: 'msg', p: p.id, text: 'No such flat yet: walk further out' }); break; }
+      const it = flatKey(sim, d); stash(p.inv, it); sim.heardOfKey(it); break;
     }
     case 'furniture': { const k = a as PropKind, x = p.x + Math.sin(p.yaw) * 1.9, z = p.z + Math.cos(p.yaw) * 1.9; if (PROPS[k]) sim.spawnProp({ kind: k, x, y: -1, z, q: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) }, hp: -1 }); break; }
     case 'boxes': { // what is in the building you stand in, and how much of it is empty
