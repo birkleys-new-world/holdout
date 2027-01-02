@@ -92,6 +92,10 @@ Rivers and lakes can be waded, never swum, and nobody drowns. The deeper it is, 
 
 Crows and deer are there for atmosphere and stealth only: there is no hunting, meat or loot. Crows burst up if you get close and the racket brings zombies; deer freeze, watch you, then crash away. Gunshots clear the area. Far calls, small birds that go quiet when the dead are near, rustles and eyes in the dark are sound and picture only. Numbers are in `WILD` in `src/sim/wildlife.ts`; the dev tools have a "Water and wildlife" section.
 
+## Blood and bodies
+
+Every dead zombie leaves a body and blood, and other zombies smell it. A quiet takedown carries about 8 metres and is gone in a minute and a half; one shot zombie about 13; six in one place 25 to 30, for several minutes. Wind carries it further downwind, and rain washes it out fast, but only outdoors. It never makes new zombies: the ones already about come to look, nose around, then lose interest. Tap E on a body to drag it somewhere else (the blood stays), or hold E with a fuel can or a molotov to burn it and the pile around it. A line on screen says why zombies near you are coming, and a gauge shows how bad it smells. Numbers are in `GORE` in `src/sim/config.ts`, rules in `src/sim/gore.ts`; the dev tools have a "Blood and bodies" section.
+
 ## Roadmap
 
 ### Phase 1: combat prototype (done)
