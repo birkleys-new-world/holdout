@@ -29,7 +29,8 @@ export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture'
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
 const isMission = (k: unknown): k is MissionKind => typeof k === 'string' && Object.hasOwn(MISSIONS, k);
-export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, b?: number) {
+export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, arg?: string | number) {
+  const b = typeof arg === 'number' ? arg : undefined; // only the quest tools take a word
   const n = Number(a ?? 1);
   switch (op) {
     case 'dusk': if (sim.phase === 'night') sim.startDay(); sim.phaseT = Math.min(sim.phaseT, 3); break;
@@ -216,6 +217,7 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
       if (a === 'press') P.press(p.x, p.z, 5);
       break;
     }
+    case 'quest': sim.quests.dev(p, String(a ?? ''), arg === undefined ? undefined : String(arg)); break;
     case 'mission': { // take one on at once, or see to the one you have
       const M = sim.missions, say = (text: string) => sim.emit({ t: 'msg', p: p.id, text }), m = M.cur;
       if (isMission(a)) { if (!M.force(a)) say('No place for it here. Add land all round, under Map, and try again'); break; }

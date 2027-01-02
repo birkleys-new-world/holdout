@@ -55,7 +55,7 @@ export class Replica {
     for (const id of f.broken) { const b = st.blocks[id]; if (b?.alive) { const s = st.structures[b.sid]; st.dropBlock(b); if (s.roof && !s.roof.gone && --s.ring < s.roof.total * 0.62) { s.roof.gone = true; sim.floors.collapse(s); } } }
     for (const [id, hp] of f.hurt) if (st.blocks[id]) st.blocks[id].hp = hp;
     for (const [i, j, s] of f.fog) { const p = sim.fogPage(i, j), bin = atob(s); for (let n = 0; n < p.length; n++) p[n] ||= bin.charCodeAt(n); }
-    for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m); sim.missions.sync(f.mi); sim.plants.sync(f.pl);
+    for (const id of f.known) sim.map.pois[id].known = true; sim.atlas.sync(f.m); sim.missions.sync(f.mi); sim.quests.sync(f.qs); sim.plants.sync(f.pl);
     applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, c: f.c, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
@@ -123,7 +123,7 @@ export class Replica {
     const { sim } = this, st = sim.st;
     for (const [i, j, c] of o.t ?? []) this.tile(i, j, c); // first: everything after it in this tail happened after it on the server
     for (const [id, t, b, a, k, m] of o.d ?? []) st.setDoor(st.doors[id], t, b, !!(a & 1), k, m, a >> 1);
-    if (o.m) sim.atlas.sync(o.m); if (o.mi) sim.missions.sync(o.mi); if (o.pl) sim.plants.sync(o.pl); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
+    if (o.m) sim.atlas.sync(o.m); if (o.mi) sim.missions.sync(o.mi); if (o.qs) sim.quests.sync(o.qs); if (o.pl) sim.plants.sync(o.pl); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
     if (o.an) sim.wild.sync(o.an);

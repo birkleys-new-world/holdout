@@ -58,6 +58,11 @@ export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note:
   { id: 'cans', n: 1, cost: { scrap: 1, cloth: 1 }, bench: true, note: 'Rattles when they cross it' },
   { id: 'generator', n: 1, cost: { scrap: 12, nails: 10 }, bench: true, note: 'Runs 4 floodlights. Loud, needs fuel' },
   { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, note: 'Lights up the ground, needs power' },
+  // Learned from side quests.
+  { id: 'medkit', n: 1, cost: { cloth: 4, bottle: 2 }, bench: true, note: 'Dresses the worst wounds', quest: 'scientist' },
+  { id: 'pills', n: 1, cost: { bottle: 2, cloth: 1 }, bench: true, note: 'Takes the pain away for a while', quest: 'scientist' },
+  { id: 'suppressor', n: 1, cost: { scrap: 8, cloth: 2 }, bench: true, note: 'Fits a gun, keeps it quiet', quest: 'ghost' },
+  { id: 'vest1', n: 1, cost: { scrap: 10, cloth: 6 }, bench: true, note: 'Takes some of the hurt', quest: 'butcher' },
 ];
 /** The ones the squad knows how to make. */
 export const recipesFor = (sim: Sim) => RECIPES.filter(r => !r.quest || sim.quests.side[r.quest].done);
@@ -94,6 +99,7 @@ const nearBench = (sim: Sim, x: number, z: number, r: number, any = false) => { 
 export const benchAt = (sim: Sim, p: { x: number; z: number }) => nearBench(sim, p.x, p.z, 2.6);
 export function craft(sim: Sim, p: { x: number; z: number; inv: Item[] }, id: ItemId, keep: (it: Item) => boolean): string | null {
   const r = RECIPES.find(q => q.id === id), bench = benchAt(sim, p); if (!r) return 'You can’t make that';
+  if (r.quest && !sim.quests.side[r.quest].done) return 'You don’t know how to make that yet';
   if (r.bench && !bench) return 'You need a workbench for that';
   if (!pay(bench ? [p.inv, bench.items] : [p.inv], r.cost)) return 'Not enough materials';
   const it = makeItem(id, r.n); if (!keep(it)) { if (bench) stash(bench.items, it); else sim.dropItem(it, p.x, p.z); }

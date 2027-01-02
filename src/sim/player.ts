@@ -22,6 +22,8 @@ import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
 import { Missions, MISSION, type Task } from './missions.ts';
+import { SIDES } from './quests.ts';
+import { LOOK, QUEST } from './quest-data.ts';
 import type { SideId, Site } from './quests.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
@@ -30,7 +32,7 @@ import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'mark'; /** 0 for a new one */ id: number; kind: MarkKind; name: string; x: number; z: number } | { c: 'unmark'; id: number } | { c: 'cross'; b: number; on: boolean } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
   | { c: 'car'; job: CarJob; /** which wheel */ n: number }
   | { c: 'quest'; id: SideId; on: boolean } | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
-  | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
+  | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: string | number };
 
 /** Everything a client sends. Plain data, so it can go straight onto a network packet. */
 export interface PlayerInput {
@@ -81,7 +83,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'site' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -161,6 +163,7 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
   if (c.c === 'unmark') return sim.atlas.unmark(c.id);
   if (c.c === 'cross') return sim.atlas.cross(c.b, c.on);
   if (c.c === 'dev') return devCommand(sim, p, c.op, c.a, c.b);
+  if (c.c === 'quest') { if (sim.auth) sim.quests.take(c.id, c.on); return; }
   if (c.c === 'pick') { if (sim.auth) pick(sim, c.id, c.k, p.id); return; }
   if (p.down || p.air > 0) return;
   const box = p.open >= 0 ? sim.containers[p.open] : null; if (box) sim.touched.add(box.id);
@@ -373,6 +376,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
   for (const q of sim.players.values()) if (q.down > 0 && q !== p) consider(q.x, q.z, () => ({ kind: 'revive', q }), -0.6);
   for (const q of sim.players.values()) if (q !== p && q.alive && !q.down && !q.air && q.car < 0 && ((needsCare(q) && careFor(p.inv, q)) || canCarry(p, q) || canCarry(q, p))) consider(q.x, q.z, () => ({ kind: 'treat', q }), canCarry(p, q) || canCarry(q, p) ? -0.5 : 0.4);
   if (sim.missions.helping(p)) return null; const task = sim.missions.task(p); if (task && (task.act === 'put' || task.act === 'load')) return { kind: 'task', k: task }; if (task) consider(task.x, task.z, () => ({ kind: 'task', k: task }), -0.7); // both hands full: nothing else to do
+  for (const s of sim.quests.sites) if (sim.quests.usable(s)) consider(s.x, s.z, () => ({ kind: 'site', s }), -0.4);
   for (const r of sim.radios) consider(r.x, r.z, () => ({ kind: 'radio', r }), lost(sim).length || readyEnding(sim) ? -0.9 : 0.1);
   for (const n of openNotes(sim)) consider(n.x, n.z, () => ({ kind: 'note', n }), -0.7);
   if (sim.fire.flames.size) { const f = sim.fire.nearest(p.x, p.z, 1.9); if (f) consider(f.x, f.z, () => ({ kind: 'flame', f }), -0.15); }
@@ -883,11 +887,16 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (c) { p.action = { kind: 'treat', t: 0, dur: CARE[c].time * HELPING, who: it.q, note: c }; p.reload = null; snd(sim, p, 'bandage'); }
     } else if (it.kind === 'task') {
       if (held || ((it.k.act === 'put' || it.k.act === 'share') && hit('use'))) { p.action = { kind: 'task', t: 0, dur: Missions.time[it.k.act], note: it.k.act }; p.reload = null; if (it.k.act !== 'work') p.useT = -1; else if (first) snd(sim, p, 'click'); }
-    } else if (it.kind === 'site') { /* quests.ts */
+    } else if (it.kind === 'site') {
+      if (hit('use')) {
+        const mast = it.s.kind === 'mast'; p.useT = -1;
+        if (mast && !has([p.inv], QUEST.parts)) say(sim, p, LOOK.parts);
+        else { p.action = { kind: 'site', t: 0, dur: mast ? QUEST.work : QUEST.look, note: String(it.s.id) }; p.reload = null; snd(sim, p, 'click'); }
+      }
     } else if (it.kind === 'radio') {
       if (hit('use')) {
         p.useT = -1;
-        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim) && sim.missions.onAir() === 'quiet') say(sim, p, MISSION.on ? 'Nothing but static. Try again another day' : 'Nothing but static. If you lose someone, call for help here');
+        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim) && !sim.quests.onAir(it.r) && sim.missions.onAir() === 'quiet') say(sim, p, MISSION.on || SIDES.some(k => !sim.quests.side[k].heard) ? 'Nothing but static. Try again another day' : 'Nothing but static. If you lose someone, call for help here');
         else { p.action = { kind: 'radio', t: 0, dur: 2.5, r: it.r }; p.reload = null; snd(sim, p, 'click'); }
       }
     } else if (it.kind === 'note') {
@@ -937,9 +946,10 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
+    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share') || (a.kind === 'site' && sim.quests.sites[+a.note!]?.kind === 'mast'), q = a.who;
+    if (a.kind === 'site' && sim.auth) sim.quests.working(+a.note!);
     if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar' || a.kind === 'site') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -999,7 +1009,8 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         }
         case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); if (sim.auth) sim.atlas.searched(a.box!.id); p.open = a.box!.id; break;
         case 'revive': q!.down = q!.helped = 0; q!.hp = 35; for (const w of WOUNDS) q![w] = Math.min(q![w], INJURY.broken - 1); sim.emit({ t: 'up', p: q!.id, by: p.id }); break;
-        case 'radio': if (lost(sim).length || readyEnding(sim)) startCall(sim, a.r!); else sim.missions.listen(a.r!, p); break;
+        case 'radio': if (lost(sim).length || readyEnding(sim)) startCall(sim, a.r!); else if (sim.missions.onAir() === 'quiet' && sim.quests.onAir(a.r!)) sim.quests.listen(a.r!); else sim.missions.listen(a.r!, p); break;
+        case 'site': sim.quests.act(p, +a.note!); break;
         case 'task': sim.missions.act(p, a.note!); break;
         case 'read': markRead(sim, a.note!, p.id); break;
       } });

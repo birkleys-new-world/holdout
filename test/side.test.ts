@@ -12,7 +12,7 @@ await RAPIER.init();
 const quiet = (sim: Sim) => { for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.phaseT = 1e6; (sim as any).dropAt = -1; sim.dev.clock = 0; };
 const docsOf = (sim: Sim) => [...sim.story.docs.values()];
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
-const quests = (sim: Sim) => { const m = new Map<string, Doc[]>(); for (const d of docsOf(sim)) if (d.side!.q !== 'lore') m.set(d.side!.q, [...(m.get(d.side!.q) ?? []), d]); return m; };
+const quests = (sim: Sim) => { const m = new Map<string, Doc[]>(); for (const d of docsOf(sim)) if (d.side!.q !== 'lore' && !d.side!.q.startsWith('quest-') /* the side quests' pages have their own test */) m.set(d.side!.q, [...(m.get(d.side!.q) ?? []), d]); return m; };
 
 test('side data: every template renders with no slot left, at a sane length', () => {
   const kinds = ['town', 'farm', 'cabin', 'clinic', 'military', 'herders'] as const;
