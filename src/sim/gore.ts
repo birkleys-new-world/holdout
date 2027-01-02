@@ -156,7 +156,7 @@ export class Gore {
     const { sim } = this; if (!sim.auth) return;
     let n = this.noses.get(z);
     // Anything it sees, hears, smells on the living or is following wins.
-    if (z.aware || z.horde || z.sees || z.alert > 0 || z.hunt > 0 || z.sus > 0.45 || z.trail || z.type === 'crawler') { if (n) n.state = 0; return; }
+    if (z.aware || z.hunter || z.sees || z.alert > 0 || z.hunt > 0 || z.sus > 0.45 || z.trail || z.type === 'crawler' || z.type === 'butcher') { if (n) n.state = 0; return; }
     const now = sim.time;
     if (!n?.state) {
       if (z.ht > 0 || !this.smells().length) return;
@@ -192,7 +192,7 @@ export class Gore {
   // --- why they are coming ---
   /** An unaware zombie has set off for something: tell the players near it, once for the whole bunch. */
   drew(z: Zombie, why: Why, x: number, z_: number) {
-    const { sim } = this; if (!sim.auth || z.horde) return;
+    const { sim } = this; if (!sim.auth || z.hunter) return;
     for (const p of sim.players.values()) if (p.alive && !p.away && sim.floors.gap(p.x, p.z, z.x, z.z) < GORE.why.near) this.tell(p.id, why, x, z_);
   }
   /** Count one more for a player. now: say it this tick, cooling off or not (dev tools). */

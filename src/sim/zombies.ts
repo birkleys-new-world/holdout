@@ -5,7 +5,7 @@ import { gunOf, headOf, type Player } from './player.ts';
 import { hasAtt } from './items.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { ARMOR, ATTACH, GROUPS, isBig, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
+import { ARMOR, ATTACH, GROUPS, isBig, NIGHT, PLAYER, SCREAM, ZOMBIES, type Mat, type ZType } from './config.ts';
 import { approach, clamp, wrap } from './rng.ts';
 import { ALL_PARTS, bit, HELMET, P, Pose, VEST, poseZombie } from './rig.ts';
 import { spawnRagdoll } from './ragdoll.ts';
@@ -16,13 +16,13 @@ import { followTrail } from './tracks.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 
 export interface Zombie {
-  id: number; type: ZType; alive: boolean; horde: boolean;
+  id: number; type: ZType; alive: boolean; /** knows where you are and never gives up. Only the dev tools make one. */ hunter: boolean;
   x: number; z: number; px: number; pz: number; yaw: number; pyaw: number; scale: number; look: number;
   hp: number; limb: { head: number; armL: number; armR: number; legL: number; legR: number };
   mask: number; crawl: boolean; speed: number; vel: number; /** how much the snow and mud underfoot slow it */ mire: number;
   aware: boolean; sees: boolean; alert: number; lost: number;
   /** sus: how sure an unaware zombie is that it saw someone, 0..1. hx, hz, ht: where it heard or smelled something, and how long it keeps looking. */
-  sus: number; hx: number; hz: number; ht: number;
+  sus: number; hx: number; hz: number; ht: number; /** it has come a long way for that, and finds its way round things */ trek: boolean;
   /** hunt: spots it still means to search after losing you among plants. sx, sz: where it last saw you. veiled: seconds plants have hidden you. */
   hunt: number; sx: number; sz: number; veiled: number;
   /** The footprint or drip it is walking to, by when it was made (0: not following), and when it may take up another trail. */
@@ -53,9 +53,18 @@ function remember(sim: Sim, z: Zombie) {
   h.flinchAmt = z.flinchAmt; h.fdx = z.fdx; h.fdz = z.fdz; h.twist = z.twist; h.high = z.high; h.crawl = z.crawl; h.mask = z.mask; h.climb = z.climb ? { t: z.climb.t } : null;
 }
 
+/** What the dark makes of a multiplier right now. */
+const dark = (sim: Sim, k: number) => 1 + (k - 1) * sim.nightPower;
+/** The share of a hit that hurts: less in the dark. */
+export const toughness = (sim: Sim) => dark(sim, NIGHT.taken);
+/** Metres a second one of these covers on its way somewhere, all told. */
+export const paceOf = (sim: Sim, t: ZType) => { const [a, b] = ZOMBIES[t].speed; return (a + b) / 2 * (t === 'runner' && sim.phase === 'day' ? 0.36 : 1) * dark(sim, NIGHT.speed[t]); };
+/** Set it walking to a spot, as if it had heard something there. */
+export function sendZombie(z: Zombie, x: number, zz: number, secs: number) { z.hx = x; z.hz = zz; z.ht = Math.max(z.ht, secs); z.alert = Math.max(z.alert, secs); z.trek = true; z.hunt = 0; z.trail = 0; }
+
 /** Size and clothes follow from the id, so they never need sending. */
 export const build = (id: number, type: ZType) => ({ scale: ZOMBIES[type].scale * (0.95 + (id * 7919 % 101) / 1000), look: id * 48271 % 1000003 });
-export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: boolean): Zombie {
+export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, hunter: boolean): Zombie {
   const d = ZOMBIES[type], r = sim.rng;
   const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(x, 0.9, z)
     .enabledTranslations(true, false, true).lockRotations().setCanSleep(false));
@@ -63,10 +72,10 @@ export function spawnZombie(sim: Sim, type: ZType, x: number, z: number, horde: 
   const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setMass(d.mass).setFriction(0).setCollisionGroups(GROUPS.zombie), body);
   const yaw = r.range(-3, 3), id = sim.nextId++;
   const zb: Zombie = {
-    id, type, alive: true, horde, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
+    id, type, alive: true, hunter, x, z, px: x, pz: z, yaw, pyaw: yaw, ...build(id, type),
     hp: d.hp, limb: { head: d.head, armL: d.limb, armR: d.limb, legL: d.limb, legR: d.limb },
     mask: type === 'armored' ? ALL_PARTS | HELMET | VEST : ALL_PARTS, helmet: ARMOR.helmet, vest: ARMOR.vest, rage: 0, cryT: 0, fire: 0, lit: 0, crawl: false, speed: r.range(d.speed[0], d.speed[1]), vel: 0, mire: 1,
-    aware: horde, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, hunt: 0, sx: x, sz: z, veiled: 0, trail: 0, trailRest: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
+    aware: hunter, sees: false, alert: 0, lost: 0, sus: 0, hx: x, hz: z, ht: 0, trek: false, hunt: 0, sx: x, sz: z, veiled: 0, trail: 0, trailRest: 0, attackT: 0, target: null, bashCell: -1, bashProp: -1, struck: false,
     stagger: 0, staggerAmt: 0, flinch: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, phase: r.range(0, 6), gait: 0, raise: 0, climb: null, high: 0, ledge: -1, fall: 0,
     wanderYaw: yaw, wanderT: 0, stuck: 0, groanT: type === 'crawler' ? r.range(18, 40) : r.range(1, 8), body, col, pose: new Pose(), poseTick: -1, hist: [],
   };
@@ -116,6 +125,7 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
     dmg *= blast ? ARMOR.blast : dmg >= 100 ? ARMOR.heavy : ARMOR.thru;
     if (left <= 0) { z.mask &= ~gear; sim.emit({ t: 'break', x: pos.x, y: pos.y, z: pos.z, mat: 'metal', size: gear === HELMET ? 0.6 : 1 }); }
   }
+  dmg *= toughness(sim);
   z.hp -= dmg * (g === 'head' || g === null ? 1 : 0.5);
   if (!z.aware) { z.aware = true; z.lost = 0; }
   let head = false;
@@ -160,7 +170,7 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
 const up = new Vector3(0, 0.2, 0);
 /** Fire hurts it all over, whatever it wears. It knows where you are by the time it burns. */
 export function burnZombie(sim: Sim, z: Zombie, dmg: number) {
-  if (!z.alive) return; z.hp -= dmg; if (!z.aware) { z.aware = true; z.lost = 0; }
+  if (!z.alive) return; z.hp -= dmg * toughness(sim); if (!z.aware) { z.aware = true; z.lost = 0; }
   if (z.hp <= 0) killZombie(sim, z, P.chest, up, 0, false);
 }
 
@@ -200,13 +210,14 @@ export function updateZombies(sim: Sim, dt: number) {
     let m = 0;
     for (const z of sim.zombies) {
       if (Math.abs(z.x - p.x) > 40 || Math.abs(z.z - p.z) > 40) continue;
-      m = Math.max(m, z.aware ? (z.sees && sim.prey(z.x, z.z).p === p ? 1 : z.horde ? 0 : 0.7) : z.sus * 0.6);
+      m = Math.max(m, z.aware ? (z.sees && sim.prey(z.x, z.z).p === p ? 1 : z.hunter ? 0 : 0.7) : z.sus * 0.6);
     }
     if (m >= 1 && p.detect < 1 && p.alive && !p.down) sim.emit({ t: 'msg', p: p.id, text: 'Spotted!' });
     p.detect = m;
   }
 }
 
+const toNoise = (sim: Sim, z: Zombie) => Math.hypot(flat(sim.noiseAt!.x) - flat(z.hx), sim.noiseAt!.z - z.hz);
 function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const def = ZOMBIES[z.type], r = sim.rng;
   z.px = z.x; z.pz = z.z; z.pyaw = z.yaw;
@@ -261,7 +272,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
     if (p) {
       const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw)), stance = p.prone > 0.5 ? 0.45 : p.crouch > 0.5 ? 0.6 : 1;
       const flash = sim.flash && !sim.indoors(p.x, p.z); // lightning shows you up for a moment
-      const bright = flash || p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), clearRange = Math.max(flash ? FLASH.range : 0, bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11, 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1);
+      const bright = flash || p.light || (p.car >= 0 && sim.cars[p.car].lights) || sim.builds.lit(p.x, p.z) || sim.fire.lit(p.x, p.z), clearRange = Math.max(flash ? FLASH.range : 0, bright ? p.light && hasAtt(gunOf(p), 'gunlight') ? ATTACH.gunlight.seen : 17 : 11 * dark(sim, NIGHT.sight), 22 * sim.light) * stance * (z.aware ? 1.4 : 1) * (z.alert > 0 ? 1.2 : 1);
       const range = d < clearRange ? sightRange(clearRange, sightBetween(sim, z.x, z.z, p.x, p.z), p.prone > 0.5, p.crouch > 0.5) : clearRange; // fog, rain and snow in between
       const feel = z.aware ? 2 : 0.9; // right up against it, it knows you are there whichever way it faces
       let look = false, veil = false;
@@ -297,10 +308,15 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         }
       }
       z.lost = 0;
-    } else if (z.aware && !z.horde) {
+    } else if (z.aware && !z.hunter) {
       z.lost += 0.2; z.veiled = veiled ? z.veiled + 0.2 : 0;
       if (z.veiled >= HIDE.lose) { z.aware = false; z.veiled = z.lost = 0; z.hx = z.sx; z.hz = z.sz; z.hunt = HIDE.hunt; z.alert = z.ht = HIDE.search; } // you slipped into the corn: it searches where it saw you last
-      if (z.lost > 9) { z.aware = false; z.alert = 6; }
+      if (z.lost > NIGHT.memory[0] + (NIGHT.memory[1] - NIGHT.memory[0]) * sim.nightPower) { z.aware = false; z.alert = 6; }
+    }
+    if (z.trek) { // a way there is worked out around wherever the last noise was: when that is somewhere else or over, this is the noise
+      if (z.aware || z.ht <= 0) z.trek = false;
+      else if (!sim.noiseAt) { if (!sim.nav.clearLine(z.x, z.z, z.hx, z.hz)) sim.noiseAt = { x: z.hx, z: z.hz, t: 3 }; }
+      else if (toNoise(sim, z) < 3) sim.noiseAt.t = Math.max(sim.noiseAt.t, 3);
     }
   }
   z.rage = Math.max(0, z.rage - dt); z.cryT = Math.max(0, z.cryT - dt); z.alert = Math.max(0, z.alert - dt); z.ht = Math.max(0, z.ht - dt);
@@ -334,7 +350,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
         const ang = Math.abs(wrap(Math.atan2(tx - z.x, p.z - z.z) - z.yaw));
         if (d < reach + 0.3 && ang < 0.9 && !p.climb && p.high < 1.2) {
           const arms = (z.mask & bit(P.farmL) ? 0.5 : 0) + (z.mask & bit(P.farmR) ? 0.5 : 0);
-          const dmg = def.dmg * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
+          const dmg = def.dmg * dark(sim, NIGHT.dmg) * r.range(0.8, 1.25) * (0.45 + 0.55 * arms) * (z.crawl && z.type !== 'crawler' ? 0.6 : 1);
           if (p.car >= 0) { sim.garage.claw(p, z, dmg); return; }
           sim.hurtPlayer(p, dmg, isBig(z.type) ? 0.4 : 0.2, (tx - z.x) / (d + 0.01), (p.z - z.z) / (d + 0.01), z.crawl ? 'low' : 'bite');
           p.grabbed = Math.max(p.grabbed, arms > 0 ? 0.5 : 0);
@@ -343,7 +359,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       }
       setV(0, 0, 8);
     } else {
-      if (!z.struck && z.attackT > hitAt) { z.struck = true; bash(sim, z, def.structure * r.range(0.8, 1.2)); }
+      if (!z.struck && z.attackT > hitAt) { z.struck = true; bash(sim, z, def.structure * dark(sim, NIGHT.structure) * r.range(0.8, 1.2)); }
       setV(0, 0, 8);
     }
     if (z.attackT >= def.attack) { z.attackT = 0; z.target = null; }
@@ -368,7 +384,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   let gx = 0, gz = 0, go = false, speed = z.speed;
   if (z.type === 'crawler') { const w = scaleWall(sim, z, p); if (w === true) { setV(0, 0, 9); return; } if (w) { gx = w.x - z.x; gz = w.z - z.z; go = true; } }
   const c = cellAt(z.x, z.z);
-  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : sim.gore.fieldFor(z);
+  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt && (!z.trek || toNoise(sim, z) < 12) ? sim.noiseField : sim.gore.fieldFor(z);
   // With nobody in sight, a running generator or a burning lamp is the next best thing.
   const m = z.sees ? null : sim.builds.lure(z.x, z.z);
   if (m) {
@@ -401,17 +417,22 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       }
     }
   }
-  if (!go && z.aware && p && (z.horde || z.sees) && d > 3) { gx = tx - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
+  if (!go && z.aware && p && (z.hunter || z.sees) && d > 3) { gx = tx - z.x; gz = p.z - z.z; go = true; } // beyond the field: head straight over
+  if (!go && z.trek && !z.aware && z.ht > 0) { // a long way still: straight on, round whatever stands there
+    const yaw = Math.atan2(z.hx - z.x, z.hz - z.z), side = z.id & 1 ? 1 : -1;
+    for (const o of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.2]) { const u = Math.sin(yaw + o * side), v = Math.cos(yaw + o * side); if (sim.nav.isOpen(z.x + u * 0.7, z.z + v * 0.7) && sim.nav.isOpen(z.x + u * 1.5, z.z + v * 1.5)) { gx = u; gz = v; go = true; speed *= 0.75; break; } }
+  }
   if (!go && !z.aware) { // Wander
     z.wanderT -= dt;
     if (z.type === 'crawler' && z.alert <= 0) z.wanderYaw = 99; // lies in wait
-    else if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 ? 99 : r.range(-3.1, 3.1); }
+    else if (z.wanderT <= 0) { z.wanderT = r.range(2, 7); z.wanderYaw = r.next() < 0.4 - 0.15 * sim.nightPower ? 99 : r.range(-3.1, 3.1); }
     if (z.wanderYaw < 10) {
       gx = Math.sin(z.wanderYaw); gz = Math.cos(z.wanderYaw); speed *= 0.4; go = true;
       if (!sim.nav.isOpen(z.x + gx * 0.8, z.z + gz * 0.8)) { z.wanderT = 0; go = false; }
     }
   }
   if (!z.aware && (z.alert > 0 || sim.gore.going(z))) speed *= 0.8; // the same pace to a smell as to a noise
+  if (z.aware || z.alert > 0 || sim.gore.going(z)) speed *= dark(sim, NIGHT.speed[z.type]);
   if (z.type === 'runner') { if (!fast) speed *= 0.36; else if (!z.aware) speed *= 0.3; }
   if (z.aware && z.sees && !z.crawl && d < 6) speed *= 1.0; // once it has seen you it lunges the last few metres
   if (z.type === 'crawler') { if (!(z.mask & bit(P.farmL)) || !(z.mask & bit(P.farmR)) || !(z.mask & bit(P.shinL)) || !(z.mask & bit(P.shinR))) speed *= 0.5; }
@@ -425,7 +446,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   const yaw = Math.atan2(gx, gz);
   turn(yaw, fast ? 7 : 3.6);
   const align = clamp(Math.cos(wrap(yaw - z.yaw)), 0.15, 1);
-  const lurch = fast ? 1 : 0.8 + 0.3 * Math.sin(z.phase * 2 + z.id);
+  const k = sim.nightPower, lurch = fast ? 1 : 0.8 + 0.15 * k + (0.3 - 0.15 * k) * Math.sin(z.phase * 2 + z.id); // steadier on their feet in the dark
   const l = Math.hypot(gx, gz) || 1;
   speed *= 1 - 0.45 * z.flinch;
   setV(gx / l * speed * align * lurch, gz / l * speed * align * lurch, (fast ? 9 : 6) * (1 - 0.5 * z.flinch));

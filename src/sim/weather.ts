@@ -2,7 +2,6 @@
 // Everything here follows from the seed, the weather clock and the spot, so every copy of the game agrees with nothing sent.
 import { CYCLE } from './config.ts';
 import { flat } from './levels.ts';
-import { specialOf } from './nights.ts';
 import { clamp } from './rng.ts';
 import { regionOf, TILE, tileKey, type Region } from './tiles.ts';
 
@@ -14,6 +13,11 @@ export type Forced = 'none' | 'clear' | 'rain' | 'storm' | 'fog' | 'wind' | 'sno
 export const FORCED: Forced[] = ['none', 'clear', 'rain', 'storm', 'fog', 'wind', 'snow', 'blizzard'];
 /** cell: metres between cached points; step: game hours between cached times; past: hours the ground remembers; bolt: how stormy it must be for lightning; ramp: game hours until the ground has caught up with forced weather. */
 export const WEATHER = { cell: 32, step: 0.05, past: 48, drift: 140, bolt: 0.75, ramp: 0.25, calmUntil: 12 };
+
+/** In the thickest fog, lights fade out between near and far metres. zombie: how far the dead still see, as a share. */
+export const FOG = { near: 7, far: 14, zombie: 0.55 };
+/** In the hardest rain. noise: how far sounds still carry; zombie: how far the dead still see, both as a share. bolt: seconds between lightning strikes. */
+export const STORM = { noise: 0.55, zombie: 0.8, bolt: [9, 20] as [number, number] };
 
 export const newAir = (): Air => ({ rain: 0, snow: 0, fog: 0, wind: 0, gust: 0, dx: 1, dz: 0 });
 /** Game hours since midnight before day 1. Day d runs from (d - 1) * 24 + 6 to + 20, its night on to + 30, which is the next day's start. */
@@ -72,15 +76,9 @@ function sample(seed: number, clock: number, x: number, z: number, out: Air) {
   out.rain = fall * (1 - frozen); out.snow = fall * frozen; out.fog = fog; out.wind = wind; out.gust = gust; out.dx = Math.cos(dir); out.dz = Math.sin(dir);
   return cold;
 }
-/** The exact natural weather at a spot and time: no special night, no dev override. Upstairs spots read as the ground below. */
+/** The exact natural weather at a spot and time: no dev override. Upstairs spots read as the ground below. */
 export function airAt(seed: number, clock: number, x: number, z: number, out = newAir()) { sample(seed, clock, flat(x), z, out); return out; }
 
-/** Raise the air to a special night's storm and fog, each 0 to 1 of the way in. */
-export function extremes(a: Air, storm: number, fog: number) {
-  if (storm > 0) { a.rain = Math.max(a.rain, storm); a.wind = Math.max(a.wind, storm); a.gust = Math.max(a.gust, 0.6 * storm); a.snow = Math.min(a.snow, 1 - storm); }
-  if (fog > 0) a.fog = Math.max(a.fog, fog);
-  return a;
-}
 // What the dev tools force: rain, snow, fog, wind, gust, and the ground it leaves (wet, depth).
 const FORCE: Record<Exclude<Forced, 'none'>, number[]> = {
   clear: [0, 0, 0, 0.1, 0, 0, 0], rain: [0.7, 0, 0, 0.35, 0.2, 0.9, 0], storm: [1, 0, 0, 0.85, 0.6, 1, 0], fog: [0, 0, 0.85, 0.05, 0, 0.3, 0],
@@ -90,12 +88,6 @@ const FORCE: Record<Exclude<Forced, 'none'>, number[]> = {
 export function forcedAir(mode: Forced, a: Air) { if (mode !== 'none') [a.rain, a.snow, a.fog, a.wind, a.gust] = FORCE[mode]; return a; }
 /** Move the ground towards what forced weather leaves, k 0 to 1 of the way. */
 export function forcedSoil(mode: Forced, s: Soil, k: number) { if (mode !== 'none') { const f = FORCE[mode]; s.wet += (f[5] - s.wet) * k; s.depth += (f[6] - s.depth) * k; } return s; }
-
-/** How hard the special nights of the schedule were raining at this time: the ground remembers those too. */
-function stormAt(seed: number, clock: number) {
-  const day = Math.floor((clock - 6) / 24) + 1, h = clock - (day - 1) * 24, k = clamp(Math.min(h - 19, (30 - h) * 2), 0, 1);
-  return k > 0 && specialOf(seed, day) === 'storm' ? k : 0;
-}
 
 /** Weather for one world, cached on a grid of points and interpolated: cheap enough to ask hundreds of times a tick.
  *  The cache never changes an answer, it only saves working it out again. */
@@ -134,7 +126,7 @@ export class Weather {
       if (this.ground.size > 40) this.ground.clear();
       let wet = 0, depth = 0; const per = Math.round(1 / WEATHER.step);
       for (let t = h - WEATHER.past + 1; t <= h; t++) {
-        const n = this.node(i, j, t * per), storm = stormAt(this.seed, t), rain = Math.max(n[0], storm), snow = Math.min(n[1], 1 - storm), wind = Math.max(n[3], storm);
+        const n = this.node(i, j, t * per), rain = n[0], snow = n[1], wind = n[3];
         const sun = Math.max(0, Math.cos((t - 13) * Math.PI / 12)), melt = Math.min(depth, 0.3 * rain + 0.3 * Math.max(0, 0.45 - n[7]) + 0.004);
         depth = clamp((depth - melt) * 0.97 + 0.2 * snow, 0, 1);
         wet = clamp(wet * (1 - 0.1 - 0.2 * wind - 0.12 * sun) + 0.7 * rain + 1.2 * melt, 0, 1);

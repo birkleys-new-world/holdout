@@ -1,11 +1,10 @@
 // What the weather does to people, zombies, cars and fires: small formulas over the live air and ground, then the same ones asked of a Sim.
 // Every formula is exactly neutral (1, or the value passed in) in clear, calm, dry weather. Nothing here rolls a die.
 import { flat, level, OFF } from './levels.ts';
-import { FOG, STORM } from './nights.ts';
 import { clamp } from './rng.ts';
 import type { Sim } from './sim.ts';
 import { cellAt } from './structures.ts';
-import type { Air } from './weather.ts';
+import { FOG, STORM, type Air } from './weather.ts';
 
 /** Below these a value counts as nothing: a light breeze or a trace of damp changes nothing. */
 export const DEAD = { wet: 0.05, wind: 0.15, air: 0.05 };
@@ -25,7 +24,7 @@ export const SHAMBLE = { mud: 0.07, snow: 0.2 };
 export const HUSH = 0.4;
 /** Tyre grip lost on a wet and on a snowed-over surface. wet 0.28 is what a storm night has always cost. */
 export const GRIP = { wet: 0.28, snow: 0.35, least: 0.5 };
-/** Sight lost in full fog, rain and falling snow. fog and rain come from the numbers of the fog and storm nights (nights.ts). floor: metres the weather never takes a zombie's sight below. points: samples along the line. */
+/** Sight lost in full fog, rain and falling snow. fog and rain come from FOG and STORM in weather.ts. floor: metres the weather never takes a zombie's sight below. points: samples along the line. */
 export const SIGHT = { fog: 1 - FOG.zombie, rain: 1 - STORM.zombie, snow: 0.35, points: 4, floor: { stand: 5, crouch: 4, prone: 2.5 } };
 /** A bolt lights everything for secs seconds: outdoors, you can be seen from at least this far. */
 export const FLASH = { secs: 1, range: 22 };

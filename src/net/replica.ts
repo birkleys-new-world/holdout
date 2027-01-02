@@ -143,8 +143,8 @@ export class Replica {
     for (const id of o.px ?? []) { const p = sim.props.find(q => q.id === id); if (p) sim.removeProp(p); this.propAt.delete(id); }
     for (const [id, hp] of o.bh ?? []) { const b = st.blocks[id]; if (b?.alive) { b.hp = hp; sim.emit({ t: 'blockHurt', b }); } }
     if (o.h) {
-      const h = o.h; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.toSpawn.length = h.wait; sim.left = h.left; sim.pulse = h.pulse; sim.pulses = h.pulses; sim.kills = h.kills;
-      sim.dev = { ...h.dev }; sim.special = h.special; sim.told = h.told; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n; for (const i of h.blown) sim.wrecks.remove(i); sim.wrecks.hot = new Set(h.hot);
+      const h = o.h; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.kills = h.kills;
+      sim.dev = { ...h.dev }; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n; for (const i of h.blown) sim.wrecks.remove(i); sim.wrecks.hot = new Set(h.hot);
     }
     for (const k in o.pub ?? {}) {
       const id = +k, pub = o.pub![id]; let q = sim.players.get(id);
@@ -276,7 +276,7 @@ export class Replica {
   private add(s: ZState): Zombie {
     const { sim } = this, rad = isBig(s.type) ? 0.36 : 0.25, body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(s.x, 0.9, s.z));
     const col = sim.world.createCollider(RAPIER.ColliderDesc.capsule(0.82 - rad, rad).setCollisionGroups(GROUPS.zombie), body);
-    const z = { id: s.id, type: s.type, alive: true, horde: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
+    const z = { id: s.id, type: s.type, alive: true, hunter: false, x: s.x, z: s.z, px: s.x, pz: s.z, yaw: s.yaw, pyaw: s.yaw, ...build(s.id, s.type), hp: 1, mask: s.mask, crawl: false, aware: true, phase: s.phase, gait: 0, raise: 0, attackT: 0, staggerAmt: 0, flinchAmt: 0, fdx: 0, fdz: 0, twist: 0, climb: null, high: 0, ledge: -1, body, col, pose: new Pose(), poseTick: -1, hist: [] } as unknown as Zombie;
     sim.zombies.push(z); this.byId.set(s.id, z); return z;
   }
   private remove(z: Zombie) { this.byId.delete(z.id); this.sim.removeZombie(z); }

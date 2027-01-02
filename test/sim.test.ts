@@ -194,15 +194,15 @@ test('damaged planks show it, and can be hammered back without spending any', ()
   while (sim.st.repairDoor(d)); assert.equal(d.wear, 0); assert.ok(d.hp <= d.maxHp);
 });
 
-test('a boarded house holds through the first night; an open one does not', () => {
+test('a boarded house holds off a steady trickle far longer than an open one', () => {
   const night = (boards: number) => {
     const { sim, p, run } = driver(new Sim(1, arena), -3, 1); p.inv = [];
     for (let i = 0; i < boards; i++) { sim.st.addBoard(sim.st.windows[0]); sim.st.brace(sim.st.doors[0]); }
-    sim.phaseT = 0.01; let t = 0; while (p.alive && p.hp > 0 && !(p.down > 0) && t < 120 && (t < 2 || sim.phase === 'night')) { run(1); t++; }
+    sim.phaseT = 0.01; let t = 0; while (p.alive && p.hp > 0 && !(p.down > 0) && t < 120 && (t < 2 || sim.phase === 'night')) { if (t % 10 === 5 && t < 90) { const s = sim.findSpot(p.x, p.z, 24, 32); if (s) spawnZombie(sim, 'walker', s.x, s.z, true); } run(1); t++; } // one after another, all knowing you are in there
     return { t, boards: sim.st.boardCount(sim.st.windows[0]), braces: sim.st.doors[0].braces, hp: p.hp };
   };
   const shut = night(4), open = night(0); console.log('   boarded', shut, 'open', open);
-  assert.ok(shut.t > open.t * 2 && shut.t > 90, `boarded ${shut.t} s, open ${open.t} s`);
+  assert.ok(shut.t > open.t * 2 && shut.t > 60, `boarded ${shut.t} s, open ${open.t} s`);
 });
 
 test('searching, taking, wearing and the weight limit', () => {
@@ -308,21 +308,18 @@ test('physics only exists near the player; damage and props survive leaving and 
   sim.teleport(p, x, z); run(0.1); assert.equal(near.alive, false); assert.ok(sim.props.length >= props - 2 && sim.props.length > 0);
 });
 
-test('a day ends in a horde that comes in pulses, and dawn brings a harder cycle', () => {
+test('a night lasts its full length whatever you kill, and dawn brings a harder cycle', () => {
   const { sim, p, run, cmd } = driver(new Sim(5)); sim.dev.god = true;
-  assert.ok(CYCLE.day(5) < CYCLE.day(2) && CYCLE.night(5) > CYCLE.night(1) && CYCLE.horde(5) > 2 * CYCLE.horde(1));
-  cmd({ c: 'dev', op: 'dusk' }); run(3.2); assert.equal(sim.phase, 'night');
-  const total = sim.aliveHorde(); run(20); const first = sim.pulse; assert.ok(sim.zombies.some(z => z.horde)); assert.ok(sim.toSpawn.length > 0, 'some are held back');
-  run(60); assert.ok(sim.pulse > first);
-  for (let i = 0; i < 60 && sim.phase === 'night'; i++) { cmd({ c: 'dev', op: 'killAll' }); run(2); }
-  assert.equal(sim.phase, 'day'); assert.equal(sim.day, 2); assert.ok(total >= 14);
-  void p;
+  assert.ok(CYCLE.day(5) < CYCLE.day(2) && CYCLE.night(5) > CYCLE.night(1) && CYCLE.runners(5) > CYCLE.runners(2));
+  cmd({ c: 'dev', op: 'dusk' }); run(3.2); assert.equal(sim.phase, 'night'); assert.ok(!p.light, 'nobody switches your torch on');
+  cmd({ c: 'dev', op: 'killAll' }); const t = sim.phaseT; run(20); assert.ok(Math.abs(t - sim.phaseT - 20) < 0.1, 'no early end'); assert.equal(sim.light, 0);
+  sim.phaseT = 7; assert.ok(sim.light > 0.1, 'it gets light'); run(7.1); assert.equal(sim.phase, 'day'); assert.equal(sim.day, 2);
 });
 
-test('a horde reaches and kills an idle player', () => {
-  const { sim, p, run } = driver(new Sim(2)); sim.phaseT = 0.01;
-  let t = 0; while (p.alive && t < 200) { run(1); t++; }
-  assert.ok(!p.alive, `hp ${p.hp}`); console.log(`   idle player died after ${t}s of the first night`);
+test('hunters reach and kill an idle player', () => {
+  const { sim, p, run } = driver(new Sim(2)); sim.startNight(); for (let i = 0; i < 8; i++) { const s = sim.findSpot(p.x, p.z, 20, 35); if (s) spawnZombie(sim, 'walker', s.x, s.z, true); }
+  let t = 0; while (p.alive && t < 200) { sim.phaseT = 60; run(1); t++; }
+  assert.ok(!p.alive, `hp ${p.hp}`); console.log(`   idle player died after ${t}s`);
 });
 
 test('zombies stay around after the last player dies', () => {
@@ -345,7 +342,7 @@ test('dev tools hand out gear and move you around', () => {
   const t = sim.map.pois[0]; cmd({ c: 'dev', op: 'tp', a: t.x, b: t.z }); assert.ok(Math.hypot(p.x - t.x, p.z - t.z) < 14);
 });
 
-test('tick time in town with a big horde and explosions', () => {
+test('tick time in town with a big crowd and explosions', () => {
   const { sim, p, run } = driver(new Sim(6)), t = sim.map.pois[0]; sim.teleport(p, t.x, t.z); sim.dev.god = true; sim.phaseT = 1e6;
   for (let i = 0; i < 140; i++) { const s = sim.findSpot(p.x, p.z, 12, 35); if (s) spawnZombie(sim, 'walker', s.x, s.z, true); }
   let worst = 0, k = 0; const t0 = performance.now(); let last = t0;

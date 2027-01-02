@@ -107,7 +107,7 @@ export const CHAPTERS: { name: string; lessons: Lesson[] }[] = [
       setup: p => give(p, ['pills', 2], ['sandbag', 1]), n: t => +t.got.has('wheel') },
     { id: 'repack', title: 'Repack magazines', text: 'You have two half-empty magazines. Press <kbd>L</kbd> and stand still while you fill one from the other.',
       setup: p => { p.inv.push(makeItem('pistolMag', 1, 6), makeItem('pistolMag', 1, 5)); }, n: t => { if (t.p.action?.kind === 'repack') t.s.a = 1; return +(!!t.s.a && !nextRound(t.p.inv)); } },
-    { id: 'light', title: 'Flashlight', text: 'Press <kbd>F</kbd> for your flashlight. You will be glad of it after dark, though they see it too.', n: t => +t.p.light },
+    { id: 'light', title: 'Flashlight', text: 'Press <kbd>F</kbd> for your flashlight. You need it after dark, but its light brings the dead, and at night they are faster and hit harder.', n: t => +t.p.light },
   ] },
   { name: 'Building', lessons: [
     { id: 'board', title: 'Board up a window', text: 'At the shed’s side window, hold <kbd>E</kbd> to nail up a plank. Put up two.', of: 2, goal: at(SHED.x1 + 0.8, -5.25),

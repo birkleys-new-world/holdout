@@ -5,7 +5,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { emptyInput, takedownTarget, type Cmd, type Player, type PlayerInput } from '../src/sim/player.ts';
 import { ALL_PARTS, HELMET, P, VEST } from '../src/sim/rig.ts';
-import { CYCLE, SCREAM, type ZType } from '../src/sim/config.ts';
+import { DEAD, SCREAM, type ZType } from '../src/sim/config.ts';
 import { Sim, type SimEvent } from '../src/sim/sim.ts';
 import { cellAt } from '../src/sim/structures.ts';
 import { damageZombie, spawnZombie, staggerZombie } from '../src/sim/zombies.ts';
@@ -61,14 +61,15 @@ test('only a heavy blade takes an armoured one from behind', () => {
   const { sim, p, put } = yard(), z = put('armored', 1.1, false); z.yaw = 0; p.yaw = 0;
   assert.equal(takedownTarget(sim, p, { reach: 1.4, brute: false }), null); assert.equal(takedownTarget(sim, p, { reach: 1.4, brute: true }), z); z.mask &= ~HELMET; assert.equal(takedownTarget(sim, p, { reach: 1.4, brute: false }), z);
 });
-test('new zombies join the horde bit by bit, without making it bigger', () => {
-  const night = (d: number) => { const { sim } = yard(); sim.day = d; sim.startNight(); return sim.toSpawn; }, n = (l: ZType[], t: ZType) => l.filter(x => x === t).length;
-  for (const d of [1, 2, 3, 4, 8]) { const l = night(d); assert.equal(n(l, 'screamer'), CYCLE.screamers(d)); assert.equal(n(l, 'armored'), CYCLE.armored(d)); assert.equal(l.length, CYCLE.horde(d) + CYCLE.brutes(d)); if (d < 2) assert.equal(n(l, 'crawler'), 0); }
-  assert.ok(n(night(8), 'crawler') > 2);
+test('newcomers get nastier day by day, and are never more than the land holds', () => {
+  const mix = (d: number) => { const sim = new Sim(4); sim.addPlayer(1); sim.autoTiles = false; for (const c of sim.stream.chunks.values()) c.pop = []; for (const z of [...sim.zombies]) sim.removeZombie(z); sim.day = d - 1; sim.startDay(); return [...sim.stream.chunks.values()].flatMap(c => c.pop.map(p => p.type)); };
+  for (const d of [2, 3, 8]) { const l = mix(d), n = (t: ZType) => l.filter(x => x === t).length; assert.ok(l.length > 5 && l.length <= DEAD.arrive(d), `day ${d}: ${l.length}`); if (d < 3) assert.equal(n('brute') + n('screamer') + n('armored'), 0); }
+  const late = mix(8); assert.ok(late.some(t => t !== 'walker'));
+  const { sim } = yard(), before = new Sim(4).stream.total(); sim.day = 1; for (let i = 0; i < 40; i++) sim.startDay(); assert.ok(sim.stream.total() < before / DEAD.fill(1) * 1.1, `${sim.stream.total()} after 40 days, ${before} at first`);
 });
 test('dev tools can call up every kind, attacking or unaware', () => {
   const { sim, run } = yard();
-  for (const op of ['spawn', 'calm'] as const) for (const t of ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored']) { const had = new Set(sim.zombies); run(1 / 60, { cmds: [{ c: 'dev', op, a: t, b: 1 } as Cmd] }); const got = sim.zombies.filter(z => !had.has(z)); assert.equal(got.length, 1, `${op} ${t}`); assert.equal(got[0].type, t); assert.equal(got[0].horde, op === 'spawn'); }
+  for (const op of ['spawn', 'calm'] as const) for (const t of ['walker', 'runner', 'brute', 'screamer', 'crawler', 'armored']) { const had = new Set(sim.zombies); run(1 / 60, { cmds: [{ c: 'dev', op, a: t, b: 1 } as Cmd] }); const got = sim.zombies.filter(z => !had.has(z)); assert.equal(got.length, 1, `${op} ${t}`); assert.equal(got[0].type, t); assert.equal(got[0].hunter, op === 'spawn'); }
 });
 test('kind, crawl and riot gear survive the trip to a client', () => {
   const { put } = yard();
