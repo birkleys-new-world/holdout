@@ -2,6 +2,7 @@
 import { isMark, type AtlasWire } from '../sim/atlas.ts';
 import type { MissionWire } from '../sim/missions.ts';
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
+import type { Kit } from '../sim/base.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
 import { WOUNDS } from '../sim/injuries.ts';
 import { isJob, type WireCar } from '../sim/cars.ts';
@@ -10,7 +11,7 @@ import { emptyInput, type Cmd, type Player, type PlayerInput, type ReloadStep } 
 import type { PingKind, Sim } from '../sim/sim.ts';
 import type { Look } from '../sim/cosmetics.ts';
 
-export const PROTOCOL = 35;      // raise when the format changes, so an old tab is told to reload
+export const PROTOCOL = 36;      // raise when the format changes, so an old tab is told to reload
 export const MAX_PLAYERS = 4;
 export const SNAP_EVERY = 3;    // ticks between snapshots: 20 a second
 export const NEAR = 62;         // zombies and props further than this from a player are not sent
@@ -61,7 +62,8 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'car': return isJob(c.job) && (c.n === 0 || c.n === 1 || c.n === 2 || c.n === 3);
     case 'craft': return RECIPES.some(r => r.id === c.id);
     case 'place': return n(c.uid) && n(c.x) && n(c.z);
-    case 'takeAll': case 'close': case 'repack': case 'molotov': return true;
+    case 'kit': return (c.n === 0 || c.n === 1 || c.n === 2) && (c.op === 'save' || c.op === 'wear' || c.op === 'clear') && (c.name === undefined || (typeof c.name === 'string' && c.name.length <= 24));
+    case 'stashAll': case 'takeAll': case 'close': case 'repack': case 'molotov': return true;
     case 'stowGun': case 'dropGun': case 'clean': return c.slot === 0 || c.slot === 1 || c.slot === 2;
     case 'strip': return (c.slot === 0 || c.slot === 1 || c.slot === 2) && isAtt(c.a);
     case 'takeOff': return c.what === 'vest' || c.what === 'pack' || c.what === 'melee';
@@ -108,9 +110,9 @@ export class Reader {
 // --- players ---
 /** Your own player, exact, so that prediction and server agree to the last bit. */
 export const ME_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'aimYaw', 'gunYaw', 'gunPitch', 'hp', 'stamina', 'bleed', 'pain', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'useT', 'reloadT', 'cur', 'cool', 'pump', 'swap', 'nextGun',
-  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV', 'rope', 'car', 'seat'] as const;
+  'recoilYaw', 'recoilPitch', 'bloom', 'spread', 'kick', 'checkT', 'known', 'shoveT', 'throwT', 'stepDist', 'aimDist', 'grabbed', 'open', 'down', 'downs', 'helped', 'air', 'kills', 'lean', 'prone', 'yawVel', 'steady', 'stumble', 'fallen', 'detect', 'canTD', ...WOUNDS, 'numb', 'fire', 'carry', 'high', 'highV', 'rope', 'car', 'seat', 'tired', 'rested', 'sleep', 'groggy'] as const;
 /** Teammates: only what it takes to draw them. The last three are the progress of a reload, an action and a climb. */
-export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope'] as const;
+export const MATE_NUM = ['x', 'z', 'vx', 'vz', 'yaw', 'gunYaw', 'gunPitch', 'crouch', 'ads', 'ready', 'blocked', 'phase', 'speed', 'swap', 'kick', 'pump', 'shoveT', 'throwT', 'checkT', 'hp', 'down', 'air', 'lean', 'prone', 'stumble', 'fallen', 'bleed', ...WOUNDS, 'numb', 'fire', 'high', 'rope', 'sleep'] as const;
 export const MATE_ALL = MATE_NUM.length + 3;
 
 type WireAction = { kind: string; note?: string; t: number; dur: number; w?: number; d?: number; box?: number; who?: number; r?: number; prop?: number; cell?: number; u?: number; tank?: number; at?: [number, number, number, number] };
@@ -134,9 +136,9 @@ const unpackGun = (g: WireGun): Gun => ({ def: weapon(g[0]), mag: g[1], chamber:
 export interface WireItem { u: number; id: ItemId; n: number; r?: number; d?: number; g?: WireGun }
 export const packItem = (i: Item): WireItem => ({ u: i.uid, id: i.id, n: i.n, r: i.rounds, d: i.dura === undefined ? undefined : Math.round(i.dura * 100) / 100, g: i.gun && packGun(i.gun) });
 export const unpackItem = (w: WireItem): Item => { const i: Item = { uid: w.u, id: w.id, n: w.n }; if (w.r !== undefined) i.rounds = w.r; if (w.d !== undefined) i.dura = w.d; if (w.g) i.gun = unpackGun(w.g); return i; };
-export interface Gear { i: WireItem[]; g: (WireGun | null)[]; p?: WireItem; v?: WireItem; /** melee */ m?: WireItem }
-export const packGear = (p: Player): Gear => ({ i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined, m: p.melee ? packItem(p.melee) : undefined });
-export function unpackGear(p: Player, g: Gear) { p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; p.melee = g.m ? unpackItem(g.m) : null; }
+export interface Gear { i: WireItem[]; g: (WireGun | null)[]; /** loadouts */ k?: (Kit | null)[]; p?: WireItem; v?: WireItem; /** melee */ m?: WireItem }
+export const packGear = (p: Player): Gear => ({ k: p.kits, i: p.inv.map(packItem), g: p.guns.map(g => g && packGun(g)), p: p.pack ? packItem(p.pack) : undefined, v: p.vest ? packItem(p.vest) : undefined, m: p.melee ? packItem(p.melee) : undefined });
+export function unpackGear(p: Player, g: Gear) { p.kits = g.k ?? [null, null, null]; p.inv = g.i.map(unpackItem); p.guns = g.g.map(x => x && unpackGun(x)); p.pack = g.p ? unpackItem(g.p) : null; p.vest = g.v ? unpackItem(g.v) : null; p.melee = g.m ? unpackItem(g.m) : null; }
 
 /** What everyone may know about a player, sent when it changes. */
 export interface Public { name: string; alive: boolean; light: boolean; away: boolean; helped: boolean; kills: number; /** who they hold on to */ carry: number; /** the car they are in, and the seat */ car: number; seat: number; gun: WireGun | null; pack?: ItemId; vest?: ItemId; re?: { steps: ReloadStep[]; i: number }; act?: [string, number]; climb?: number }
@@ -173,7 +175,7 @@ export interface WireBox { id: number; /** 2: broken up */ s: 0 | 1 | 2; i?: Wir
 export type WireGround = [id: number, item: WireItem, x: number, z: number, yaw: number];
 export type WireProp = [id: number, kind: string, x: number, y: number, z: number, qx: number, qy: number, qz: number, qw: number];
 /** The clock and other things there is one of. */
-export interface Head { day: number; night: boolean; T: number; kills: number; dev: Sim['dev']; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
+export interface Head { /** how fast the clock runs while people sleep */ rate: number; day: number; night: boolean; T: number; kills: number; dev: Sim['dev']; over: boolean; drop: Sim['drop']; mark: Sim['dropMark']; alarm: number[]; /** cars and pumps that were siphoned, and what is left */ tanks: [id: number, left: number][]; /** cars and pumps blown up, and those about to be */ blown: number[]; hot: number[]; call: Sim['call'] }
 export interface Tail {
   /** animals near this player, when they changed */ an?: import('../sim/wildlife.ts').WireAnimal[];
   ev?: [tick: number, e: any][]; bh?: [id: number, hp: number][]; d?: WireDoor[]; w?: WireWindow[]; b?: WireBox[]; /** cars that changed */ c?: WireCar[]; g?: WireGround[]; gx?: number[]; p?: WireProp[]; px?: number[]; u?: WireBuilt[]; /** fire: cell, kind, cell, kind... */ f?: number[]; /** squares of upstairs floor that came down (floors.ts) */ l?: number[]; /** stairs broken or rebuilt */ st?: number[];

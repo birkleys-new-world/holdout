@@ -142,7 +142,7 @@ export class Replica {
     for (const id of o.px ?? []) { const p = sim.props.find(q => q.id === id); if (p) sim.removeProp(p); this.propAt.delete(id); }
     for (const [id, hp] of o.bh ?? []) { const b = st.blocks[id]; if (b?.alive) { b.hp = hp; sim.emit({ t: 'blockHurt', b }); } }
     if (o.h) {
-      const h = o.h; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.kills = h.kills;
+      const h = o.h; sim.rate = h.rate; sim.day = h.day; sim.phase = h.night ? 'night' : 'day'; sim.phaseT = h.T; sim.kills = h.kills;
       sim.dev = { ...h.dev }; sim.over = h.over; sim.drop = h.drop; sim.dropMark = h.mark; sim.call = h.call; for (const c of sim.cars) c.alarm = h.alarm.includes(c.id) ? 2 : -1; for (const [i, n] of h.tanks) sim.tanks[i].left = n; for (const i of h.blown) sim.wrecks.remove(i); sim.wrecks.hot = new Set(h.hot);
     }
     for (const k in o.pub ?? {}) {
@@ -220,7 +220,7 @@ export class Replica {
     stepProjectiles(sim, dt); sim.st.update(dt); sim.fire.update(dt); sim.stream.update();
     if (sim.tick % 30 === 3) for (const p of sim.players.values()) if (p.alive) sim.explore(p);
     for (let n = sim.nades.length - 1; n >= 0; n--) if ((sim.nades[n].fuse -= dt) <= 0 || (sim.nades[n].bottle && sim.smashed(sim.nades[n]))) { sim.world.removeRigidBody(sim.nades[n].body); sim.nades.splice(n, 1); }
-    sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock);
+    sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock * sim.rate);
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
     sim.world.step(); sim.floors.update(dt); updateCorpses(sim);

@@ -20,13 +20,15 @@ import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
 import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
-import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built } from './builds.ts';
+import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built, type BuildKind } from './builds.ts';
+import type { Kit } from './base.ts';
 import { Missions, MISSION, type Task } from './missions.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
 
 /** Discrete orders from the inventory and dev screens. */
 export type Cmd = { c: 'take' | 'put' | 'drop'; uid: number } | { c: 'use'; uid: number; /** the gun to fit an attachment to */ slot?: number } | { c: 'takeAll' | 'close' | 'repack' | 'molotov' } | { c: 'clean'; slot: number } | { c: 'ping'; x: number; z: number; kind: PingKind } | { c: 'mark'; /** 0 for a new one */ id: number; kind: MarkKind; name: string; x: number; z: number } | { c: 'unmark'; id: number } | { c: 'cross'; b: number; on: boolean } | { c: 'stowGun' | 'dropGun'; slot: number } | { c: 'strip'; slot: number; a: AttId } | { c: 'pick'; id: string; k: number }
+  | { c: 'stashAll' } | { c: 'kit'; op: 'save' | 'wear' | 'clear'; n: number; name?: string }
   | { c: 'car'; job: CarJob; /** which wheel */ n: number }
   | { c: 'craft'; id: ItemId } | { c: 'place'; uid: number; x: number; z: number; turn: number }
   | { c: 'takeOff'; what: 'vest' | 'pack' | 'melee' } | { c: 'dev'; op: DevOp; a?: string | number; b?: number };
@@ -62,6 +64,8 @@ export interface Player {
   id: number; alive: boolean; x: number; z: number; px: number; pz: number; vx: number; vz: number;
   yaw: number; pyaw: number; aimYaw: number; gunYaw: number; gunPitch: number;
   hp: number; stamina: number; winded: boolean; bleed: number; pain: number; /** seconds their clothes stay alight */ fire: number;
+  /** Saved loadouts (base.ts). tired: hours awake. rested: hours of a steady hand left. sleep: id of the bed they are asleep in, 0 awake. groggy: seconds of a clouded head (sleep.ts). */
+  kits: (Kit | null)[]; tired: number; rested: number; sleep: number; groggy: number;
   /** Injuries by body part, 0 to 100 (see injuries.ts), and seconds of painkillers left. */
   wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number;
   /** Holding on to a friend (see carry.ts): their id when you are helping them, minus their id when they are helping you. */
@@ -103,7 +107,7 @@ export function createPlayer(sim: Sim, id: number, x: number, z: number): Player
   return {
     name: `Player ${id}`, kills: 0, down: 0, downs: 0, helped: 0, air: 0, away: false, n: 0, lag: 0,
     id, alive: true, x, z, px: x, pz: z, vx: 0, vz: 0, yaw: 0, pyaw: 0, aimYaw: 0, gunYaw: 0, gunPitch: 0,
-    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0,
+    hp: PLAYER.hp, stamina: PLAYER.stamina, winded: false, bleed: 0, pain: 0, fire: 0, wHead: 0, wBody: 0, wArmL: 0, wArmR: 0, wLegL: 0, wLegR: 0, numb: 0, carry: 0, kits: [null, null, null], tired: 0, rested: 0, sleep: 0, groggy: 0,
     crouch: 0, ads: 0, ready: 1, blocked: 0, phase: 0, speed: 0, light: false,
     inv: [...Array.from({ length: 8 }, () => makeItem('pistolMag')), makeItem('bandage', 2), makeItem('plank', 6), makeItem('nails', 8)], melee: makeItem('knife'), pack: null, vest: null, open: -1,
     field: new Field(), useT: 0, reloadT: 0, guns: [null, null, makeGun('pistol')], cur: 2, cool: 0, pump: 0, swap: 0, nextGun: -1, reload: null,
@@ -992,7 +996,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
             const f = footprint(k.id, x, z, turn), c = sim.addContainer('bench', f.x, f.z, turn ? Math.PI / 2 : 0, []); c.searched = true; sim.emit({ t: 'container', c });
             say(sim, p, 'This is your base now. Defences can go up around it');
           } else if (tie) sim.builds.add('rope', cellX(tie.c), cellZ(tie.c), tie.turn);
-          else sim.builds.add(k.id, x, z, turn);
+          else sim.builds.add(k.id as BuildKind, x, z, turn);
           nailed(); break;
         }
         case 'loot': a.box!.searched = true; sim.touched.add(a.box!.id); if (sim.auth) sim.atlas.searched(a.box!.id); p.open = a.box!.id; break;

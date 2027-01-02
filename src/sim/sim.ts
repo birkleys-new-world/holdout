@@ -187,6 +187,8 @@ export class Sim {
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
+  /** How fast the clock runs: above 1 while people sleep (sleep.ts). */
+  rate = 1;
   dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false, /** forced weather, and the weather clock when it was set */ weather: 'none' as Forced, weatherAt: 0 };
   kills = 0; over = false;
   /** auth: this copy decides what happens. headless: nobody is looking at it, so leave out the scenery. */
@@ -648,14 +650,14 @@ export class Sim {
     if (this.auth) this.thunder(dt);
     if (this.phase === 'day') {
       if (this.auth) this.weatherReport();
-      const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
+      const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock * this.rate;
       if (this.auth && was > dim && this.phaseT <= dim) for (const p of this.players.values()) this.emit({ t: 'msg', p: p.id, text: 'Your flashlight (F) helps you see, but it shows them where you are' });
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
       if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'They are far stronger in the dark. Get inside, keep quiet, lights off'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();
       return;
     }
-    this.phaseT -= dt * this.dev.clock;
+    this.phaseT -= dt * this.dev.clock * this.rate;
     if (this.phaseT <= 0) this.startDay();
   }
 

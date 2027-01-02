@@ -179,7 +179,7 @@ export class Room {
   private box = (id: number): WireBox => { const c = this.sim!.containers[id]; return { id, s: c.gone ? 2 : c.searched ? 1 : 0, i: c.searched && !c.gone ? c.items.map(packItem) : undefined, n: id >= this.base && !this.sim!.worldBox(id) ? [c.kind, c.x, c.z, c.yaw] : undefined }; };
   private head(): Head {
     const s = this.sim!;
-    return { day: s.day, night: s.phase === 'night', T: s.phaseT, kills: s.kills, dev: { ...s.dev }, over: s.over,
+    return { rate: s.rate, day: s.day, night: s.phase === 'night', T: s.phaseT, kills: s.kills, dev: { ...s.dev }, over: s.over,
       drop: s.drop, mark: s.dropMark, alarm: s.cars.filter(c => c.alarm > 0).map(c => c.id), tanks: [...s.tapped].map(i => [i, s.tanks[i].left] as [number, number]), blown: [...s.wrecks.blown], hot: [...s.wrecks.hot], call: s.call };
   }
   /** Collect what changed in the world and put it in everyone's outbox. */

@@ -3,7 +3,12 @@ import { ATTACH, weapon, type AmmoId, type AttId, type BigMag, type GunId, type 
 import { Rng } from './rng.ts';
 
 export type ItemId = AmmoId | BigMag | AttId | 'splint' | 'pills' | 'bandage' | 'medkit' | 'frag' | 'plank' | 'vest1' | 'vest2' | 'pack1' | 'pack2' | 'pack3' | 'gun'
-  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov' | 'battery' | 'tire' | 'keys';
+  | 'nails' | 'scrap' | 'cloth' | 'plate' | 'benchkit' | 'sandbag' | 'wire' | 'spikes' | 'cans' | 'fuel' | 'generator' | 'flood' | 'rope' | 'knife' | 'machete' | 'bat' | 'axe' | 'bottle' | 'molotov' | 'battery' | 'tire' | 'keys'
+  // things for the base: furniture that holds things (StoreKind), then the rest (builds.ts)
+  | StoreKind | 'barrier' | 'hesco' | 'toolwall' | 'machines' | 'stretcher' | 'hammock' | 'bed' | 'heater' | 'lamp' | 'radioset' | 'muffler';
+/** Storage you build yourself. Each is an item to carry, a thing to place and a kind of container, all by the same name. */
+export const STORE_KINDS = ['closet', 'shelving', 'gunrack', 'ammochest', 'medchest'] as const;
+export type StoreKind = typeof STORE_KINDS[number];
 /** mag: rounds in the inserted magazine (null = none) or in the tube. */
 export interface Gun {
   def: WeaponDef; mag: number | null; chamber: boolean; mode: number;
@@ -60,6 +65,12 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   tire: { name: 'Car tire', kg: 6, stack: 1, kind: 'mat' },
   keys: { name: "Caretaker's keys", kg: 0.2, stack: 1, kind: 'gear' },
   rope: { name: 'Rope', kg: 1, stack: 3, kind: 'build' },
+  closet: { name: 'Closet', kg: 6, stack: 1, kind: 'build' }, shelving: { name: 'Shelves', kg: 4, stack: 1, kind: 'build' }, gunrack: { name: 'Gun rack', kg: 6, stack: 1, kind: 'build' },
+  ammochest: { name: 'Ammo chest', kg: 5, stack: 1, kind: 'build' }, medchest: { name: 'Medical cabinet', kg: 4, stack: 1, kind: 'build' },
+  barrier: { name: 'Timber barrier', kg: 4, stack: 3, kind: 'build' }, hesco: { name: 'Earth-filled wall', kg: 5, stack: 2, kind: 'build' },
+  toolwall: { name: 'Tool wall', kg: 6, stack: 1, kind: 'build' }, machines: { name: 'Machine shop', kg: 12, stack: 1, kind: 'build' },
+  stretcher: { name: 'Operating stretcher', kg: 7, stack: 1, kind: 'build' }, hammock: { name: 'Hammock', kg: 2, stack: 1, kind: 'build' }, bed: { name: 'Bed', kg: 8, stack: 1, kind: 'build' },
+  heater: { name: 'Wood stove', kg: 7, stack: 1, kind: 'build' }, lamp: { name: 'Lamp', kg: 1.5, stack: 2, kind: 'build' }, radioset: { name: 'Radio set', kg: 6, stack: 1, kind: 'build' }, muffler: { name: 'Generator housing', kg: 6, stack: 1, kind: 'build' },
   knife: { name: 'Kitchen knife', kg: 0.3, stack: 1, kind: 'tool' },
   machete: { name: 'Machete', kg: 0.9, stack: 1, kind: 'tool' },
   bat: { name: 'Baseball bat', kg: 1, stack: 1, kind: 'tool' },
@@ -154,7 +165,7 @@ export function consume(inv: Item[], id: ItemId, n = 1): boolean {
 }
 
 // --- loot ---
-export type ContainerKind = 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench' | 'trunk' | 'body'
+export type ContainerKind = StoreKind | 'cabinet' | 'cupboard' | 'dresser' | 'wardrobe' | 'fridge' | 'medcab' | 'locker' | 'toolbox' | 'goods' | 'gunlocker' | 'ammobox' | 'duffel' | 'crate' | 'airdrop' | 'bag' | 'bench' | 'trunk' | 'body'
   | 'nightstand' | 'desk' | 'bookcase' | 'tvstand' | 'filing' | 'stove' | 'sink' | 'washer' | 'bin' | 'register' | 'cooler' | 'vending' | 'mailbox' | 'medcart' | 'medshelf' | 'postboxes' | 'backpack' | 'reliefbox' | 'gearrack' | 'hatch' | 'clothesrack' | 'display' | 'toolshelf' | 'sportrack';
 /** h: half extents. time: seconds to search. */
 export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, number, number]; time: number }> = {
@@ -167,6 +178,8 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
   crate: { name: 'Crate', h: [0.45, 0.4, 0.38], time: 1.2 }, airdrop: { name: 'Airdrop', h: [0.9, 0.6, 0.6], time: 2.2 }, bag: { name: 'Dropped gear', h: [0.38, 0.17, 0.2], time: 0.5 },
   trunk: { name: 'Trunk', h: [0.6, 0.3, 0.4], time: 0.9 }, body: { name: 'Body', h: [0.24, 0.13, 0.8], time: 1.1 },
   bench: { name: 'Workbench', h: [0.72, 0.45, 0.34], time: 0.5 },
+  closet: { name: 'Closet', h: [0.48, 0.95, 0.24], time: 0.4 }, shelving: { name: 'Shelves', h: [0.72, 0.85, 0.22], time: 0.4 }, gunrack: { name: 'Gun rack', h: [0.72, 0.8, 0.2], time: 0.4 },
+  ammochest: { name: 'Ammo chest', h: [0.46, 0.3, 0.23], time: 0.4 }, medchest: { name: 'Medical cabinet', h: [0.45, 0.75, 0.2], time: 0.4 },
   nightstand: { name: 'Nightstand', h: [0.23, 0.28, 0.2], time: 0.5 }, desk: { name: 'Desk', h: [0.65, 0.38, 0.33], time: 0.9 }, bookcase: { name: 'Bookcase', h: [0.45, 0.9, 0.17], time: 1 },
   tvstand: { name: 'TV stand', h: [0.6, 0.26, 0.21], time: 0.7 }, filing: { name: 'Filing cabinet', h: [0.23, 0.64, 0.28], time: 1 }, stove: { name: 'Stove', h: [0.3, 0.44, 0.29], time: 0.7 },
   sink: { name: 'Kitchen sink', h: [0.45, 0.44, 0.28], time: 0.7 }, washer: { name: 'Washing machine', h: [0.3, 0.43, 0.29], time: 0.7 }, bin: { name: 'Trash can', h: [0.18, 0.3, 0.18], time: 0.7 },
@@ -180,7 +193,7 @@ export const CONTAINERS: Record<ContainerKind, { name: string; h: [number, numbe
 };
 type Roll = [what: ItemId | `gun:${GunId}`, weight: number, min?: number, max?: number];
 const HOME: Roll[] = [['bandage', 10, 1, 2], ['pistolMag', 9], ['shells', 6, 2, 6], ['plank', 9, 3, 6], ['r308', 3, 2, 5], ['pack1', 4], ['smgMag', 1], ['nails', 4, 6, 14], ['cloth', 5, 1, 3], ['scrap', 2, 1, 2], ['bottle', 6, 1, 2], ['knife', 2]];
-const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench'>, { empty: number; rolls: [number, number]; t: Roll[] }> = {
+const TABLES: Record<Exclude<ContainerKind, 'airdrop' | 'bag' | 'bench' | StoreKind>, { empty: number; rolls: [number, number]; t: Roll[] }> = {
   cabinet: { empty: 0.3, rolls: [1, 2], t: HOME },
   cupboard: { empty: 0.35, rolls: [1, 2], t: [['bandage', 8, 1, 2], ['plank', 10, 3, 6], ['pistolMag', 5], ['shells', 4, 2, 5], ['scrap', 4, 1, 3], ['nails', 3, 5, 10]] },
   dresser: { empty: 0.3, rolls: [1, 2], t: [...HOME, ['gun:pistol', 1.5], ['vest1', 1]] },
@@ -243,7 +256,7 @@ export function rollLoot(r: Rng, kind: ContainerKind): Item[] {
     return out;
   }
   if (kind === 'bag' || kind === 'bench') return out;
-  const t = TABLES[kind];
+  const t = TABLES[kind as keyof typeof TABLES]; if (!t) return out; // storage people build starts empty
   if (r.next() < t.empty) return out;
   for (let i = t.rolls[0] + r.int(t.rolls[1] - t.rolls[0] + 1); i > 0; i--) add(roll(r, t.t));
   return out;

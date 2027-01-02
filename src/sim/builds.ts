@@ -2,15 +2,17 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import { CELL, GROUPS, isBig } from './config.ts';
-import { consume, countOf, makeItem, stash, type ContainerKind, type Item, type ItemId } from './items.ts';
+import { consume, countOf, makeItem, stash, type StoreKind, type ContainerKind, type Item, type ItemId } from './items.ts';
 import { bit, P } from './rig.ts';
 import type { Container, PropKind, Sim } from './sim.ts';
 import { flat, level, STOREY } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 import { damageZombie, type Zombie } from './zombies.ts';
 
-export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood' | 'rope';
-export type PlaceKind = BuildKind | 'benchkit';
+export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood' | 'rope'
+  | 'barrier' | 'hesco' | 'toolwall' | 'machines' | 'stretcher' | 'hammock' | 'bed' | 'heater' | 'lamp' | 'radioset' | 'muffler';
+/** benchkit and the storage furniture become containers when put down; the rest become a Built. */
+export type PlaceKind = BuildKind | 'benchkit' | StoreKind;
 export type Bill = Partial<Record<ItemId, number>>;
 /** wear runs from 0 (sound) to 3 (nearly gone): all that co-op clients are told. turn: 0 along x, 1 along z; for a floodlight, eighths of a circle; for a rope, which way it hangs (floors.ts).
  *  on, fuel: generators only, fuel in seconds of running. */
@@ -19,7 +21,7 @@ export type WireBuilt = [id: number, kind: BuildKind, x: number, z: number, turn
 
 export const BASE_R = 18;  // defences go up within this many metres of a workbench
 export const REACH = 3.2;
-export const MAX_BUILDS = 150;
+export const MAX_BUILDS = 400;
 /** One can runs a generator for `can` seconds; its tank holds `tank`. `noise`: how far off it is heard, outdoors and in. */
 export const POWER = { can: 80, tank: 240, cable: 14, lamps: 4, apart: 30, noise: [42, 26] };
 /** A floodlight's cone: half-angle in radians, reach, height of the lamp, and how far it is tipped down. */
@@ -30,7 +32,7 @@ export const tipOf = (storey: number) => storey ? Math.atan((FLOOD.y + storey * 
 export const turnsOf = (k: PlaceKind) => k === 'flood' ? 8 : k === 'rope' ? 1 : 2;
 export const yawOf = (k: PlaceKind, turn: number) => k === 'flood' ? turn * Math.PI / 4 : k === 'rope' ? [Math.PI / 2, -Math.PI / 2, 0, Math.PI][turn] : turn ? Math.PI / 2 : 0;
 /** Half the height of things that stand in the way. */
-const SOLID: Partial<Record<PlaceKind, number>> = { sandbag: 0.48, generator: 0.36 };
+const SOLID: Partial<Record<PlaceKind, number>> = { sandbag: 0.48, generator: 0.36, barrier: 0.55, hesco: 0.65, toolwall: 0.9, machines: 0.5, stretcher: 0.4, bed: 0.25, heater: 0.45, radioset: 0.45, muffler: 0.4 };
 /** w, d: size in grid cells. time: seconds to put up. fix: what a repair costs. slow: walking speed while in it. */
 export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time: number; fix: ItemId; slow: number }> = {
   benchkit: { w: 3, d: 2, hp: 1, time: 1.5, fix: 'plank', slow: 1 },
@@ -41,22 +43,48 @@ export const BUILDS: Record<PlaceKind, { w: number; d: number; hp: number; time:
   generator: { w: 2, d: 1, hp: 800, time: 1.8, fix: 'scrap', slow: 1 },
   flood: { w: 1, d: 1, hp: 240, time: 1.2, fix: 'scrap', slow: 1 },
   rope: { w: 1, d: 1, hp: 60, time: 1.4, fix: 'cloth', slow: 1 },
+  barrier: { w: 4, d: 1, hp: 2000, time: 1.8, fix: 'plank', slow: 1 }, hesco: { w: 3, d: 2, hp: 5200, time: 2.4, fix: 'scrap', slow: 1 },
+  toolwall: { w: 3, d: 1, hp: 300, time: 2, fix: 'plank', slow: 1 }, machines: { w: 3, d: 2, hp: 700, time: 3, fix: 'scrap', slow: 1 },
+  stretcher: { w: 2, d: 4, hp: 260, time: 2, fix: 'scrap', slow: 1 }, hammock: { w: 2, d: 4, hp: 90, time: 1.6, fix: 'cloth', slow: 0.7 }, bed: { w: 2, d: 4, hp: 260, time: 2.2, fix: 'plank', slow: 1 },
+  heater: { w: 1, d: 1, hp: 400, time: 1.6, fix: 'scrap', slow: 1 }, lamp: { w: 1, d: 1, hp: 40, time: 0.8, fix: 'scrap', slow: 1 }, radioset: { w: 2, d: 1, hp: 120, time: 1.6, fix: 'scrap', slow: 1 }, muffler: { w: 3, d: 1, hp: 500, time: 1.6, fix: 'scrap', slow: 1 },
+  closet: { w: 2, d: 1, hp: 320, time: 1.8, fix: 'plank', slow: 1 }, shelving: { w: 3, d: 1, hp: 220, time: 1.6, fix: 'plank', slow: 1 }, gunrack: { w: 3, d: 1, hp: 360, time: 1.8, fix: 'scrap', slow: 1 }, ammochest: { w: 2, d: 1, hp: 420, time: 1.4, fix: 'scrap', slow: 1 }, medchest: { w: 2, d: 1, hp: 240, time: 1.4, fix: 'scrap', slow: 1 },
 };
 export const isPlaceable = (id: ItemId): id is PlaceKind => id in BUILDS;
 
-export const RECIPES: { id: ItemId; n: number; cost: Bill; bench: boolean; note: string }[] = [
-  { id: 'benchkit', n: 1, cost: { plank: 4, nails: 8 }, bench: false, note: 'Put it in a house to make that your base' },
-  { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, note: 'Stops bleeding' },
-  { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, note: 'Fixes a broken arm or leg' },
-  { id: 'molotov', n: 2, cost: { bottle: 2, cloth: 1, fuel: 1 }, bench: false, note: 'Sets the ground and anything wooden alight' },
-  { id: 'rope', n: 1, cost: { cloth: 4 }, bench: false, note: 'Tie it at an upstairs window or ledge and climb down' },
-  { id: 'plate', n: 1, cost: { scrap: 3, nails: 2 }, bench: true, note: 'Bolts over planks, far stronger' },
-  { id: 'sandbag', n: 1, cost: { cloth: 3 }, bench: true, note: 'Cover to shoot over' },
-  { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, note: 'Slows them to a crawl' },
-  { id: 'spikes', n: 1, cost: { plank: 2, nails: 10 }, bench: true, note: 'Tears up legs, wears out' },
-  { id: 'cans', n: 1, cost: { scrap: 1, cloth: 1 }, bench: true, note: 'Rattles when they cross it' },
-  { id: 'generator', n: 1, cost: { scrap: 12, nails: 10 }, bench: true, note: 'Runs 4 floodlights. Loud, needs fuel' },
-  { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, note: 'Lights up the ground, needs power' },
+/** How the build menu is sorted. */
+export type BuildGroup = 'supplies' | 'workshop' | 'defence' | 'storage' | 'medical' | 'power' | 'comfort';
+export const GROUPS_OF: [BuildGroup, string][] = [['supplies', 'Supplies'], ['workshop', 'Workshop'], ['defence', 'Defences'], ['storage', 'Storage'], ['medical', 'Medical'], ['power', 'Power'], ['comfort', 'Rest and comfort']];
+/** tier: how good the workshop must be (base.ts tierAt): 1 a workbench, 2 with a tool wall, 3 with a machine shop as well. */
+export interface Recipe { id: ItemId; n: number; cost: Bill; bench: boolean; note: string; group: BuildGroup; tier?: 2 | 3 }
+export const RECIPES: Recipe[] = [
+  { id: 'benchkit', n: 1, cost: { plank: 4, nails: 8 }, bench: false, group: 'workshop', note: 'Put it in a house to make that your base' },
+  { id: 'bandage', n: 1, cost: { cloth: 2 }, bench: false, group: 'medical', note: 'Stops bleeding' },
+  { id: 'splint', n: 1, cost: { plank: 1, cloth: 2 }, bench: false, group: 'medical', note: 'Fixes a broken arm or leg' },
+  { id: 'molotov', n: 2, cost: { bottle: 2, cloth: 1, fuel: 1 }, bench: false, group: 'supplies', note: 'Sets the ground and anything wooden alight' },
+  { id: 'rope', n: 1, cost: { cloth: 4 }, bench: false, group: 'supplies', note: 'Tie it at an upstairs window or ledge and climb down' },
+  { id: 'plate', n: 1, cost: { scrap: 3, nails: 2 }, bench: true, group: 'supplies', note: 'Bolts over planks, far stronger' },
+  { id: 'sandbag', n: 1, cost: { cloth: 3 }, bench: true, group: 'defence', note: 'Cover to shoot over' },
+  { id: 'wire', n: 1, cost: { scrap: 3 }, bench: true, group: 'defence', note: 'Slows them to a crawl' },
+  { id: 'spikes', n: 1, cost: { plank: 2, nails: 10 }, bench: true, group: 'defence', note: 'Tears up legs, wears out' },
+  { id: 'cans', n: 1, cost: { scrap: 1, cloth: 1 }, bench: true, group: 'defence', note: 'Rattles when they cross it' },
+  { id: 'generator', n: 1, cost: { scrap: 12, nails: 10 }, bench: true, group: 'power', note: 'Runs 4 floodlights. Loud, needs fuel' },
+  { id: 'flood', n: 1, cost: { scrap: 4, nails: 2 }, bench: true, group: 'power', note: 'Lights up the ground, needs power' },
+  { id: 'toolwall', n: 1, cost: { plank: 4, scrap: 4, nails: 12 }, bench: true, group: 'workshop', note: 'Near the bench it makes this a workshop: better things to build' },
+  { id: 'machines', n: 1, cost: { scrap: 14, plate: 2, battery: 1 }, bench: true, group: 'workshop', tier: 2, note: 'With a tool wall: the best there is to build' },
+  { id: 'barrier', n: 1, cost: { plank: 4, nails: 12 }, bench: true, group: 'defence', tier: 2, note: 'Longer and tougher than sandbags' },
+  { id: 'hesco', n: 1, cost: { scrap: 6, cloth: 4 }, bench: true, group: 'defence', tier: 3, note: 'Takes a brute a long while' },
+  { id: 'shelving', n: 1, cost: { plank: 3, scrap: 1, nails: 6 }, bench: true, group: 'storage', note: 'Room for materials' },
+  { id: 'closet', n: 1, cost: { plank: 6, nails: 10 }, bench: true, group: 'storage', note: 'Holds a lot of anything' },
+  { id: 'gunrack', n: 1, cost: { plank: 4, scrap: 3, nails: 8 }, bench: true, group: 'storage', tier: 2, note: 'Keeps guns, and the loadouts you save' },
+  { id: 'ammochest', n: 1, cost: { plank: 2, scrap: 4 }, bench: true, group: 'storage', tier: 2, note: 'Ammo and things to throw' },
+  { id: 'medchest', n: 1, cost: { scrap: 4, cloth: 2 }, bench: true, group: 'medical', note: 'Keeps medicine where the stretcher can use it' },
+  { id: 'stretcher', n: 1, cost: { scrap: 5, cloth: 4 }, bench: true, group: 'medical', tier: 2, note: 'Surgery: sets every injury right' },
+  { id: 'muffler', n: 1, cost: { scrap: 6, cloth: 2 }, bench: true, group: 'power', tier: 3, note: 'Beside a generator: far quieter' },
+  { id: 'lamp', n: 1, cost: { scrap: 3 }, bench: true, group: 'power', tier: 2, note: 'Light indoors, needs power' },
+  { id: 'hammock', n: 1, cost: { cloth: 6, plank: 1 }, bench: true, group: 'comfort', note: 'Somewhere to sleep' },
+  { id: 'bed', n: 1, cost: { plank: 5, cloth: 6, nails: 10 }, bench: true, group: 'comfort', tier: 2, note: 'Better sleep than a hammock' },
+  { id: 'heater', n: 1, cost: { scrap: 5, nails: 4 }, bench: true, group: 'comfort', tier: 2, note: 'Warm and dry: you sleep better' },
+  { id: 'radioset', n: 1, cost: { scrap: 6, battery: 1 }, bench: true, group: 'comfort', tier: 3, note: 'Hear the forecast at home' },
 ];
 export const WALL_COST: Bill = { plank: 2, nails: 4 };
 /** Barricading a staircase, and building a broken one again. */
@@ -69,6 +97,7 @@ export const FROM_PROPS: Record<PropKind, Bill> = {
   schooldesk: { plank: 1, scrap: 1 }, blackboard: { plank: 3, nails: 2 }, lockers: { scrap: 4 }, lunchtable: { plank: 4, nails: 4 }, campcot: { cloth: 2, scrap: 1 }, bleacher: { plank: 6, nails: 8 }, hoop: { scrap: 4 }, hoserack: { cloth: 4, scrap: 2 }, trolley: { scrap: 2 }, planter: { scrap: 1 }, mallbench: { plank: 3, nails: 2 }, kiosk: { plank: 4, nails: 4, scrap: 1 }, mannequin: { cloth: 1 }, arcade: { plank: 2, scrap: 3 }, treadmill: { scrap: 4 }, screen: { cloth: 6, plank: 2 },
 };
 const FROM_BOXES: Partial<Record<ContainerKind, Bill>> = {
+  closet: { plank: 5, nails: 6 }, shelving: { plank: 2, scrap: 1, nails: 3 }, gunrack: { plank: 3, scrap: 2, nails: 4 }, ammochest: { plank: 1, scrap: 3 }, medchest: { scrap: 3, cloth: 1 },
   cabinet: { plank: 3, nails: 5 }, cupboard: { plank: 3, nails: 5 }, dresser: { plank: 3, nails: 5 }, wardrobe: { plank: 5, nails: 6 }, crate: { plank: 3, nails: 4 },
   fridge: { scrap: 4 }, medcab: { scrap: 2 }, locker: { scrap: 3 }, toolbox: { scrap: 3, nails: 6 }, goods: { scrap: 3 }, gunlocker: { scrap: 5 }, ammobox: { scrap: 2 },
   duffel: { cloth: 2 }, airdrop: { scrap: 5, cloth: 3 }, bench: { plank: 4, nails: 4 },
