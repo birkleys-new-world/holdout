@@ -6,6 +6,7 @@ import type { Sim } from '../sim/sim.ts';
 import { opt } from '../settings.ts';
 import { badge, type Icon } from './mapicons.ts';
 import { TEAM } from './team.ts';
+import { cardsNow, questMarks } from './questlog.ts';
 
 const W = 460, H = 50, /** how much of the horizon fits on it */ SPAN = Math.PI * 1.1, NAMES = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], TAU = Math.PI * 2;
 const wrap = (a: number) => a - TAU * Math.round(a / TAU);
@@ -26,6 +27,7 @@ export class Compass {
     for (const m of sim.atlas.marks) add(m, m.kind, TEAM[m.p]?.ink, m.kind === 'home');
     if (sim.dropMark && !sim.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === sim.dropMark!.x)) add(sim.dropMark, 'drop');
     if (sim.missions.cur) add(sim.missions.goal(sim.missions.cur), 'mission', undefined, true);
+    for (const m of questMarks(cardsNow(sim))) add(m, m.main ? 'mainquest' : 'sidequest', undefined, m.main); // the main one waits at the end of the strip
     if (lost(sim).length && sim.radios.length) add(sim.radios.reduce((a, b) => Math.hypot(b.x - px, b.z - p.z) < Math.hypot(a.x - px, a.z - p.z) ? b : a), 'radio');
     for (const q of sim.players.values()) if (q !== p && q.alive && !q.away) add(q, undefined, TEAM[q.id]?.ink);
     // Far ones first, so the nearest lie on top. Home waits at the end of the strip when it is behind you.
