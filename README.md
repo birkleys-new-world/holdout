@@ -86,6 +86,19 @@ Settings and keys live in `src/settings.ts`. Add a line to `SETTINGS` and read i
 
 Keep game rules out of `view/`, and put world changes behind `sim.auth`: in co-op only the server decides them.
 
+## The base, and sleep
+
+Put a workbench down indoors, then furniture round it. The build menu (Tab, then Build) sorts everything by what it is for and shows what is still locked.
+
+- **Workshop:** the bench is level 1, a tool wall near it makes level 2, a machine shop as well makes level 3.
+- **Storage:** shelves, closets, a gun rack, an ammo chest and a medical cabinet hold far more than furniture you find. Everything has a weight limit. Crafting at the bench pays from your pack and then all of them. **Put everything away** sorts what you aren't keeping into the right places. Built storage can be smashed; what was in it spills out.
+- **Loadouts:** at a gun rack, **Save** what you are carrying in one of three slots. **Wear** swaps to it in one click and says what is missing.
+- **Surgery:** hold E at the operating stretcher, for yourself or a friend beside it. It takes a bandage or 2 cloth and sets every injury right.
+- **Sleep:** after a long while awake you slow down and your aim wanders. Hold E at a hammock or bed; it tells you the ways in first. Any key gets you up. Time runs faster while you sleep, until something dangerous is near, and the dead nearby can find you. Noise wakes you. A full night leaves you with a steadier hand.
+- Also: timber and earth-filled walls, a lamp, a wood stove, a radio set for the forecast, and a housing that quietens the generator.
+
+The rules are in `src/sim/base.ts` and `src/sim/sleep.ts`, the numbers (`STORE`, `SURGERY`, `SLEEP`) in `src/sim/config.ts`, the furniture models in `src/view/basegeo.ts` (`node tools/basesheet.ts out.png` draws them all).
+
 ## Water and wildlife
 
 Rivers and lakes can be waded, never swum, and nobody drowns. The deeper it is, the slower players and zombies move; you can't sprint or lie down out in the middle. Splashing is heard further than footsteps (creep or walk slowly to keep it down; rain covers some of it), water puts out fire and hides the smell of blood, and roads over rivers stay dry. Numbers are in `WADE` in `src/sim/water.ts`.
