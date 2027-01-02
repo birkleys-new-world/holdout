@@ -1,5 +1,6 @@
 // Recorded sounds (CC0: the Free Firearm Sound Library and packs from OpenGameArt), with a few still synthesised.
 // Positional: volume, pan and muffling come from where it happened.
+import { SHOTS } from './gunsounds.ts';
 import { weapon, type GunId } from '../sim/config.ts';
 import { flat, level, onto, STOREY } from '../sim/levels.ts';
 import { opt } from '../settings.ts';
@@ -19,12 +20,6 @@ const GROUP = new Map(Object.entries(GROUPS).flatMap(([g, l]) => l.split(' ').ma
 /** Which volume slider an event goes by. */
 const groupOf = (e: SimEvent): Group => GROUP.get(e.t === 'sound' ? e.id : e.t) ?? 'world';
 interface Out { node: AudioNode; t: number; far: number }
-
-/** The guns without recordings of their own borrow the nearest one, pitched to size. */
-export const SHOTS: Record<string, [sample: string, rate: number]> = {
-  ak: ['carbine', 0.86], lmg: ['carbine', 0.94], dbl: ['shotgun', 0.9], revolver: ['pistol', 0.74], sawn: ['shotgun', 0.8], mosin: ['rifle', 0.9], obrez: ['rifle', 0.78], svt: ['rifle', 1.1],
-  saiga9: ['smg', 0.88], saiga: ['carbine', 0.8], auto12: ['shotgun', 1.08], aksu: ['carbine', 1.14], ak12: ['carbine', 1.03], rpk: ['carbine', 0.97], svd: ['rifle', 0.96], vss: ['smg', 0.8],
-};
 
 export class Audio {
   ctx: AudioContext | null = null; master!: GainNode; verb!: ConvolverNode; noise!: AudioBuffer;
