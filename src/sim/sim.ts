@@ -96,7 +96,7 @@ export interface Nade { id: number; body: RAPIER.RigidBody; fuse: number; owner:
 export interface Ground { id: number; item: Item; x: number; z: number; yaw: number; auto: number }
 /** Somewhere to siphon fuel from: a car or a pump. h: half its size. left: cans still in it. */
 export interface Tank { id: number; x: number; z: number; yaw: number; h: [number, number]; car: boolean; left: number; /** which car */ ref: number }
-export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
+export interface Container { id: number; kind: ContainerKind; x: number; z: number; yaw: number; items: Item[]; searched: boolean; /** broken up for materials */ gone?: boolean; /** built storage: what is left of it, once something has hit it */ hp?: number; /** client stand-in for a box the server made before a map tile; replaced when its details arrive */ pad?: boolean }
 export interface Airdrop { x: number; z: number; y: number; t: number; yaw: number }
 
 export type Tag =

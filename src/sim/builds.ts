@@ -8,6 +8,8 @@ import type { Container, PropKind, Sim } from './sim.ts';
 import { flat, level, STOREY } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 import { damageZombie, type Zombie } from './zombies.ts';
+import { blastStores, crushStores, isStore, storesAt, store, whyNotCraft } from './base.ts';
+import type { Player } from './player.ts';
 
 export type BuildKind = 'sandbag' | 'wire' | 'spikes' | 'cans' | 'generator' | 'flood' | 'rope'
   | 'barrier' | 'hesco' | 'toolwall' | 'machines' | 'stretcher' | 'hammock' | 'bed' | 'heater' | 'lamp' | 'radioset' | 'muffler';
@@ -23,7 +25,7 @@ export const BASE_R = 18;  // defences go up within this many metres of a workbe
 export const REACH = 3.2;
 export const MAX_BUILDS = 400;
 /** One can runs a generator for `can` seconds; its tank holds `tank`. `noise`: how far off it is heard, outdoors and in. */
-export const POWER = { can: 80, tank: 240, cable: 14, lamps: 4, apart: 30, noise: [42, 26] };
+export const POWER = { can: 80, tank: 240, cable: 14, lamps: 4, apart: 30, noise: [42, 26], /** a generator housing this close makes it this much quieter */ muffle: [2.5, 0.35] };
 /** A floodlight's cone: half-angle in radians, reach, height of the lamp, and how far it is tipped down. */
 export const FLOOD = { angle: 0.7, range: 27, y: 2.02, tip: 0.3, sight: 1.2 };
 /** How many ways round a thing can be put down. */
@@ -118,12 +120,12 @@ export function pay(lists: Item[][], b: Bill) {
 const nearBench = (sim: Sim, x: number, z: number, r: number, any = false) => { /* any: whatever storey it is on */ let best: Container | null = null, bd = r; for (const c of sim.containers) if (c.kind === 'bench' && !c.gone) { const d = Math.hypot(any ? flat(c.x) - flat(x) : c.x - x, c.z - z); if (d < bd) { bd = d; best = c; } } return best; };
 /** The workbench you are standing at. */
 export const benchAt = (sim: Sim, p: { x: number; z: number }) => nearBench(sim, p.x, p.z, 2.6);
-export function craft(sim: Sim, p: { x: number; z: number; inv: Item[] }, id: ItemId, keep: (it: Item) => boolean): string | null {
-  const r = RECIPES.find(q => q.id === id), bench = benchAt(sim, p); if (!r) return 'You can’t make that';
-  if (r.bench && !bench) return 'You need a workbench for that';
-  if (!pay(bench ? [p.inv, bench.items] : [p.inv], r.cost)) return 'Not enough materials';
-  const it = makeItem(id, r.n); if (!keep(it)) { if (bench) stash(bench.items, it); else sim.dropItem(it, p.x, p.z); }
-  if (bench) sim.touched.add(bench.id);
+export function craft(sim: Sim, p: Player, id: ItemId, keep: (it: Item) => boolean): string | null {
+  const no = whyNotCraft(sim, p, id); if (no) return no;
+  const r = RECIPES.find(q => q.id === id)!, stores = benchAt(sim, p) ? storesAt(sim, p) : [];
+  pay([p.inv, ...stores.map(c => c.items)], r.cost);
+  const it = makeItem(id, r.n); if (!keep(it) && !stores.some(c => store(c, it))) sim.dropItem(it, p.x, p.z); // too heavy: into a store, else the floor
+  for (const c of stores) sim.touched.add(c.id);
   return null;
 }
 
@@ -135,14 +137,14 @@ export function footprint(kind: PlaceKind, x: number, z: number, turn: number) {
   return { x: cx, z: cz, cells, hx: w * CELL / 2, hz: d * CELL / 2 };
 }
 /** Why this can't go here, or null if it can. The screen and the server both ask. */
-export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x: number, z: number, turn: number): string | null {
+export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x: number, z: number, turn: number, /** the dev buttons put things down from across the house */ far = false): string | null {
   if (kind === 'rope') {
     const l = sim.floors.ledge(p.x, p.z, x - p.x, z - p.z); if (!l) return level(p.x) ? 'Stand at a window or an edge with clear ground below' : 'Ropes go upstairs, at a window or a ledge';
     if (sim.builds.at.has(l.c)) return 'Something is already built there'; return null;
   }
-  const f = footprint(kind, x, z, turn), solid = !!SOLID[kind] || kind === 'benchkit';
+  const f = footprint(kind, x, z, turn), box = kind === 'benchkit' || isStore(kind), solid = !!SOLID[kind] || box;
   const gap = (q: { x: number; z: number }) => Math.hypot(Math.max(0, Math.abs(q.x - f.x) - f.hx), Math.max(0, Math.abs(q.z - f.z) - f.hz));
-  if (gap(p) > REACH) return 'Too far away';
+  if (!far && gap(p) > REACH) return 'Too far away';
   if (kind !== 'benchkit' && !nearBench(sim, f.x, f.z, BASE_R, true)) return 'Too far from a workbench';
   for (const c of f.cells) {
     if (sim.builds.at.has(c)) return 'Something is already built there';
@@ -150,11 +152,11 @@ export function whyNot(sim: Sim, p: { x: number; z: number }, kind: PlaceKind, x
   }
   if (kind === 'benchkit') {
     if (![-1, 1].every(a => [-1, 1].every(b => { const u = f.x + a * (f.hx - 0.1), v = f.z + b * (f.hz - 0.1); return sim.indoors(u, v) || (level(u) > 0 && !!sim.floors.tallAt(u, v) && sim.floors.floorAt(u, v)); }))) return 'A workbench goes inside a building or on its roof';
-    for (const d of sim.st.doors) if (d.alive && Math.abs(d.hx - f.x) < 4 && Math.abs(d.hz - f.z) < 4) { const k = d.cells.length * CELL / 2; if (gap({ x: d.hx + (d.axis === 'x' ? k : 0), z: d.hz + (d.axis === 'z' ? k : 0) }) < 0.8) return 'Keep the doorway clear'; }
   }
+  if (box || far) for (const d of sim.st.doors) if (d.alive && Math.abs(d.hx - f.x) < 4 && Math.abs(d.hz - f.z) < 4) { const k = d.cells.length * CELL / 2; if (gap({ x: d.hx + (d.axis === 'x' ? k : 0), z: d.hz + (d.axis === 'z' ? k : 0) }) < 0.8) return 'Keep the doorway clear'; }
   if (kind === 'flood' && sim.indoors(f.x, f.z)) return 'Floodlights go outside';
   if (kind === 'generator') for (const b of sim.builds.list.values()) if (b.kind === 'generator' && Math.hypot(flat(b.x) - flat(f.x), b.z - f.z) < POWER.apart) return 'There is already a generator here';
-  if (!sim.canSee(p.x, 1.2, p.z, f.x, 1.2, f.z)) return 'You can’t reach through that';
+  if (!far && !sim.canSee(p.x, 1.2, p.z, f.x, 1.2, f.z)) return 'You can’t reach through that';
   if (solid) {
     for (const q of sim.players.values()) if (q.alive && gap(q) < 0.28) return q === p ? 'Too close: aim a little further away' : 'Someone is standing there';
     for (const q of sim.zombies) if (gap(q) < 0.25) return 'Someone is standing there';
@@ -221,12 +223,17 @@ export class Builds {
   update(dt: number) {
     const { sim } = this;
     for (const g of this.list.values()) if (g.on) {
-      const was = Math.ceil(g.fuel / 10); g.fuel = Math.max(0, g.fuel - dt); if (Math.ceil(g.fuel / 10) !== was) this.moved.set(g.id, g);
+      const was = Math.ceil(g.fuel / 10); g.fuel = Math.max(0, g.fuel - dt * sim.rate); if (Math.ceil(g.fuel / 10) !== was) this.moved.set(g.id, g);
       if (g.fuel <= 0) { this.switch(g, false); for (const p of sim.players.values()) if (Math.hypot(p.x - g.x, p.z - g.z) < 40) sim.emit({ t: 'msg', p: p.id, text: 'The generator has run dry' }); continue; }
       // Steady, so it never drowns out a gunshot somewhere else.
-      const n = sim.noiseAt; if ((sim.tick + g.id) % 60 === 0 && (!n || Math.hypot(n.x - g.x, n.z - g.z) < 3)) sim.noise(g.x, g.z, POWER.noise[+sim.indoors(g.x, g.z)]);
+      const n = sim.noiseAt; if ((sim.tick + g.id) % 60 === 0 && (!n || Math.hypot(n.x - g.x, n.z - g.z) < 3)) sim.noise(g.x, g.z, POWER.noise[+sim.indoors(g.x, g.z)] * (this.muffled(g) ? POWER.muffle[1] : 1));
     }
+    if (sim.auth && sim.tick % 30 === 0) crushStores(sim, 0.5);
   }
+  /** Is there a generator housing beside it? */
+  muffled(g: Built) { for (const b of this.list.values()) if (b.kind === 'muffler' && Math.hypot(b.x - g.x, b.z - g.z) < POWER.muffle[0]) return true; return false; }
+  /** A lamp burns while a running generator is within a cable's length. */
+  lampOn(l: Built) { for (const g of this.list.values()) if (g.on && g.kind === 'generator' && Math.hypot(flat(l.x) - flat(g.x), l.z - g.z, (level(l.x) - level(g.x)) * STOREY) < POWER.cable) return true; return false; }
   /** Is this spot in the beam of a floodlight that is on? */
   lit(x: number, z: number) {
     for (const { g, l } of this.cables) if (g.on) { const up = level(l.x) - level(x); if (up < 0) continue; const dx = flat(x) - flat(l.x), dz = z - l.z, d = Math.hypot(dx, dz), a = yawOf('flood', l.turn); if (d < 1 || (d < FLOOD.range * 0.7 && (dx * Math.sin(a) + dz * Math.cos(a)) / d > Math.cos(FLOOD.angle * 0.9))) { if (!up || this.sim.canSee(l.x, FLOOD.sight, l.z, x, FLOOD.sight, z)) return true; } }
@@ -243,7 +250,7 @@ export class Builds {
   /** Where this rope comes down, and how far that is. Null when it is no use any more. */
   drop(b: Built) { const h = this.sim.floors.hang(cellAt(b.x, b.z), b.turn); return h && { x: cellX(h.foot), z: cellZ(h.foot), h: h.h }; }
   repair(b: Built) { b.hp = BUILDS[b.kind].hp; b.wear = 0; this.moved.set(b.id, b); }
-  blast(x: number, z: number, r: number, dmg: number) { for (const b of [...this.list.values()]) { const d = Math.hypot(b.x - x, b.z - z); if (d < r) this.damage(b, dmg * (1 - d / r), (b.x - x) / (d + 0.1), (b.z - z) / (d + 0.1)); } }
+  blast(x: number, z: number, r: number, dmg: number) { blastStores(this.sim, x, z, r, dmg); for (const b of [...this.list.values()]) { const d = Math.hypot(b.x - x, b.z - z); if (d < r) this.damage(b, dmg * (1 - d / r), (b.x - x) / (d + 0.1), (b.z - z) / (d + 0.1)); } }
   /** How much the ground here slows you. */
   slow(x: number, z: number) { const b = this.at.get(cellAt(x, z)); return b ? BUILDS[b.kind].slow : 1; }
   /** A zombie is standing in something. */

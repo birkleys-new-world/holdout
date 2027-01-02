@@ -2,7 +2,7 @@ import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
-import { ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
+import { SURGERY, ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
@@ -21,7 +21,7 @@ import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.t
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
 import { BAR_COST, STAIR_COST, BUILDS, billItems, craft, footprint, FROM_PROPS, has, isPlaceable, pay, POWER, strippable, turnsOf, WALL_COST, whyNot, type Built, type BuildKind } from './builds.ts';
-import type { Kit } from './base.ts';
+import { baseCmd, canDress, operate, patientAt, roomIn, store, useRadioSet, type Kit } from './base.ts';
 import { Missions, MISSION, type Task } from './missions.ts';
 import { lost, startCall, type Radio } from './rescue.ts';
 import { markRead, openNotes, pick, readyEnding, type Note } from './story.ts';
@@ -65,7 +65,7 @@ export interface Player {
   yaw: number; pyaw: number; aimYaw: number; gunYaw: number; gunPitch: number;
   hp: number; stamina: number; winded: boolean; bleed: number; pain: number; /** seconds their clothes stay alight */ fire: number;
   /** Saved loadouts (base.ts). tired: hours awake. rested: hours of a steady hand left. sleep: id of the bed they are asleep in, 0 awake. groggy: seconds of a clouded head (sleep.ts). */
-  kits: (Kit | null)[]; tired: number; rested: number; sleep: number; groggy: number;
+  kits: (Kit | null)[]; /** the loadout last saved or worn (server only): stash-all leaves it on you */ kitOn?: number; tired: number; rested: number; sleep: number; groggy: number;
   /** Injuries by body part, 0 to 100 (see injuries.ts), and seconds of painkillers left. */
   wHead: number; wBody: number; wArmL: number; wArmR: number; wLegL: number; wLegR: number; numb: number;
   /** Holding on to a friend (see carry.ts): their id when you are helping them, minus their id when they are helping you. */
@@ -84,7 +84,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'surgery' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -167,15 +167,22 @@ function runCmd(sim: Sim, p: Player, c: Cmd) {
   if (c.c === 'pick') { if (sim.auth) pick(sim, c.id, c.k, p.id); return; }
   if (p.down || p.air > 0) return;
   const box = p.open >= 0 ? sim.containers[p.open] : null; if (box) sim.touched.add(box.id);
-  const put = (it: Item) => { if (box) stash(box.items, it); else sim.dropItem(it, p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6); };
+  const put = (it: Item) => { if (box) { if (store(box, it) || carry(p, it)) return; say(sim, p, `No room for ${itemName(it).toLowerCase()}`); } sim.dropItem(it, p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6); };
+  const full = () => say(sim, p, `The ${CONTAINERS[box!.kind].name.toLowerCase()} is full`);
   const pull = (l: Item[], uid: number) => { const i = l.findIndex(q => q.uid === uid); return i < 0 ? null : l.splice(i, 1)[0]; };
   switch (c.c) {
     case 'take': { const it = box && pull(box.items, c.uid); if (it && !pickUp(sim, p, it)) box!.items.push(it); break; }
     case 'takeAll': if (box) for (const it of [...box.items].sort((a, b) => +!!PACKS[b.id] - +!!PACKS[a.id] || itemKg(a) - itemKg(b))) { pull(box.items, it.uid); if (!pickUp(sim, p, it)) box.items.push(it); } break;
-    case 'put': case 'drop': { const it = pull(p.inv, c.uid); if (it) { if (c.c === 'put') put(it); else sim.dropItem(it, p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6); snd(sim, p, 'click'); } break; }
+    case 'put': case 'drop': {
+      const it = pull(p.inv, c.uid); if (!it) break;
+      if (c.c === 'put' && box) { if (!store(box, it)) { p.inv.push(it); full(); break; } }
+      else if (c.c === 'put') put(it); else sim.dropItem(it, p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6);
+      snd(sim, p, 'click'); break;
+    }
+    case 'stashAll': case 'kit': baseCmd(sim, p, c); break;
     case 'stowGun': case 'dropGun': {
       const g = p.guns[c.slot]; if (!g) break;
-      if (c.c === 'stowGun' && box) stash(box.items, gunItem(g)); else if (c.c === 'stowGun') { if (!carry(p, gunItem(g))) return say(sim, p, 'Too heavy to carry'); } else sim.dropItem(gunItem(g), p.x, p.z);
+      if (c.c === 'stowGun' && box) { if (roomIn(box) < itemKg(gunItem(g))) return full(); stash(box.items, gunItem(g)); } else if (c.c === 'stowGun') { if (!carry(p, gunItem(g))) return say(sim, p, 'Too heavy to carry'); } else sim.dropItem(gunItem(g), p.x, p.z);
       p.guns[c.slot] = null; p.reload = null; p.pump = 0; snd(sim, p, 'swap'); break;
     }
     case 'strip': {
@@ -389,6 +396,7 @@ export function findInteract(sim: Sim, p: Player): Interact | null {
     const l = sim.st.plan.get(cell)!, bar = l.some(b => b.alive), worn = bar && g.s.bars[+g.top].some(c => sim.st.plan.get(c)!.some(b => !b.alive || b.hp < b.maxHp * 0.7)), broken = g.s.gone && !bar;
     if (broken ? !g.top && !g.s.metal : bar || has([p.inv], BAR_COST)) consider(cellX(cell), cellZ(cell), () => ({ kind: 'stairs', s: g.s, cell, bar, worn, broken }), bar || broken ? -0.1 : 0.05);
   }
+  for (const u of sim.builds.list.values()) if (u.kind === 'stretcher' || u.kind === 'radioset') consider(u.x, u.z, () => ({ kind: 'built', u }), 0.1); // things you use
   const planks = countOf(p.inv, 'plank') > 0;
   for (const w of sim.st.windows) if (Math.abs(w.x - p.x) < 2 && Math.abs(w.z - p.z) < 2) {
     const n = sim.st.boardCount(w);
@@ -925,6 +933,20 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       else if (held && u.wear && countOf(p.inv, 'scrap')) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
       else if (first && !u.on) p.action = { kind: 'pickup', t: 0, dur: 1.6, u };
       else if (first) say(sim, p, 'Switch it off first');
+    } else if (it.kind === 'built' && it.u.kind === 'stretcher') { // tap: pick it up. Hold: surgery, or mend it if nobody needs that
+      const u = it.u;
+      if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u };
+      else if (held) {
+        const q = patientAt(sim, p, u);
+        if (q && canDress(sim, p, u)) { p.action = { kind: 'surgery', t: 0, dur: SURGERY.time * (q === p ? 1 : SURGERY.helped), u, who: q }; p.reload = null; snd(sim, p, 'bandage'); }
+        else if (!q && u.wear && countOf(p.inv, BUILDS[u.kind].fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
+        else if (first) say(sim, p, q ? 'You need a bandage or 2 cloth, on you or in the stores' : 'Nobody here needs surgery');
+      }
+    } else if (it.kind === 'built' && it.u.kind === 'radioset') { // tap: listen. Hold: mend it, else pick it up
+      const u = it.u;
+      if (tap) decide(sim, () => useRadioSet(sim, u));
+      else if (held && u.wear && countOf(p.inv, BUILDS[u.kind].fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
+      else if (first) p.action = { kind: 'pickup', t: 0, dur: 0.9, u };
     } else if (it.kind === 'built') {
       const fix = BUILDS[it.u.kind].fix;
       if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
@@ -939,9 +961,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
-    if (q && a.kind === 'revive' && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar') && moving) || (q && (!q.down === (a.kind === 'revive') || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'surgery' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
+    if (q && (a.kind === 'revive' || a.kind === 'surgery') && sim.auth) q.helped = 0.25;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar' || a.kind === 'surgery') && moving) || (q && ((a.kind !== 'surgery' && !q.down === (a.kind === 'revive')) || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -977,6 +999,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
         }
         case 'fix': if (a.u!.alive && a.u!.wear && consume(p.inv, BUILDS[a.u!.kind].fix)) { sim.builds.repair(a.u!); nailed(); } break;
         case 'pickup': if (a.u!.alive) { sim.builds.remove(a.u!); if (a.u!.wear < 2) give([makeItem(a.u!.kind), ...a.u!.fuel >= POWER.can ? [makeItem('fuel', Math.floor(a.u!.fuel / POWER.can))] : []]); else say(sim, p, 'Too battered to use again'); snd(sim, p, 'loot'); } break;
+        case 'surgery': operate(sim, p, q!, a.u!); break;
         case 'crank': sim.builds.switch(a.u!, true); break;
         case 'refuel': if (a.u!.alive && consume(p.inv, 'fuel')) sim.builds.refuel(a.u!); break;
         case 'siphon': { const k = sim.tanks[a.tank!]; if (k?.left) { k.left--; sim.tapped.add(k.id); give([makeItem('fuel')]); say(sim, p, k.left ? 'Got a can of fuel. There is more in there' : 'Got a can of fuel. That was the last of it'); sim.noise(p.x, p.z, 6); } break; }

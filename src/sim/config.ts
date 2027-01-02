@@ -212,6 +212,7 @@ export const CYCLE = {
 export const STORE = {
   holds: { closet: 90, shelving: 60, gunrack: 70, ammochest: 60, medchest: 30, bench: 40, trunk: 60 } as Record<string, number>, other: 20,
   free: ['bag', 'airdrop', 'body'], // never full
+  crush: 60, reach: 1.3, // damage a second from a brute that close to built storage, and how close that is
 };
 /** The operating stretcher. need: what it takes from the medical cabinet, the other stores or a pack. time: seconds alone; a friend doing it is quicker (share). */
 export const SURGERY = { time: 9, helped: 0.55, hp: 100, numb: 60 };
