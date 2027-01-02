@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { MISSIONS } from '../src/sim/missions.ts';
+import { MISSION, MISSIONS } from '../src/sim/missions.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { carries, intact, nearestSiren, SIREN_KINDS, sirens } from '../src/sim/sirens.ts';
 
 await RAPIER.init();
+MISSION.on = true; // off in the game (missions.ts)
 
 const sim = new Sim(4), p = sim.addPlayer(1), M = sim.missions, log: any[] = []; sim.autoTiles = false; sim.day = 5; sim.phaseT = 1e5; sim.dev.god = true; sim.dev.ghost = true;
 const run = (secs: number, inp: Partial<PlayerInput> = {}) => { for (let i = 0; i < Math.round(secs * 60); i++) { sim.step(new Map([[1, { ...emptyInput(), ax: p.x + 5, az: p.z, ...inp }]])); log.push(...sim.events); sim.events.length = 0; } };

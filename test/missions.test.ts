@@ -14,6 +14,7 @@ import { Sim } from '../src/sim/sim.ts';
 import { damageZombie, spawnZombie } from '../src/sim/zombies.ts';
 
 await RAPIER.init();
+MISSION.on = true; // off in the game: the rules are kept working for whatever reuses them
 
 function world(seed = 4, day = 5) {
   const sim = new Sim(seed), p = sim.addPlayer(1), M = sim.missions, log: any[] = []; sim.autoTiles = false; sim.day = day; sim.phaseT = 1e5; sim.dev.god = true; sim.dev.ghost = true;

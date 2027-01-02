@@ -885,7 +885,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     } else if (it.kind === 'radio') {
       if (hit('use')) {
         p.useT = -1;
-        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim) && sim.missions.onAir() === 'quiet') say(sim, p, 'Nothing but static. Try again another day');
+        if (sim.call) say(sim, p, 'Already calling'); else if (!lost(sim).length && !readyEnding(sim) && sim.missions.onAir() === 'quiet') say(sim, p, MISSION.on ? 'Nothing but static. Try again another day' : 'Nothing but static. If you lose someone, call for help here');
         else { p.action = { kind: 'radio', t: 0, dur: 2.5, r: it.r }; p.reload = null; snd(sim, p, 'click'); }
       }
     } else if (it.kind === 'note') {

@@ -2,7 +2,7 @@
 // To add a tool, add a button to a section; the search finds it by itself. What each one does is in src/sim/dev.ts.
 import { WEAPONS } from '../sim/config.ts';
 import { ITEMS, type ItemId } from '../sim/items.ts';
-import { KINDS, MISSIONS } from '../sim/missions.ts';
+import { KINDS, MISSION, MISSIONS } from '../sim/missions.ts';
 import type { DevOp } from '../sim/dev.ts';
 import type { Cmd } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -75,11 +75,11 @@ const SECTIONS: Section[] = [
     ['Do to it', [T('Set light ahead of me', 'plants', 'burn'), T('Flatten around me', 'plants', 'press'), T('Machete', 'melee', 'machete'), T('Axe', 'melee', 'axe'), T('Working car', 'car', 'good')]],
     ['Find', [T('Scarecrow', 'plants', 'scarecrow'), T('Crashed tractor', 'plants', 'tractor'), T('Body with loot', 'plants', 'body')]],
     ['Grass and flowers', [here('Few', 'plantfew'), here('Some', 'plantsome'), here('All', 'plantall')]]] },
-  { name: 'Missions', words: 'quest job radio strongbox medicine relay nest siren butcher', note: 'Normally: tap E at a radio to hear one, and again to take it. "Take on" skips that, whatever the day.', groups: [
+  ...!MISSION.on ? [] : [{ name: 'Missions', words: 'quest job radio strongbox medicine relay nest siren butcher', note: 'Normally: tap E at a radio to hear one, and again to take it. "Take on" skips that, whatever the day.', groups: [
     ['Take on', KINDS.map(k => T(MISSIONS[k].name, 'mission', k))],
     ['The one you have', [T('Go close to it', 'mission', 'near'), T('Go right to it', 'mission', 'go'), T('Go where it ends', 'mission', 'end'), T('Almost done', 'mission', 'almost'), T('Win it', 'mission', 'win'), T('Fail it', 'mission', 'fail'), T('Deadline in 6 seconds', 'mission', 'last'), T('Forget it', 'mission', 'none')]],
     ['Carry the crate with a test friend (playing alone)', [T('Friend takes the other end', 'friend', 'crate'), T('Friend leads', 'friend', 'lead'), T('Send away', 'friend', 'none')]],
-    ['Try it', [T('Go to a radio with something new', 'mission', 'radio'), T('Butcher comes for you', 'spawn', 'butcher', 1), T('Working car', 'car', 'good')]]] },
+    ['Try it', [T('Go to a radio with something new', 'mission', 'radio'), T('Butcher comes for you', 'spawn', 'butcher', 1), T('Working car', 'car', 'good')]]] }] satisfies Section[],
   { name: 'Fire and explosions', words: 'burn blast grenade', groups: [
     ['Fire', [T('Start a fire', 'fire'), T('Nearest wooden wall', 'fire', 'wall'), T('Zombies alight', 'ignite'), T('Me alight', 'ignite', 'me'), T('6 molotovs', 'molotovs'), T('Put everything out', 'douse')]],
     ['Explosions', [T('Grenade blast ahead', 'boom', 'nade'), T('Fuel blast ahead', 'boom', 'fuel'), T('5 grenades', 'item', 'frag', 5)]],
