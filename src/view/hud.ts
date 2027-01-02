@@ -13,6 +13,7 @@ import { eyeY, gunOf, stock, type Player } from '../sim/player.ts';
 import { CALL, lost } from '../sim/rescue.ts';
 import { MISSION, MISSIONS } from '../sim/missions.ts';
 import type { PropKind, Sim, SimEvent } from '../sim/sim.ts';
+import type { DrawnEvent } from '../sim/gore.ts';
 import { opt, settings } from '../settings.ts';
 import { TEAM } from './team.ts';
 
@@ -21,12 +22,19 @@ const $ = (id: string) => document.getElementById(id)!;
 const v = new THREE.Vector3();
 const STEP: Record<string, string> = { out: 'Removing magazine', drop: 'Dropping magazine', stow: 'Stowing magazine', in: 'Seating magazine', rack: 'Racking', open: 'Opening loading port', shell: 'Loading round', unseat: 'Pulling the magazine', clear: 'Clearing the jam', reseat: 'Seating magazine', most: 'Seating your fullest magazine' };
 const WEAR = ['', 'cracked', 'splintering', 'about to break'];
-const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', force: 'Forcing the lock', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', bar: 'Barricading the stairs', task: '', unbar: 'Taking the barricade down', steps: 'Rebuilding the stairs', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel', beat: 'Beating out the flames', boot: 'Opening it up', car: 'Working on it' };
+const DOING: Record<string, string> = { ...Object.fromEntries(Object.entries(CARE).map(([k, c]) => [k, c.doing])), board: 'Boarding up', brace: 'Nailing the door shut', repair: 'Hammering it back together', pry: 'Prying a plank off', force: 'Forcing the lock', loot: 'Searching', revive: 'Helping them up', radio: 'Finding the channel', read: 'Reading', clean: 'Cleaning the gun', repack: 'Repacking magazines', salvage: 'Breaking it up', plate: 'Bolting a plate on', mend: 'Mending the wall', bar: 'Barricading the stairs', task: '', unbar: 'Taking the barricade down', steps: 'Rebuilding the stairs', fix: 'Repairing', pickup: 'Taking it down', place: 'Setting it up', crank: 'Pulling the starter cord', refuel: 'Filling the tank', siphon: 'Siphoning fuel', beat: 'Beating out the flames', boot: 'Opening it up', car: 'Working on it', burn: 'Pouring fuel' };
 const TASK: Record<string, string> = { strongbox: 'Breaking the lock', relay: 'Starting the relay', siren: 'Pulling the wiring', lift: 'Lifting', share: 'Taking the other end', put: 'Putting it down', load: 'Loading the car', unload: 'Unloading' };
 const NAMES: Partial<Record<PropKind, string>> = { dbed: 'bed', basin: 'washbasin', bath: 'bathtub', coffee: 'coffee table', plant: 'potted plant', hay: 'hay bale', hbed: 'hospital bed', gurney: 'stretcher', ivstand: 'drip stand', divider: 'curtain screen', optable: 'operating table', seats: 'row of seats', labbench: 'lab bench', coldroom: 'morgue drawers', vent: 'roof vent', bike: 'bicycle', schooldesk: 'school desk', lockers: 'lockers', lunchtable: 'lunch table', campcot: 'camp bed', bleacher: 'benches', hoop: 'basketball hoop', hoserack: 'hose rack', trolley: 'shopping cart', mallbench: 'bench', kiosk: 'stall', arcade: 'arcade machine', screen: 'cinema screen' };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const COMPASS = ['south', 'south-east', 'east', 'north-east', 'north', 'north-west', 'west', 'south-west'];
 const E1 = '<kbd>E</kbd>';
+/** Why they are coming, in plain words. n: how many. */
+const WHY: Record<DrawnEvent['why'], (n: number) => string> = {
+  gore: n => `The smell of blood is drawing ${n === 1 ? 'one' : n} of them`, noise: n => `The noise is bringing ${n === 1 ? 'one' : n} of them`, wound: n => n === 1 ? 'One of them can smell your wound' : `${n} of them can smell your wound`,
+  trail: n => n === 1 ? 'Something has found your trail' : `${n} of them have found your trail`, cry: n => n === 1 ? 'Its cry has called another' : `Its cry has called ${n} others`,
+};
+/** The two lines above your state: why they are coming, and how bad it smells here. */
+const SCENT_HUD = '<div id="why" style="opacity:0;transition:opacity .5s;color:var(--ink);font-size:14.5px"></div><div id="smell" style="display:none;align-items:center;gap:8px;font-size:14px;color:var(--ink)"><span id="smellname"></span><i style="width:54px;height:4px;background:#000a"><u id="smellbar" style="display:block;height:100%;background:#b0402f"></u></i><svg id="smellarrow" viewBox="0 0 16 16" style="width:12px;height:12px;fill:var(--ink);opacity:0"><title>Your scent rides this way</title><path d="M8 1 13 8H9.600V15H6.400V8H3z"/></svg></div>';
 /** Small outline icons for the weather, on a 16 by 16 grid. */
 const CLOUD = 'M4 9a2.5 2.5 0 0 1 .3-5A3.6 3.6 0 0 1 11 3.6 2.8 2.8 0 0 1 12 9z';
 const SKY = {
@@ -39,6 +47,17 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 export class Hud {
   cv = $('overlay') as HTMLCanvasElement; g = this.cv.getContext('2d')!; pings: { x: number; z: number; t: number; loud: number }[] = []; hits: { a: number; t: number }[] = []; msgT = 0; bannerT = 0; kills: number = 0; marker = 0; marks: { p: number; x: number; z: number; kind: string; t: number }[] = [];
+  /** What drew them, while the line about it is up. */ private why: { x: number; z: number; t: number } | null = null;
+  /** The wind your scent rides on (main.ts), which way the screen's top faces, and when to sniff again. */ scentX = 0; scentZ = 0; private yaw = Math.PI; private smellT = 0;
+  constructor() { if (!$('why')) $('cond').insertAdjacentHTML('beforebegin', SCENT_HUD); }
+  /** The smell gauge, a few times a second. */
+  private sniff(sim: Sim, eye: Player, dt: number) {
+    if ((this.smellT -= dt) > 0) return; this.smellT = 0.25;
+    const r = eye.alive && !sim.over ? sim.gore.reek(eye.x, eye.z) : null; this.style('smell', 'display', r ? 'flex' : 'none'); if (!r) return;
+    const { scentX: x, scentZ: z, yaw } = this;
+    this.set('smellname', r.str < 0.34 ? 'Faint blood' : r.str < 0.67 ? 'Blood in the air' : 'Reeks of blood'); this.style('smellbar', 'width', `${Math.round(Math.max(0.08, Math.min(1, r.str)) * 100)}%`);
+    this.style('smellarrow', 'opacity', Math.hypot(x, z) > 0.35 ? '1' : '0'); this.style('smellarrow', 'transform', `rotate(${Math.round(Math.atan2(z * Math.sin(yaw) - x * Math.cos(yaw), x * Math.sin(yaw) + z * Math.cos(yaw)) * 36 / Math.PI) * 5}deg)`);
+  }
   /** What is being placed, and why it can't go there. */
   /** aiming down at the ground */ low = false; placing: { name: string; why: string | null; left: number } | null = null;
   private cache = new Map<string, string>();
@@ -72,7 +91,7 @@ export class Hud {
   private skyT = 0;
   /** The weather in a word, and which way the wind blows on screen. yaw: the way the screen's top faces on the map. */
   sky(a: { rain: number; snow: number; fog: number; wind: number; gust: number; dx: number; dz: number }, yaw: number, dt: number) {
-    if ((this.skyT -= dt) > 0) return; this.skyT = 0.2;
+    this.yaw = yaw; if ((this.skyT -= dt) > 0) return; this.skyT = 0.2;
     const k: Sky = a.snow > 0.5 && a.wind > 0.6 ? 'Blizzard' : a.rain > 0.5 && a.wind > 0.6 ? 'Storm' : a.snow > 0.1 ? 'Snow' : a.rain > 0.1 ? 'Rain' : a.fog > 0.3 ? 'Fog' : a.wind > 0.55 ? 'Wind' : 'Clear';
     const turn = Math.round(Math.atan2(a.dz * Math.sin(yaw) - a.dx * Math.cos(yaw), a.dx * Math.sin(yaw) + a.dz * Math.cos(yaw)) * 36 / Math.PI) * 5;
     this.set('skyname', `<svg viewBox="0 0 16 16"><path d="${SKY[k]}"/></svg>${k}`); this.style('skyarrow', 'transform', `rotate(${turn}deg)`);
@@ -89,6 +108,7 @@ export class Hud {
   private asked = -1; private covered = false;
   onEvent(e: SimEvent, p: Player, visible: (x: number, z: number) => boolean) {
     if (e.t === 'msg' && e.p === p.id) this.message(e.text);
+    else if (e.t === 'drawn') { if (e.p === p.id && p.alive && opt('why')) { this.why = { x: e.x, z: e.z, t: 4 }; this.set('why', WHY[e.why](e.n)); } } // the newest takes the line
     else if (e.t === 'banner') this.banner(e.big, e.small);
     else if (e.t === 'hurt' && e.p === p.id) this.hits.push({ a: Math.atan2(-e.dx, -e.dz), t: 1 });
     else if (e.t === 'kill') { if (e.p === p.id) this.marker = 0.22; }
@@ -119,6 +139,8 @@ export class Hud {
       return `<div class="c${q.id}"><b>${esc(q.name)}</b><span class="${note[1] ? 'bad' : ''}">${note[0]}</span><i><u style="width:${q.down > 0 ? Math.min(100, q.down / 45 * 100) : Math.max(0, q.hp)}%"></u></i></div>`;
     }).join(''));
     this.set('job', this.job(sim, eye));
+    if (this.why && ((this.why.t -= dt) <= 0 || !p.alive || !opt('why'))) this.why = null;
+    this.style('why', 'opacity', this.why && this.why.t > 0.5 ? '1' : '0'); this.sniff(sim, eye, dt);
     const call = sim.call, left0 = call ? Math.max(0, Math.ceil(CALL.time - call.t)) : 0;
     this.set('watching', p.alive ? (p.down > 0 ? (p.helped ? 'Hold still, they’ve got you' : `You are down<small>Crawl to safety. A friend can help you up within ${Math.ceil(p.down)} seconds</small>`) : call ? (call.alone > 0 ? '<b class="c1">Get back to the radio</b>' : `Hold the radio: ${left0} s`) : '')
       : sim.over ? '' : `Watching <b class="c${eye.id}">${esc(eye.name)}</b><small>${call ? `Help is on its way: ${left0} s` : 'Your squad can bring you back by calling for help on a radio. Click to watch someone else'}</small>`);
@@ -147,6 +169,7 @@ export class Hud {
     this.set('kit', p.car >= 0 && p.seat === 0 ? `<span${gun.def.side ? '' : ' style="opacity:.45"'}><kbd>RMB</kbd>Lean out${gun.def.side ? '' : ' (pistol only)'}</span><span><kbd>Space</kbd>Handbrake</span><span><kbd>F</kbd>Headlights</span><span><kbd>V</kbd>Horn</span><span><kbd>E</kbd>Get out</span>` : `<span><kbd>V</kbd>${mw ? ITEMS[mw].name : 'Shove'}</span><span><kbd>G</kbd>${ITEMS[this.throws].name.replace(' grenade', '').replace('Empty b', 'B')} ${countOf(p.inv, this.throws)}</span><span><kbd>Q</kbd>Items</span><span><kbd>H</kbd>Heal ${med}${kit ? ` + ${kit} kit` : ''}</span><span>Planks ${countOf(p.inv, 'plank')}</span>${p.inv.some(i => isPlaceable(i.id)) ? '<span><kbd>N</kbd>Place</span>' : ''}<span><kbd>F</kbd>Light ${p.light ? 'on' : 'off'}</span>${gen ? `<span${gen.fuel <= 30 ? ' style="color:#ff8a74"' : ''}>Generator ${clock(Math.ceil(gen.fuel / 10) * 10)}</span>` : ''}`);
     this.style('vest', 'width', p.vest ? `${Math.min(100, p.vest.dura! / (p.vest.id === 'vest2' ? 260 : 120) * 100).toFixed(0)}%` : '0%');
     const it = p.interact, st = p.reload?.steps[p.reload.i];
+    const corpse = (it as { kind: string } | null)?.kind === 'body'; // gore-cast
     const E = '<kbd>E</kbd>', planks = countOf(p.inv, 'plank'), plates = countOf(p.inv, 'plate'); let tip = '';
     if (it?.kind === 'flame') tip = `${E}Hold to beat out the flames`;
     else if (it?.kind === 'door') tip = it.d.target ? `${E}${it.d.roll ? 'Pull the shutter down (loud)' : 'Close door'}` : it.d.lock === 1 && !it.d.braces ? countOf(p.inv, 'keys') ? `${E}Unlock` : `${E}Locked: hold to force it (loud)` : it.d.braces ? `${E}Tap to pry a plank off${planks && it.d.braces < 4 ? `, hold to add one (${it.d.braces}/4)` : plates && it.d.plates < it.d.braces ? ', hold to bolt a plate on' : it.d.wear ? `, hold to repair (${WEAR[it.d.wear]})` : ''}` : `${E}${it.d.roll ? 'Push the shutter up (loud)' : 'Open door'}${planks ? ', hold to nail it shut' : it.d.wear ? ', hold to repair' : ''}`;
@@ -172,9 +195,11 @@ export class Hud {
     else if (it?.kind === 'radio') tip = sim.call ? 'Holding the channel' : !out.length && readyEnding(sim) ? `${E}Answer the signal` : out.length ? `${E}Call for help to bring back ${esc(out.map(q => q.name).join(' and '))}` : this.onAir(sim);
     else if (it?.kind === 'task') { const m = sim.missions.cur; tip = it.k.act === 'share' ? `${E}Take the other end: faster with two` : it.k.act === 'put' ? `${E}Put the crate down` : it.k.act === 'load' ? `${E}Hold to put the crate in the car, <kbd>Space</kbd>to put it down` : it.k.act === 'unload' ? `${E}Hold to take the crate out of the car` : it.k.act === 'lift' ? `${E}Hold to pick up the medicine crate` : m?.kind === 'strongbox' ? `${E}Hold to break it open${m.on ? '' : ' (it has an alarm)'}` : m?.kind === 'relay' ? `${E}Hold to start the relay (they will hear it)` : `${E}Hold to shut off the siren`; }
     else if (it?.kind === 'note') tip = `${E}Read: ${esc(docOf(sim, it.n.id)?.title ?? '')}`;
+    if (corpse) tip = `${E}Drag the body${countOf(p.inv, 'fuel') ? ', hold to burn it (fuel can)' : countOf(p.inv, 'molotov') ? ', hold to burn it (molotov)' : ''}`;
     if (p.car >= 0) tip = p.seat && !p.ads ? `<kbd>RMB</kbd>Lean out to shoot &nbsp; ${E}Get out` : '';
     if (p.rope && p.rope < 1e6) tip = '<kbd>Space</kbd>Let go';
     if (p.carry && !tip) tip = `<kbd>Space</kbd>Let go of ${sim.missions.helping(p) ? 'the crate' : esc(partner(sim, p)?.name ?? '')}`;
+    if (p.haul && (!tip || corpse)) tip = '<kbd>Space</kbd>Let go';
     if (gun.jam > 0) tip = '<kbd>R</kbd>Clear the jam';
     if (p.canTD) tip = `<kbd>V</kbd>Stealth takedown${tip ? ` &nbsp; ${tip}` : ''}`; // the chance won't wait
     this.set('prompt', !playing || !p.alive || p.open >= 0 ? '' : p.action ? p.action.kind === 'treat' ? CARE[p.action.note as Care]?.doing ?? '' : p.action.kind === 'task' ? TASK[p.action.note === 'work' ? sim.missions.cur?.kind ?? '' : p.action.note ?? ''] ?? '' : DOING[p.action.kind] : this.placing ? `${this.placing.name} (${this.placing.left})${this.placing.why ? `: <span style="color:#ff8a74">${this.placing.why.toLowerCase()}</span>` : ''}<br><kbd>LMB</kbd>Place &nbsp; <kbd>R</kbd>Turn &nbsp; <kbd>N</kbd>Next &nbsp; <kbd>RMB</kbd>Done` : st ? STEP[st.name] : tip);
@@ -192,12 +217,17 @@ export class Hud {
     const onScreen = (x: number, y: number) => x > 30 && y > 30 && x < w - 30 && y < h - 30;
     const write = (t: string, x: number, y: number, c: string, size = 14) => { g.font = `600 ${size}px Bahnschrift, "Roboto Condensed", sans-serif`; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = 'rgba(10,11,8,.75)'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); };
     // An arrow at the edge of the screen with the distance.
-    const point = (m: { x: number; z: number }, c: string, name = '') => {
+    const point = (m: { x: number; z: number }, c: string, name = '', far = true) => {
       const dx = flat(m.x) - flat(eye.x), dz = m.z - eye.z, dd = Math.hypot(dx, dz); if (dd < 6) return;
       const a = Math.atan2(dz, dx), R = Math.min(w, h) * 0.36, x = w / 2 + Math.cos(a) * R * Math.min(1.5, w / h), y = h / 2 + Math.sin(a) * R;
       g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = c; g.beginPath(); g.moveTo(11, 0); g.lineTo(-5, 6); g.lineTo(-2, 0); g.lineTo(-5, -6); g.closePath(); g.fill(); g.restore();
-      write(`${name ? name + ' ' : ''}${Math.round(dd)} m`, x - Math.cos(a) * 24, y - Math.sin(a) * 18 + 5, c, 13);
+      if (far) write(`${name ? name + ' ' : ''}${Math.round(dd)} m`, x - Math.cos(a) * 24, y - Math.sin(a) * 18 + 5, c, 13);
     };
+    if (this.why) { // what drew them, never where they are
+      const [x, y] = scr(this.why.x, 0.2, this.why.z), c = `rgba(226,214,184,${Math.min(1, this.why.t) * 0.75})`;
+      if (!onScreen(x, y)) point(this.why, c, '', false);
+      else { g.strokeStyle = c; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, 12 + Math.sin(this.why.t * 7) * 2, 0, 6.29); g.stroke(); g.beginPath(); g.arc(x, y, 3, 0, 6.29); g.stroke(); }
+    }
     for (const q of sim.players.values()) {
       if (q === p || !q.alive) continue; const c = TEAM[q.id]?.ink ?? '#fff', [x, y] = scr(q.x, (q.down > 0 ? 0.6 : 1.9) + q.air * 1.5 + q.high, q.z);
       if (!onScreen(x, y)) { if (q !== eye) point(q, q.down > 0 && sim.time % 1 < 0.5 ? '#ff5a44' : c, q.name); continue; }
