@@ -53,6 +53,13 @@ Hidden morality (the Metro idea): the kill count, mercy shown (Nadia, the readin
 7. **Left Running**: you left the machine on, out here, with them. The hum changes key.
 8. **Carried**: you took the drive and went, and nobody is sure what you brought.
 
+## Side quests (`src/sim/quest-data.ts`)
+The found story is also the main quest, "find the stolen AI's weights"; its steps are read off the pages above. Four side quests sit on the starting tile, unrelated to the weights. All are optional, with no deadline and no penalty.
+- **The Doctor's Notes.** Dr. I. Lapteva, a pharmacologist sent to count the sick, worked out that the infected hurt and what helps. Three pages (`qsci0`-`qsci2`), each naming the next place. Teaches the first aid kit and painkillers.
+- **The Butcher.** One huge mutant with a lair far from the start and three kills around its ground. No pages. Teaches body armour.
+- **Silent Team.** GHOST-4 (Sgt. Dana Ruiz, Cpl. Petr Novak, Tanabe) stopped answering. Two pages (`qgst0`, `qgst1`): Novak was bitten and still makes tea; they walk him south. Teaches the suppressor. GHOST-1 stays Captain Hollis's team.
+- **Dead Mast.** A battery and scrap to fix a relay. No pages. Shows every place on the map.
+
 ## Writing rules (from RESEARCH.md)
 - One concrete, physical detail per page (powdered milk on credit, a crossed-out figure, tally marks).
 - Under ~200 words a page. Dates on everything. Subtext over exposition: nobody explains the twist, the pages make you assemble it.
@@ -62,5 +69,5 @@ Hidden morality (the Metro idea): the kill count, mercy shown (Nadia, the readin
 
 ## Not done yet (next passes)
 - Vera and the engineer as people you meet in the world (LORE's planned NPC beats). Right now they live in the pages.
-- Pages only on the starting tile; new tiles have none.
+- Main story and side quest pages only on the starting tile; new tiles have their own side stories (`side-data.ts`).
 - A short captioned cutscene per act in the intro's image style; the endings currently use text cards.

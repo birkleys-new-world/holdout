@@ -11,7 +11,7 @@ import type { SideId } from './quests.ts';
  *  rings: how wide the map ring is after one and after two kills looked at. look, work: seconds of E. noise: how far the repair is heard. */
 export const QUEST = {
   look: 1.2, work: 7, noise: 40, parts: { battery: 1, scrap: 4 } as Bill,
-  butcher: { wake: 55, territory: 44, far: 180, kill: [70, 120] as [number, number], rings: [210, 90] },
+  butcher: { wake: 46 /* as near as anything else wakes (stream.ts), so the ground under it is solid */, territory: 44, far: 180, kill: [70, 120] as [number, number], rings: [210, 90] },
 };
 
 export const MAIN = { name: 'The Weights', goal: 'Find the stolen AI’s weights.', nothing: 'Nothing new to follow yet. Carry on, more turns up as the days pass', over: 'You answered. This story is told' };

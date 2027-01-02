@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { SIDES } from '../src/sim/quests.ts';
 import { KINDS, MISSION } from '../src/sim/missions.ts';
 import { emptyInput, type PlayerInput } from '../src/sim/player.ts';
 import { startCall } from '../src/sim/rescue.ts';
@@ -19,7 +20,7 @@ function world() {
 }
 
 test('a radio offers no mission, on any day, however often you ask', () => {
-  const { sim, log, tap } = world(), M = sim.missions; assert.equal(MISSION.on, false); sim.story.notes.length = sim.story.extra.length = 0;
+  const { sim, log, tap } = world(), M = sim.missions; assert.equal(MISSION.on, false); sim.story.notes.length = sim.story.extra.length = 0; for (const k of SIDES) sim.quests.side[k].heard = true; /* a radio tells of side quests (quests2.test.ts): heard them all, so only missions could answer */
   for (let i = 0; i < 3; i++) { tap(); assert.ok(!M.cur && !M.offer); sim.day += 2; }
   assert.ok(log.some(e => e.t === 'msg' && /static/.test(e.text)), 'it says so'); for (const k of KINDS) assert.ok(!M.force(k), k);
 });
