@@ -28,9 +28,10 @@ const SECTIONS: Section[] = [
     ['', [T('+1 minute', 'addTime', 60), T('Start horde now', 'horde')]],
     ['Special night', [T('Ordinary', 'special', 'none'), T('Fog', 'special', 'fog'), T('Storm', 'special', 'storm'), T('Blackout', 'special', 'blackout'), T('Brute siege', 'special', 'siege')]],
     ['Weather', [T('Automatic', 'weather', 'none'), T('Clear', 'weather', 'clear'), T('Rain', 'weather', 'rain'), T('Storm', 'weather', 'storm'), T('Fog', 'weather', 'fog'), T('Wind', 'weather', 'wind'), T('Snow', 'weather', 'snow'), T('Blizzard', 'weather', 'blizzard')]]] },
-  { name: 'Water and wildlife', words: 'river lake wade birds crows deer animals', note: 'Rivers run through some map columns: the buttons build the land if need be.', groups: [
+  { name: 'Water and wildlife', words: 'river lake wade birds crows deer animals dog husky base', note: 'Rivers run through some map columns: the buttons build the land if need be.', groups: [
     ['Go to the river', [T('Bank', 'water', 'bank'), T('Shallows', 'water', 'shallow'), T('Deep middle', 'water', 'deep')]],
-    ['Animals', [T('Crows ahead', 'wild', 'birds'), T('Deer ahead', 'wild', 'deer'), T('3 deer ahead', 'wild', 'deer', 3), T('Go to an animal', 'wild', 'goto')]]] },
+    ['Animals', [T('Crows ahead', 'wild', 'birds'), T('Deer ahead', 'wild', 'deer'), T('3 deer ahead', 'wild', 'deer', 3), T('Go to an animal', 'wild', 'goto')]],
+    ['Base dog', [T('Stray ahead', 'dog', 'stray'), T('Settle one in this house', 'dog', 'home'), T('Dead coming to its house', 'dog', 'near'), T('Walker inside the house', 'dog', 'inside'), T('Kill the dog', 'dog', 'kill'), T('Go to a stray', 'dog', 'goto')]]] },
   { name: 'Zombies', words: 'spawn', groups: [
     ['Coming for you', [T('10 walkers', 'spawn', 'walker', 10), T('5 runners', 'spawn', 'runner', 5), T('3 crawlers', 'spawn', 'crawler', 3), T('Armoured', 'spawn', 'armored', 1), T('Screamer', 'spawn', 'screamer', 1), T('Brute', 'spawn', 'brute', 1)]],
     ['Haven\'t noticed you', [T('3 walkers', 'calm', 'walker', 3), T('Runner', 'calm', 'runner', 1), T('2 crawlers', 'calm', 'crawler', 2), T('Armoured', 'calm', 'armored', 1), T('Screamer', 'calm', 'screamer', 1), T('Brute', 'calm', 'brute', 1)]]] },
