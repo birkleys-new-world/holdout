@@ -232,7 +232,7 @@ export class Dogs {
       if (!z.alive) continue;
       if (this.inside(house, z.x, z.z)) { inside.push(z); continue; }
       const gap = sim.floors.gap(z.x, z.z, d.x, d.z);
-      if (gap < DOG.near || (gap < far && (z.aware || z.horde || z.alert > 0))) out.push(z);
+      if (gap < DOG.near || (gap < far && (z.aware || z.hunter || z.alert > 0))) out.push(z);
     }
     const now = inside.length ? 2 : out.length ? 1 : 0;
     if (!now) { // a moment's quiet is not the end of it

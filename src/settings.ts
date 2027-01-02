@@ -16,7 +16,7 @@ const pick = <K extends string>(tab: Tab, name: string, note: string, words: str
 export const SETTINGS = {
   volume: slide('sound', 'Main volume', 'Everything at once.', 'loud quiet audio master mute'),
   guns: slide('sound', 'Guns and explosions', 'Shots, blasts, reloading and casings.', 'volume loud weapon shooting gunshot'),
-  zombies: slide('sound', 'Zombies', 'Groans, screams and hits.', 'volume loud growl horde'),
+  zombies: slide('sound', 'Zombies', 'Groans, screams and hits.', 'volume loud growl dead'),
   steps: slide('sound', 'Footsteps', 'Yours, your friends\' and theirs.', 'volume loud walking feet'),
   world: slide('sound', 'World', 'Wind, rain, fire, generators, doors and breaking things.', 'volume loud ambient weather thunder building'),
   alerts: slide('sound', 'Alerts', 'The night siren, pings and rescue calls.', 'volume loud siren dusk warning radio'),

@@ -4,19 +4,18 @@
 import { Atlas } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
-import { CYCLE, GROUPS, MATERIALS, TICK, type Mat, type ZType } from './config.ts';
-import { NIGHT_INFO, SIEGE, SPECIAL, specialOf, STORM, type SpecialNight } from './nights.ts';
+import { CYCLE, DEAD, GROUPS, MATERIALS, NIGHT, TICK, type Mat, type ZType } from './config.ts';
 import { Paged, REACH, TILE, tileKey, tileOf } from './tiles.ts';
 import { clamp, Rng } from './rng.ts';
 import { carryFactor, FLASH, heardRadius, reach, soundAt } from './exposure.ts';
-import { clockAt, extremes, forcedAir, forcedSoil, newAir, outlook, OUTLOOK, storminessOf, Weather, WEATHER, type Air, type Forced, type Soil } from './weather.ts';
+import { clockAt, forcedAir, forcedSoil, newAir, outlook, OUTLOOK, STORM, storminessOf, Weather, WEATHER, type Air, type Forced, type Soil } from './weather.ts';
 import { cellAt, Structures, type Block, type Board, type Door, type Structure, type Window } from './structures.ts';
 import { Field, Nav, UNREACHABLE } from './nav.ts';
 import { generate, type WorldMap } from './worldgen.ts';
 import { Stream, type StoredProp } from './stream.ts';
 import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
-import { Missions, MISSION } from './missions.ts';
+import { Missions } from './missions.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
 import { Dogs, type DogSound } from './dog.ts';
@@ -27,7 +26,7 @@ import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
 import { newStory, placeStory, type Story } from './story.ts';
 import { placeSide } from './side.ts';
 import { placeDog } from './dog.ts';
-import { damageZombie, spawnZombie, updateZombies, type Zombie } from './zombies.ts';
+import { damageZombie, paceOf, sendZombie, updateZombies, type Zombie } from './zombies.ts';
 import { Tracks } from './tracks.ts';
 import { Builds, type Built } from './builds.ts';
 import { Fire } from './fire.ts';
@@ -189,12 +188,9 @@ export class Sim {
   endless = false;
 
   day = 1; phase: 'day' | 'night' = 'day'; phaseT = CYCLE.day(1);
-  toSpawn: ZType[] = []; pulse = 0; pulses = 0; spawnT = 0; waveDir = 0;
   private warned = false; private dropAt = 0; drop: Airdrop | null = null; dropMark: { x: number; z: number } | null = null;
   /** Testing switches, driven by dev.ts. */
   dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false, /** forced weather, and the weather clock when it was set */ weather: 'none' as Forced, weatherAt: 0 };
-  /** What tonight is (or what this night is, once it is dark), and whether the radio has said so yet. */
-  special: SpecialNight | null = null; told = false; private boltT = 0;
   kills = 0; over = false;
   /** auth: this copy decides what happens. headless: nobody is looking at it, so leave out the scenery. */
   auth: boolean; headless: boolean;
@@ -203,8 +199,8 @@ export class Sim {
   /** Server only: the player whose own prediction already covers what is being emitted. */
   quiet = 0;
   inShots = false; shooter = 0;
-  /** Client only: where the world is loaded around, and how much of the horde the server says is left. */
-  view: { x: number; z: number } | null = null; left = 0;
+  /** Client only: where the world is loaded around. */
+  view: { x: number; z: number } | null = null;
   radios: Radio[] = []; call: Call | null = null;
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
@@ -243,14 +239,14 @@ export class Sim {
     this.stream.index();
     placeRadios(this);
     placeStory(this);
-    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); placeDog(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); }
+    if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); placeDog(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); this.stream.thin(0, 0, this.map.pois, this.map.buildings); } else this.stream.born = null;
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
   /** Generate map tile (i, j) from the seed and fold it into the world. Same order on every machine = same ids. */
   addTile(i: number, j: number) {
     const st = this.st, from = { b: st.blocks.length, w: st.windows.length, d: st.doors.length }, t = { i, j, c: this.containers.length, c1: 0 };
-    this.stream.log = [];
+    this.stream.log = []; this.stream.born = [];
     const m = generate(this, this.map.seed, i, j), W = this.map, fresh = this.stream.log; this.stream.log = null;
     t.c1 = this.containers.length;
     // Ground under the tile. One huge box instead breaks contacts far from its centre (float precision); tile 0 keeps its 300 m one.
@@ -267,7 +263,7 @@ export class Sim {
     for (let id = t.c; id < t.c1; id++) this.touched.delete(id);
     this.tiles.push(t);
     placeSide(this, i, j, tilePois, t.c, t.c1); placeDog(this, i, j, tilePois, t.c, t.c1);
-    this.raise(t, m.buildings); this.atlas.tile(t, tilePois);
+    this.raise(t, m.buildings); this.atlas.tile(t, tilePois); this.stream.thin(i, j, tilePois, m.buildings);
     return t;
   }
   /** Upstairs last, so that nothing on the ground depends on it. */
@@ -381,11 +377,13 @@ export class Sim {
     const air = soundAt(this, x, z); radius = heardRadius(radius, air.bg); // rain and wind drown the quiet sounds
     if (radius <= 0) return;
     this.wild.heard(x, z, radius);
+    radius *= 1 + (NIGHT.hear - 1) * this.nightPower; this.stream.hear(x, z, radius); // those further off, who set out for it
     const most = radius * carryFactor(air.wind, 1); let heard = false;
     for (const zb of this.zombies) {
       const gap = this.floors.gap(zb.x, zb.z, x, z); if (gap >= most || gap >= reach(air, radius, flat(zb.x) - flat(x), zb.z - z)) continue; // farther downwind than up
       heard = true;
-      if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
+      if (zb.aware) continue; if (gap > 12) { sendZombie(zb, x, z, 10 + gap / (paceOf(this, zb.type) * 0.4)); continue; } // it goes to look, however long that takes
+      zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = Math.max(zb.trek ? zb.ht : 0, 10);
     }
     if (heard && (!this.noiseAt || radius > 6)) this.noiseAt = { x, z, t: 12 };
   }
@@ -577,23 +575,23 @@ export class Sim {
   setWeather(k: Forced) { this.dev.weather = k; this.dev.weatherAt = this.weatherClock; }
   private airInto(x: number, z: number, out: Air) {
     this.skies.air(this.weatherClock, x, z, out);
-    return this.dev.weather !== 'none' ? forcedAir(this.dev.weather, out) : extremes(out, this.force('storm'), this.force('fog'));
+    return this.dev.weather !== 'none' ? forcedAir(this.dev.weather, out) : out;
   }
   /** The weather outdoors at a spot (check indoors yourself). The object is reused: the next call overwrites it. */
   air(x: number, z: number): Air { return this.airInto(x, z, this.airOut); }
   /** Wet ground and lying snow outdoors at a spot. The object is reused: the next call overwrites it. */
   soil(x: number, z: number): Soil {
     const t = this.weatherClock, s = this.skies.soil(t, x, z, this.soilOut), k = this.dev.weather;
-    if (k === 'none') { s.wet = Math.max(s.wet, 0.7 * this.force('storm')); return s; } // a storm night the schedule did not plan
+    if (k === 'none') return s;
     const since = t - this.dev.weatherAt; return forcedSoil(k, s, this.dev.clock && since >= 0 ? Math.min(1, since / WEATHER.ramp) : 1);
   }
   /** How stormy it is at a spot, 0 to 1. Leaves air()'s object alone. */
   storminess(x: number, z: number) { return storminessOf(this.airInto(x, z, this.gale)); }
-  /** Lightning in ordinary storms. Storm nights have their own, and fog has none. */
+  /** Lightning in storms. */
   private thunder(dt: number) {
     if ((this.skyBolt -= dt) > 0) return;
     this.skyBolt = 2;
-    const ps = [...this.players.values()].filter(p => p.alive && !p.away); if (!ps.length || this.force('storm') && this.phase === 'night' || this.force('fog')) return;
+    const ps = [...this.players.values()].filter(p => p.alive && !p.away); if (!ps.length) return;
     const p = this.skyDice.pick(ps), s = this.storminess(p.x, p.z); if (s < WEATHER.bolt) return;
     const a = this.skyDice.range(0, 6.283), d = this.skyDice.range(30, 120); this.skyBolt = this.skyDice.range(...STORM.bolt) * (1 + 2 * (1 - s));
     this.bolt(flat(p.x) + Math.sin(a) * d, p.z + Math.cos(a) * d);
@@ -608,31 +606,23 @@ export class Sim {
     if (f.day !== this.day) { f.day = this.day; f.n = 0; f.at = -99; f.next = 0; }
     if (t < f.next || h < 7 || this.phaseT < CYCLE.warn + 10 || f.n >= 2 || t - f.at < 5 || this.dev.weather !== 'none') return;
     f.next = t + 0.5;
-    // Stay clear of tonight's own warning, and leave the weather of a fog or storm night to it.
-    const k = this.special; if (k && (h > 10.5 && h < 13 || this.told && (k === 'fog' || k === 'storm'))) return;
     const c = this.centre(), o = c && outlook(this.seed, t, c.x, c.z); if (!o) return;
     f.n++; f.at = t; this.banner(`Forecast: ${OUTLOOK[o].name}`, OUTLOOK[o].radio); this.emit({ t: 'sound', id: 'radio', x: 0, z: 0, p: 0 });
   }
 
-  // --- day, night and the horde ---
+  // --- day and night ---
   get phaseLen() { return this.phase === 'day' ? CYCLE.day(this.day) : CYCLE.night(this.day); }
   /** Hour of the day, 0 to 24. */
   get hour() { const k = clamp(1 - this.phaseT / this.phaseLen, 0, 1); return this.phase === 'day' ? 6 + 14 * k : (20 + 10 * k) % 24; }
   /** Daylight, 0 to 1. */
   get light() {
-    if (this.phase === 'night') return this.toSpawn.length ? 0 : 0.35 * clamp(1 - this.phaseT / 14, 0, 1);
+    if (this.phase === 'night') return 0.35 * clamp(1 - this.phaseT / 14, 0, 1);
     return Math.min(clamp(0.35 + (this.phaseLen - this.phaseT) / 15, 0, 1), clamp(this.phaseT / CYCLE.warn, 0, 1));
   }
-  /** How strongly a special night is felt, 0 to 1. Weather rolls in at dusk and clears before dawn; the power fails at dark. */
-  force(k: SpecialNight) {
-    if (this.special !== k) return 0;
-    if (this.phase === 'night') return clamp(this.phaseT / 7, 0, 1);
-    return this.told && k !== 'blackout' ? clamp(1 - this.phaseT / CYCLE.warn, 0, 1) : 0;
-  }
-  /** Choose what tonight will be, and tell everyone over the radio. */
-  forecast(k: SpecialNight | null) {
-    this.special = k; this.told = true;
-    if (k) { this.banner(`Radio: ${NIGHT_INFO[k].name.toLowerCase()} tonight`, NIGHT_INFO[k].radio); this.emit({ t: 'sound', id: 'radio', x: 0, z: 0, p: 0 }); }
+  /** How much the dark is doing for the dead, 0 by day to 1 (NIGHT in config.ts). From the clock alone, so every copy knows it. */
+  get nightPower() {
+    if (this.phase === 'day') return 0; const e = this.phaseLen - this.phaseT;
+    return Math.min(e < 0 ? 1 : clamp(e / NIGHT.ease, 0, 1), clamp(this.phaseT / NIGHT.fade, 0, 1));
   }
   private centre() {
     let x = 0, z = 0, n = 0;
@@ -642,46 +632,19 @@ export class Sim {
   banner(big: string, small: string) { this.emit({ t: 'banner', big, small }); }
 
   startNight() {
-    const n = this.day, r = this.rng, owed = this.missions.nightfall(); if (owed.debt === 'siege') this.special = 'siege';
-    this.phase = 'night'; this.phaseT = CYCLE.night(n);
-    const kind = this.special, siege = kind === 'siege'; this.told = true; this.boltT = 5;
-    const count = Math.round(CYCLE.horde(n) * (siege ? SIEGE.horde : 1) * (owed.debt === 'more' ? MISSION.more : 1) * (1 + 0.6 * (Math.max(1, [...this.players.values()].filter(p => p.alive && !p.away).length) - 1))), run = CYCLE.runners(n);
-    this.toSpawn = Array.from({ length: count }, (): ZType => { const k = r.next(); return k < run ? 'runner' : k < run + CYCLE.crawlers(n) ? 'crawler' : 'walker'; });
-    for (let i = 0; i < CYCLE.brutes(n); i++) this.toSpawn.splice(r.int(this.toSpawn.length * 0.7), 0, 'brute');
-    if (siege) for (let i = 0, b = SIEGE.brutes(n); i < b; i++) this.toSpawn.splice(Math.round((i + 0.5) / b * this.toSpawn.length), 0, 'brute'); // some in every wave, the first included
-    // Screamers and armoured ones take the place of ordinary walkers, spread over the waves.
-    for (const [k, c] of [['screamer', CYCLE.screamers(n)], ['armored', CYCLE.armored(n)]] as [ZType, number][]) for (let i = 0; i < c; i++) {
-      const l = this.toSpawn, j = Math.floor((i + (k === 'armored' ? 0.3 : 0.6)) / c * l.length); for (let q = 0; q < l.length; q++) if (l[(j + q) % l.length] === 'walker') { l[(j + q) % l.length] = k; break; }
-    }
-    if (owed.debt === 'butcher') this.toSpawn.splice(Math.floor(this.toSpawn.length * 0.75), 0, 'butcher'); // early on, while you are still fresh
-    this.pulses = 3 + Math.floor(n / 2); this.pulse = 0; this.spawnT = 0;
-    this.waveDir = r.range(0, 6.283);
-    for (const p of this.players.values()) p.light = true;
+    const n = this.day, lost = this.missions.nightfall();
+    this.phase = 'night'; this.phaseT = CYCLE.night(n); this.warned = true;
     this.emit({ t: 'phase', phase: 'night', day: n });
-    if (kind) { this.banner(`Night ${n}: ${NIGHT_INFO[kind].name.toLowerCase()}`, owed.text || NIGHT_INFO[kind].start); if (kind === 'blackout' || siege) this.emit({ t: 'sound', id: kind, x: 0, z: 0, p: 0 }); }
-    else this.banner(`Night ${n}`, owed.text || `${count} of them have your scent. Hold your walls`);
+    this.banner(`Night ${n}`, lost || 'Quiet and dark is safe. Noise and light bring them');
   }
   startDay() {
-    const r = this.rng;
-    this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false; this.toSpawn = [];
-    this.special = specialOf(this.seed, this.day); this.told = false;
-    for (const z of this.zombies) z.horde = false; // survivors of the night become wanderers
-    this.dropAt = this.phaseT * r.range(0.55, 0.8);
-    // The dead drift back in, a little nastier every day. Loot does not.
-    for (let i = 0; i < 30 + this.day * 8; i++) {
-      const x = r.range(-240, 240), z = r.range(-240, 240);
-      if (!this.nav.isOpen(x, z) || this.nearestPlayer(x, z).d < 80) continue;
-      if (r.next() < CYCLE.runners(this.day)) { this.stream.addPop(x, z, 'runner'); continue; }
-      const k = r.next(), n = this.day, a = 0.01 * n, b = a + Math.min(0.14, 0.03 * n), c = b + (n < 3 ? 0 : 0.03), e = c + (n < 4 ? 0 : Math.min(0.08, 0.01 * n));
-      this.stream.addPop(x, z, k < a ? 'brute' : k < b ? 'crawler' : k < c ? 'screamer' : k < e ? 'armored' : 'walker');
-    }
+    this.day++; this.phase = 'day'; this.phaseT = CYCLE.day(this.day); this.warned = false;
+    this.dropAt = this.phaseT * this.rng.range(0.55, 0.8);
+    this.stream.arrive(); // a few more of them, far from anyone. Loot does not come back.
     for (const p of this.players.values()) { p.light = false; p.downs = 0; }
     this.emit({ t: 'phase', phase: 'day', day: this.day });
-    this.banner(`Day ${this.day}`, 'Fix what they broke and restock before dark');
+    this.banner(`Day ${this.day}`, 'They are slow again. Repair and restock before dark');
   }
-  /** A horde zombie that fell too far behind rejoins the queue. */
-  recycle(type: ZType) { if (this.phase === 'night') this.toSpawn.push(type); }
-  aliveHorde() { if (!this.auth) return this.left; let n = this.toSpawn.length; for (const z of this.zombies) if (z.horde) n++; return n; }
 
   private director(dt: number) {
     if (this.over) return;
@@ -689,33 +652,12 @@ export class Sim {
     if (this.phase === 'day') {
       if (this.auth) this.weatherReport();
       const was = this.phaseT, dim = CYCLE.warn * 0.4; this.phaseT -= dt * this.dev.clock;
-      if (was > dim && this.phaseT <= dim) for (const p of this.players.values()) p.light = true; // before it gets too dark to see without
-      if (!this.told && this.special && this.phaseT < this.phaseLen * SPECIAL.warn) this.forecast(this.special);
+      if (this.auth && was > dim && this.phaseT <= dim) for (const p of this.players.values()) this.emit({ t: 'msg', p: p.id, text: 'Your flashlight (F) helps you see, but it shows them where you are' });
       if (this.phaseT < this.dropAt) { this.dropAt = -1; this.callDrop(); }
-      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'Get inside and board up. They come after dark'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
+      if (!this.warned && this.phaseT < CYCLE.warn) { this.warned = true; this.banner('Dusk', 'They are far stronger in the dark. Get inside, keep quiet, lights off'); this.emit({ t: 'sound', id: 'dusk', x: 0, z: 0, p: 0 }); }
       if (this.phaseT <= 0) this.startNight();
       return;
     }
-    const len = this.phaseLen, gap = len * 0.72 / this.pulses, elapsed = len - this.phaseT;
-    if (this.pulse < this.pulses && elapsed >= this.pulse * gap + 4) {
-      this.pulse++;
-      if (this.pulse > 1) { this.waveDir += this.rng.sign() * this.rng.range(0.5, 2.2); this.emit({ t: 'sound', id: 'howl', x: 0, z: 0, p: 0 }); }
-    }
-    this.spawnT -= dt;
-    if (this.special === 'storm' && this.phaseT > 8 && (this.boltT -= dt) <= 0) {
-      const c = this.centre(), a = this.rng.range(0, 6.283), d = this.rng.range(30, 120); this.boltT = this.rng.range(...STORM.bolt);
-      if (c) this.bolt(c.x + Math.sin(a) * d, c.z + Math.cos(a) * d);
-    }
-    const ps = [...this.players.values()].filter(p => p.alive);
-    const hold = this.pulse >= this.pulses ? 0 : Math.round(CYCLE.horde(this.day) * (this.special === 'siege' ? SIEGE.horde : 1) * (1 - this.pulse / this.pulses)); // kept back for later pulses
-    if (ps.length && this.toSpawn.length > hold && this.spawnT <= 0 && this.zombies.length < 150) {
-      this.spawnT = Math.max(0.1, 0.4 - this.day * 0.025);
-      const p = this.rng.pick(ps), s = this.findSpot(p.x, p.z, 30, 42, this.special !== 'blackout' && this.rng.next() < 0.75 ? this.waveDir : undefined, p.field);
-      if (s) spawnZombie(this, this.toSpawn.pop()!, s.x, s.z, true);
-    }
-    // Once the last one drops, the rest of the night passes quickly.
-    const clear = this.pulse >= this.pulses && !this.aliveHorde();
-    if (clear && this.phaseT > 8) this.phaseT = Math.max(8, this.phaseT - dt * 14);
     this.phaseT -= dt * this.dev.clock;
     if (this.phaseT <= 0) this.startDay();
   }
@@ -731,7 +673,7 @@ export class Sim {
     this.drop = { ...s, y: 70, t: 0, yaw: this.rng.range(0, 6.28) };
     this.dropMark = s;
     this.emit({ t: 'plane', x: s.x, z: s.z, yaw: this.drop.yaw });
-    this.banner('Supply drop', 'Marked on your map. They heard it come down too');
+    this.banner('Supply drop', 'Marked on your map. Any of them near it will hear it land');
   }
   /** What a mission's plane carries, instead of the usual. */
   private gift: Item[] | null = null;
@@ -752,7 +694,7 @@ export class Sim {
     this.emit({ t: 'container', c });
     this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
     this.noise(d.x, d.z, gift ? 25 : 60); if (gift) return;
-    for (let i = 0; i < 5 + this.day * 2; i++) this.stream.addPop(d.x + this.rng.range(-16, 16), d.z + this.rng.range(-16, 16), this.rng.next() < CYCLE.runners(this.day + 1) ? 'runner' : 'walker');
+    this.stream.draw(d.x, d.z, 5 + this.day * 2, DEAD.call);
   }
 
   /** Uncover the map around a player and note new places. */
