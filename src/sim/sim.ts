@@ -242,6 +242,7 @@ export class Sim {
     placeRadios(this);
     placeStory(this);
     if (this.endless) { placeSide(this, 0, 0, this.map.pois.slice(), 0, this.tiles[0].c1); this.raise(this.tiles[0], this.map.buildings.slice()); this.atlas.tile(this.tiles[0], this.map.pois.slice()); }
+    if (this.endless) this.quests.place();
     this.dropAt = CYCLE.day(1) * 0.45;
   }
 
@@ -813,7 +814,7 @@ export class Sim {
     }
     for (const g of this.ground) if (g.auto > 0) g.auto = Math.max(0, g.auto - dt);
     if (this.drop) this.updateDrop(dt);
-    if (this.call) updateCall(this, dt); this.missions.update(dt);
+    if (this.call) updateCall(this, dt); this.missions.update(dt); this.quests.update(dt);
     this.director(dt);
     this.world.step();
     this.floors.update(dt); updateCorpses(this);

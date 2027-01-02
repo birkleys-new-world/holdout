@@ -122,7 +122,7 @@ export class Stream {
     for (let i = sim.zombies.length - 1; i >= 0; i--) {
       const z = sim.zombies[i];
       if (this.near(z.x, z.z) < SLEEP || z.climb) continue;
-      if (z.horde) { sim.recycle(z.type); } else if (!z.crawl) this.at(z.x, z.z).pop.push({ x: z.x, z: z.z, type: z.type, hp: z.hp });
+      if (z.lair) sim.quests.stored(z); else if (z.horde) { sim.recycle(z.type); } else if (!z.crawl) this.at(z.x, z.z).pop.push({ x: z.x, z: z.z, type: z.type, hp: z.hp });
       sim.removeZombie(z);
     }
     for (const c of [...this.live].sort((a, b) => a.i - b.i)) {
