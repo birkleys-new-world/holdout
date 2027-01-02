@@ -19,6 +19,7 @@ import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerK
 import { Missions, MISSION } from './missions.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
+import { Dogs, type DogSound } from './dog.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
@@ -134,6 +135,7 @@ export type SimEvent =
   | { t: 'phase'; phase: 'day' | 'night'; day: number } | { t: 'banner'; big: string; small: string }
   | { t: 'story'; id: string; p: number } | { t: 'pick'; id: string; k: number; p: number } | { t: 'ending'; id: string }
   | { t: 'flush'; x: number; z: number; n: number } | { t: 'crashing'; x: number; z: number }
+  | { t: 'dog'; id: number; say: DogSound; x: number; z: number }
   | { t: 'plane'; x: number; z: number; yaw: number } | { t: 'bolt'; x: number; z: number };
 
 export type PingKind = 'go' | 'danger' | 'loot';
@@ -206,7 +208,7 @@ export class Sim {
   /** The found story: pages in the world, what the squad has read and chosen. */
   story: Story = newStory(); seed: number;
   /** What the radio sends you out to do. */
-  missions = new Missions(this); plants = new Plants(this); wild!: Wildlife;
+  missions = new Missions(this); plants = new Plants(this); wild!: Wildlife; dogs = new Dogs(this);
   /** Footprints and drips of blood, laid by each copy of the game for itself (tracks.ts). */
   tracks = new Tracks();
   /** Markers, Xs and hints on the squad's map. */

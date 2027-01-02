@@ -1,3 +1,4 @@
+import type { Dog } from './dog.ts';
 import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
@@ -49,7 +50,7 @@ export const emptyInput = (): PlayerInput => ({
 });
 
 export interface ReloadStep { name: 'out' | 'drop' | 'stow' | 'in' | 'rack' | 'open' | 'shell' | 'unseat' | 'clear' | 'reseat' | /** the magazine with the most rounds */ 'most'; dur: number }
-export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task }
+export type Interact = { kind: 'door'; d: Door } | { kind: 'loot'; c: Container } | { kind: 'item'; g: Ground } | { kind: 'board'; w: Window } | { kind: 'revive'; q: Player } | { kind: 'treat'; q: Player } | { kind: 'radio'; r: Radio } | { kind: 'note'; n: Note } | { kind: 'flame'; f: Flame } | { kind: 'task'; k: Task } | { kind: 'dog'; dog: Dog }
   | { kind: 'prop'; p: Prop } | { kind: 'wall'; cell: number } | { kind: 'built'; u: Built } | { kind: 'tank'; k: Tank } | { kind: 'car'; c: Car }
   | { kind: 'rope'; u: Built; up: boolean } | { kind: 'pole' } | { kind: 'stairs'; s: Stairs; cell: number; /** the barricade is up; it needs work; the steps are gone */ bar: boolean; worn: boolean; broken: boolean };
 
