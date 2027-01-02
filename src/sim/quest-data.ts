@@ -41,10 +41,10 @@ export const SIDE: Record<SideId, { name: string; goal: string; reward: string; 
 
 /** What looking at a thing says. */
 export const LOOK = {
-  kill: ['An elk, opened from neck to hip. Nothing has eaten it', 'A hunter’s sled, snapped in the middle. His rifle is bent double', 'A truck door torn off its hinges, thrown twenty paces. Drag marks'],
-  prints: 'Prints longer than your forearm, deep in the snow. They lead somewhere',
+  kill: ['An elk, opened from neck to hip. Nothing has eaten it', 'Another elk, folded the wrong way. The crate beside it was stamped flat in one step', 'A bull elk, antlers snapped off. It was running when it was caught. Drag marks lead away'],
+  prints: 'Prints longer than your forearm, pressed deep. They lead somewhere',
   lair: 'Bones, boots and a mattress of torn coats. This is where it sleeps',
-  camp: 'Three sleeping bags, rolled and tied. A mess tin still on the stove. One of them left notes',
+  camp: 'The tent is down, two packs still beside it. The fire has been out for months. Someone left notes',
   parts: 'You need a battery and 4 scrap in your pack', fitted: 'The light on the control box turns green',
 };
 

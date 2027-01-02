@@ -1,8 +1,8 @@
 // The quest log as text: what the journal, the box top left, the map and the compass show, worked out from the cards (sim/quests.ts).
 // Nothing here touches the page, so a plain test can run it.
 import { flat } from '../sim/levels.ts';
-import type { Card, Quests, SideId, SiteKind } from '../sim/quests.ts';
-import type { Radio } from '../sim/rescue.ts';
+import { QUEST } from '../sim/quest-data.ts';
+import type { Card, SideId, SiteKind } from '../sim/quests.ts';
 import type { Sim } from '../sim/sim.ts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -13,15 +13,14 @@ export function cardsNow(sim: Sim, now = performance.now()): Card[] {
   const h = held.get(sim), ver = sim.quests.ver; if (h && h.ver === ver && now - h.t < 250) return h.cards;
   const cards = sim.quests.cards(); held.set(sim, { t: now, ver, cards }); return cards;
 }
-/** Does this radio have a quest to tell of? The rules half adds onAir; the cast goes once the two halves are together. */
-export const questOnAir = (sim: Sim, r: Radio) => !!(sim.quests as Quests & { onAir?(r: Radio): boolean }).onAir?.(r);
 
 // ---- the journal
-const steps = (c: Card) => c.steps.length ? `<ul>${c.steps.map(s => `<li class="${s.done ? 'was' : 'is'}">${s.done ? '✓' : '→'} ${esc(s.text)}</li>`).join('')}</ul>` : '';
+/** What has been done. The step in hand is the "Now" line already. */
+const steps = (c: Card) => { const l = c.steps.filter(s => s.done); return l.length ? `<ul>${l.map(s => `<li class="was">✓ ${esc(s.text)}</li>`).join('')}</ul>` : ''; };
 function block(c: Card, tag: string) {
   const btn = c.kind === 'side' ? `<button class="take" data-q="${esc(c.id)}" data-on="${c.on ? 0 : 1}">${c.on ? 'Set it aside' : 'Take it on'}</button>` : '';
   return `<div class="q ${c.kind}"><div class="tag">${tag}</div><div class="nm">${esc(c.name)}</div><div class="goal">${esc(c.goal)}</div>` +
-    (c.done ? '<div class="now">Done</div>' : `<div class="now"><em>Now</em> ${esc(c.now)}</div>${c.at ? `<div class="where">Where: ${c.at.r ? 'somewhere around ' : ''}${esc(c.at.name)}</div>` : ''}`) +
+    (c.done ? '<div class="now">Done</div>' : `<div class="now"><em>Now</em> ${esc(c.now)}</div>${c.at ? `<div class="where">Where: ${c.at.r ? 'somewhere inside the ring on your map' : esc(c.at.name)}</div>` : ''}`) +
     steps(c) + (c.reward ? `<div class="pay">Reward: ${esc(c.reward)}</div>` : '') + (c.warn && !c.done ? `<div class="warn">Warning: ${esc(c.warn)}</div>` : '') + btn + '</div>';
 }
 /** The top of the journal: the main quest, side quests, side stories, then what is finished, folded away unless `open`. */
@@ -57,14 +56,14 @@ export interface QuestMark { x: number; z: number; name: string; main: boolean; 
 export const questMarks = (cards: Card[]): QuestMark[] => cards.filter(c => c.on && !c.done && c.at).map(c => ({ x: flat(c.at!.x), z: c.at!.z, name: c.name, main: c.kind === 'main', r: c.at!.r }));
 
 // ---- E at the things quests put in the world
-/** p: how many of the parts the mast needs are in the pack. The rules own the real amounts and say if it is too few. */
+/** battery, scrap: how many of the parts the mast needs are in the pack. */
 export function siteTip(kind: SiteKind, used: boolean, battery: number, scrap: number) {
   if (kind === 'kill') return used ? 'You’ve seen what is left here' : 'Look at what is left';
   if (kind === 'prints') return used ? 'You’ve followed these tracks' : 'Look at the tracks';
   if (kind === 'lair') return 'Look over the lair';
   if (kind === 'camp') return used ? 'Look over the camp again' : 'Search the camp';
   if (used) return 'The mast is working';
-  const need = [battery ? '' : 'a car battery', scrap ? '' : 'scrap'].filter(Boolean);
+  const P = QUEST.parts, need = [battery >= P.battery! ? '' : 'a battery', scrap >= P.scrap! ? '' : `${P.scrap! - scrap} ${scrap ? 'more ' : ''}scrap`].filter(Boolean);
   return need.length ? `Broken mast: you need ${need.join(' and ')} in your pack` : 'Hold to fit the battery and scrap (makes noise)';
 }
 export const SITE_DOING: Record<SiteKind, string> = { kill: 'Looking at what is left', prints: 'Reading the tracks', lair: 'Looking over the lair', camp: 'Searching the camp', mast: 'Fitting the parts' };

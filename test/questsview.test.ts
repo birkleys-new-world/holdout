@@ -18,7 +18,8 @@ test('the journal puts the main quest first and labels main and side', () => {
   const h = questsHtml([doc, butcher, main]); clean(h);
   assert.ok(h.indexOf('Main quest') < h.indexOf('The Butcher') && h.indexOf('The Weights') < h.indexOf('Side quests'));
   assert.ok(h.includes('class="q main"') && h.includes('class="q side"') && h.includes('>Side quest<') && h.includes('Side quest · taken on'));
-  assert.ok(h.includes('no deadline and cost nothing') && h.includes('Warning: Very strong') && h.includes('Reward: Medkit recipe') && h.includes('somewhere around The woods'));
+  assert.ok(h.includes('no deadline and cost nothing') && h.includes('Warning: Very strong') && h.includes('Reward: Medkit recipe') && h.includes('inside the ring on your map'));
+  assert.ok(h.includes('✓ Found out') && !h.includes('Find the trail'), 'only what is done is ticked off: the step in hand is the Now line');
 });
 test('each side quest has the button that fits it, and nothing else has one', () => {
   const h = questsHtml([main, doc, butcher, card('s', 'story', { on: true }), card('ghost', 'side', { done: true, name: 'Silent Team' })]);
@@ -49,7 +50,7 @@ test('only quests in hand with a known place get a mark', () => {
   for (const k of ['mainquest', 'sidequest'] as const) assert.ok(ICONS[k].d && ICONS[k].ink);
 });
 test('tips say what the mast needs, and every site has a small model on the ground', () => {
-  assert.match(siteTip('mast', false, 0, 0), /battery and scrap/); assert.match(siteTip('mast', false, 1, 0), /need scrap/); assert.match(siteTip('mast', false, 1, 3), /Hold/);
+  assert.match(siteTip('mast', false, 0, 0), /battery and 4 scrap/); assert.match(siteTip('mast', false, 1, 1), /need 3 more scrap/); assert.match(siteTip('mast', false, 1, 4), /Hold/);
   for (const [k, make] of Object.entries(SITE_MODELS)) {
     const g = make(); g.computeBoundingBox(); const tris = g.attributes.position.count / 3;
     assert.ok(tris > 0 && tris < 6000, `${k}: ${tris} triangles`); assert.ok(g.boundingBox!.min.y > -0.3 && g.boundingBox!.max.y < 10, k);

@@ -302,13 +302,13 @@ export class Quests {
   killed(z: Zombie) { if (!z.lair || !this.sim.auth) return; this.zid = 0; this.hp = 0; this.finish('butcher', { x: flat(z.x), z: z.z }); }
 
   // --- dev tools and co-op ---
-  /** Dev tools. a: 'hear', 'take', 'reset', 'main', 'weak' or a side quest, then b: 'go', 'next' or 'win'. */
+  /** Dev tools. a: 'hear', 'take', 'reset', 'main' or a side quest, then b: 'go', 'next', 'win' or, for the Butcher, 'weak'. */
   dev(p: Player, a: string, b?: string) {
     const { sim } = this; if (!sim.endless) return;
     if (a === 'hear') for (const k of SIDES) this.hear(k);
     else if (a === 'take') for (const k of SIDES) { this.hear(k); this.take(k, true); }
     else if (a === 'reset') this.reset();
-    else if (a === 'weak') { this.hp = 60; const z = this.beast(); if (z) z.hp = 60; this.ver++; }
+    else if (a === 'butcher' && b === 'weak') { this.hp = 60; const z = this.beast(); if (z) z.hp = 60; this.ver++; }
     else if (a === 'main') {
       const m = MAIN_STEPS[this.mainStep()]; if (!m) return;
       if (m.id === 'weights') { sim.story.flags.weights = 0; if (!pick(sim, 'drive', 0, p.id)) sim.story.flags.weights = 1; }
