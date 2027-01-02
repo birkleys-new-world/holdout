@@ -2,7 +2,7 @@ import type { MarkKind } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { Flame } from './fire.ts';
 import { Vector3 } from 'three';
-import { SURGERY, ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, STRIDE, type AttId } from './config.ts';
+import { SURGERY, ATTACH, BOUND, GROUPS, HANDS, isBig, LIE, PLAYER, SLEEP, STRIDE, type AttId } from './config.ts';
 import { nextMag, CONTAINERS, consume, countOf, feeds, fit, gunCap, GUN_KG, gunItem, handling, hasAtt, isAtt, magCap, unfit, ITEMS, itemKg, itemName, makeGun, makeItem, MELEE, PACKS, POCKETS, stash, VESTS, weightOf, type Gun, type Item, type ItemId } from './items.ts';
 import { canCarry, CARRY, dragged, dragging, hold, legsBroken, letGo } from './carry.ts';
 import { CARE, careFor, effects, heal as mendSelf, HELPING, INJURY, lightWound, needsCare, shaky, treat, wound, WOUNDS, worstBreak, type Care } from './injuries.ts';
@@ -17,6 +17,7 @@ import { depthAt, speedIn, splashNoise, WADE } from './water.ts';
 import type { Container, Ground, PingKind, Prop, Sim, Tank } from './sim.ts';
 import { cellAt, cellX, cellZ, MAX_BOARDS, type Door, type Window } from './structures.ts';
 import { CAR, JOBS, type Car, type CarJob } from './cars.ts';
+import { clearHead, isBed, lieDown, rising, slumber, sleeperIn, speedOf, spreadOf, swayOf, weary, whyNotSleep } from './sleep.ts';
 import { damageZombie, staggerZombie, toughness, type Zombie } from './zombies.ts';
 import { HELMET, P as PART } from './rig.ts';
 import { launch, type Shot } from './ballistics.ts';
@@ -84,7 +85,7 @@ export interface Player {
   mule: boolean;
   /** detect: how aware the zombies are of you, 0 unseen .. 1 seen right now. canTD: 1 when a stealth takedown is in reach. Both set by the server. */
   detect: number; canTD: number;
-  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'surgery' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
+  action: { kind: Care | 'treat' | 'force' | 'loot' | 'board' | 'brace' | 'repair' | 'pry' | 'revive' | 'radio' | 'salvage' | 'plate' | 'mend' | 'fix' | 'surgery' | 'pickup' | 'place' | 'crank' | 'refuel' | 'siphon' | 'read' | 'clean' | 'repack' | 'beat' | 'bar' | 'unbar' | 'steps' | 'boot' | 'car' | 'task' | 'lie'; note?: string; t: number; dur: number; w?: Window; d?: Door; box?: Container; who?: Player; r?: Radio;
     /** prop: id of the furniture being broken up. cell: wall being mended. u: defence. at: item, spot and turn of what is being put up. */
     prop?: number; cell?: number; u?: Built; /** car or pump being siphoned */ tank?: number; at?: [uid: number, x: number, z: number, turn: number] } | null;
   climb: { t: number; dur: number; x0: number; z0: number; x1: number; z1: number } | null;
@@ -499,8 +500,10 @@ export function updatePlayer(sim: Sim, p: Player, inp: PlayerInput | undefined, 
   p.px = p.x; p.pz = p.z; p.pyaw = p.yaw;
   if (!inp) return;
   p.mule = sim.dev.weight; p.n = inp.n ?? p.n + 1; p.lag = inp.lag ?? 0;
-  if (inp.cmds) for (const c of inp.cmds) if (p.alive || ANYTIME.has(c.c)) runCmd(sim, p, c);
+  if (inp.cmds) for (const c of inp.cmds) if ((p.alive && !p.sleep) || ANYTIME.has(c.c)) runCmd(sim, p, c);
   if (!p.alive) return;
+  clearHead(p, dt);
+  if (p.sleep) { slumber(sim, p, inp); return; }
   sim.quiet = sim.headless ? p.id : 0;
   if (p.air > 0) { // under the parachute: only look around
     p.air = Math.max(0, p.air - dt); p.vx = p.vz = p.speed = 0; p.yaw = wrap(p.yaw + clamp(wrap(Math.atan2(inp.ax - p.x, inp.az - p.z) - p.yaw), -3 * dt, 3 * dt)); p.gunYaw = p.yaw; p.last = { ...inp };
@@ -686,7 +689,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     if (p.reload) max *= 0.82;
     max *= Math.max(0.45, sim.builds.slow(p.x, p.z)); // picking your way through your own wire
     max *= foot.move * speedIn(wet); // the weather underfoot, and wading
-    max *= sim.dev.speed;
+    max *= sim.dev.speed * speedOf(p); // tired, or still getting up
     const go = shifting && !fallen && p.carry === 0 ? LIE.far * (wantProne ? LIE.down : -LIE.up) : 0; // down onto your hands, or back up onto your feet
     const tx = inp.mx * max + Math.sin(p.yaw) * go, tz = inp.mz * max + Math.cos(p.yaw) * go;
     // Momentum: slow to get going, slower to stop, slower still out of a sprint or under a heavy load.
@@ -728,7 +731,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.steady = approach(p.steady, calm ? 1 : 0, dt * (calm ? 0.9 : 3));
   const tired = 1 - p.stamina / PLAYER.stamina;
   const sway = (1 - 0.6 * p.ads) * (1 - 0.4 * p.crouch) * (1 - 0.65 * p.prone) * (1 - 0.5 * p.steady) * 0.0065 * ha.sway
-    * (1 + p.pain * 3 + (p.winded ? 2 : 0) + tired * 1.2 + p.speed * 0.3 + heavy * 0.6 + Math.abs(p.lean) * 0.8 + (p.stumble > 0 ? 4 : 0) + ill.arm * INJURY.arm.sway + shaky(p) * INJURY.snap.sway + ill.head * INJURY.head.sway);
+    * (1 + p.pain * 3 + (p.winded ? 2 : 0) + tired * 1.2 + p.speed * 0.3 + heavy * 0.6 + Math.abs(p.lean) * 0.8 + (p.stumble > 0 ? 4 : 0) + ill.arm * INJURY.arm.sway + shaky(p) * INJURY.snap.sway + ill.head * INJURY.head.sway) * swayOf(p);
   const swX = Math.sin(time * 1.3) * 0.6 + Math.sin(time * 2.9 + 1.7) * 0.3 + Math.sin(time * 0.53 + 4) * 0.4;
   const swY = Math.sin(time * 1.9 + 0.6) * 0.5 + Math.sin(time * 3.7 + 2.2) * 0.25 + (p.winded ? Math.sin(time * 4.2) * 0.7 : 0);
   // Inertia: the gun trails behind a fast turn, a heavy one more.
@@ -737,6 +740,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   p.gunYaw = p.yaw - drag + converge + p.recoilYaw + swX * sway;
   p.gunPitch = (far ? clamp(Math.atan2(inp.ay - gy, md), -1.4, 0.75) : 0) + p.recoilPitch + swY * sway * 0.6 - Math.abs(drag) * 0.15;
   p.spread = g.def.spread * (2.6 - (2.6 - ha.spread) * p.ads) * (1 - 0.25 * p.crouch) * (1 - 0.35 * p.prone) + p.speed * 0.011 * (1 - 0.4 * p.ads) + p.bloom + p.pain * 0.03 + ill.arm * INJURY.arm.spread + shaky(p) * INJURY.snap.spread + (oneArm ? CARRY.spread : 0) + (1 - p.steady) * 0.003;
+  p.spread *= spreadOf(p);
   // A long barrel needs room: up against a wall the muzzle is forced up.
   const wall = p.car < 0 && sim.castRay(ox, gy, oz, sn, 0, cs, brl, GROUPS.qBullet);
   p.blocked = approach(p.blocked, wall && !(p.gunPitch < -0.1 && sim.floors.out(p.x, gy, p.z, sn, cs)) ? 1 : 0, dt * 7);
@@ -775,7 +779,7 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
   if (hit('fire') && (p.action?.kind === 'repack' || p.action?.kind === 'clean')) p.action = null; // drop it and be ready
   const canFire = p.swap <= 0 && !p.reload && !p.action && !p.climb && p.ready > 0.85 && p.blocked < 0.5 && p.shoveT <= 0.2 && p.throwT <= 0 && p.checkT <= 0 && !busy;
   if (gun === NONE) { if (hit('fire')) inp.shove = true; }
-  else if (inp.fire && canFire && p.cool <= 0 && p.pump <= 0 && (mode === 'AUTO' || !L.fire)) {
+  else if (inp.fire && !rising(p) && canFire && p.cool <= 0 && p.pump <= 0 && (mode === 'AUTO' || !L.fire)) {
     if (gun.jam) { p.cool = 0.25; if (gun.jam < 0 || !L.fire) { say(sim, p, gun.jam < 0 ? 'Misfire: press R to clear it' : 'Jammed: press R to clear it'); snd(sim, p, 'dry'); } if (gun.jam < 0) gun.jam = JAM.dud; }
     else if (gun.chamber) shoot(sim, p);
     else {
@@ -947,6 +951,12 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
       if (tap) decide(sim, () => useRadioSet(sim, u));
       else if (held && u.wear && countOf(p.inv, BUILDS[u.kind].fix)) { p.action = { kind: 'fix', t: 0, dur: 1.2, u }; p.reload = null; }
       else if (first) p.action = { kind: 'pickup', t: 0, dur: 0.9, u };
+    } else if (it.kind === 'built' && isBed(it.u) && sleeperIn(sim, it.u.id)) {
+      if (hit('use')) say(sim, p, `${sleeperIn(sim, it.u.id)!.name} is asleep in it`);
+    } else if (it.kind === 'built' && isBed(it.u) && held && !(it.u.wear && !weary(p) && countOf(p.inv, BUILDS[it.u.kind].fix))) {
+      // Hold to sleep. A worn one is mended this way instead only while you are not tired and have the makings.
+      const no = first ? whyNotSleep(sim, p, it.u) : null;
+      if (no) say(sim, p, no); else if (first) { p.action = { kind: 'lie', t: 0, dur: SLEEP.lie, u: it.u }; p.reload = null; }
     } else if (it.kind === 'built') {
       const fix = BUILDS[it.u.kind].fix;
       if (tap) p.action = { kind: 'pickup', t: 0, dur: 0.9, u: it.u };
@@ -961,9 +971,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
     }
   }
   if (p.action) {
-    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'surgery' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
+    const a = p.action, hold = a.kind === 'force' || a.kind === 'board' || a.kind === 'brace' || a.kind === 'repair' || a.kind === 'revive' || a.kind === 'treat' || a.kind === 'salvage' || a.kind === 'plate' || a.kind === 'mend' || a.kind === 'fix' || a.kind === 'surgery' || a.kind === 'refuel' || a.kind === 'beat' || a.kind === 'siphon' || a.kind === 'bar' || a.kind === 'steps' || a.kind === 'lie' || (a.kind === 'task' && a.note !== 'put' && a.note !== 'share'), q = a.who;
     if (q && (a.kind === 'revive' || a.kind === 'surgery') && sim.auth) q.helped = 0.25;
-    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar' || a.kind === 'surgery') && moving) || (q && ((a.kind !== 'surgery' && !q.down === (a.kind === 'revive')) || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
+    if ((hold && !inp.use) || ((a.kind === 'loot' || a.kind === 'boot' || a.kind === 'car' || a.kind === 'pry' || a.kind === 'radio' || a.kind === 'read' || a.kind === 'clean' || a.kind === 'repack' || a.kind === 'pickup' || a.kind === 'place' || a.kind === 'crank' || a.kind === 'unbar' || a.kind === 'surgery' || a.kind === 'lie') && moving) || (q && ((a.kind !== 'surgery' && !q.down === (a.kind === 'revive')) || !q.alive || Math.hypot(q.x - p.x, q.z - p.z) > 2.1))) p.action = null;
     else if ((a.t += dt * (BUILDING.has(a.kind) ? sim.dev.build : 1)) >= a.dur) {
       p.action = null;
       const give = (l: Item[]) => { for (const k of l) if (!carry(p, k)) sim.dropItem(k, p.x, p.z); };
@@ -998,8 +1008,9 @@ function act(sim: Sim, p: Player, inp: PlayerInput, dt: number) {
           else if (pay([p.inv], STAIR_COST)) { sim.floors.mend(g.s); nailed(); } break;
         }
         case 'fix': if (a.u!.alive && a.u!.wear && consume(p.inv, BUILDS[a.u!.kind].fix)) { sim.builds.repair(a.u!); nailed(); } break;
-        case 'pickup': if (a.u!.alive) { sim.builds.remove(a.u!); if (a.u!.wear < 2) give([makeItem(a.u!.kind), ...a.u!.fuel >= POWER.can ? [makeItem('fuel', Math.floor(a.u!.fuel / POWER.can))] : []]); else say(sim, p, 'Too battered to use again'); snd(sim, p, 'loot'); } break;
         case 'surgery': operate(sim, p, q!, a.u!); break;
+        case 'lie': decide(sim, () => lieDown(sim, p, a.u!)); break; // the server puts you to sleep
+        case 'pickup': if (a.u!.alive && !sleeperIn(sim, a.u!.id)) { sim.builds.remove(a.u!); if (a.u!.wear < 2) give([makeItem(a.u!.kind), ...a.u!.fuel >= POWER.can ? [makeItem('fuel', Math.floor(a.u!.fuel / POWER.can))] : []]); else say(sim, p, 'Too battered to use again'); snd(sim, p, 'loot'); } break;
         case 'crank': sim.builds.switch(a.u!, true); break;
         case 'refuel': if (a.u!.alive && consume(p.inv, 'fuel')) sim.builds.refuel(a.u!); break;
         case 'siphon': { const k = sim.tanks[a.tank!]; if (k?.left) { k.left--; sim.tapped.add(k.id); give([makeItem('fuel')]); say(sim, p, k.left ? 'Got a can of fuel. There is more in there' : 'Got a can of fuel. That was the last of it'); sim.noise(p.x, p.z, 6); } break; }

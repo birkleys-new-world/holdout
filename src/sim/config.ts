@@ -230,4 +230,12 @@ export const SLEEP = {
   all: 10, some: 3,
   /** Seconds to lie down, to get up, and with a clouded head after being woken. */
   lie: 2, up: 0.9, groggy: 4,
+  /** Metres a sleeper hears an ordinary racket (breaking wood), fresh and spent. A shot carries three times as far. */
+  ear: 20, earSpent: 10,
+  /** A dead one this near that is after something puts the clock back to real time. Further off, one on its way somewhere keeps up with the clock, to at most `hurry` times its pace. */
+  danger: 20, hurry: 4,
+  /** Share of a game hour: how many of the dead near a dark, quiet, shut house find it; what gives you away multiplies that. from: how far off they are drawn from. */
+  visit: { hourly: 0.15, from: 60, open: 3, noise: 2, light: 1.5, blood: 1.5 },
+  /** On the bed: half the length of a lying body, and how high the head is. cosy: how near a stove or lamp must be. search: cells looked through for ways in. */
+  body: 0.7, head: 0.75, cosy: 5, search: 4000,
 };

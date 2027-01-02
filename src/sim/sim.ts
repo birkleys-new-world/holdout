@@ -19,6 +19,7 @@ import { Missions } from './missions.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
 import { botInput, letGo, updateCarry } from './carry.ts';
+import { hear, updateSleep, wake } from './sleep.ts';
 import { createPlayer, updatePlayer, type Player, type PlayerInput } from './player.ts';
 import { FRIENDLY, stepProjectiles, type Projectile, type Shot } from './ballistics.ts';
 import { placeRadios, updateCall, type Call, type Radio } from './rescue.ts';
@@ -116,6 +117,7 @@ export type SimEvent =
   | { t: 'break'; x: number; y: number; z: number; mat: Mat; size: number }
   | { t: 'glass'; x: number; y: number; z: number; axis: 'x' | 'z'; len: number; dx: number; dz: number }
   | { t: 'blockHurt'; b: Block } | { t: 'blockBreak'; b: Block; collapse: boolean; dx: number; dz: number } | { t: 'collapse'; n: number; x: number; z: number }
+  | { t: 'asleep'; p: number } | { t: 'wake'; p: number; why: 'rested' | 'noise' | 'hurt' | 'self' }
   | { t: 'blockFix'; c: number } | { t: 'cans'; x: number; z: number }
   | { t: 'roof'; s: Structure } | { t: 'brace'; d: Door } | { t: 'container'; c: Container }
   | { t: 'window'; w: Window } | { t: 'door'; x: number; z: number; open: boolean; /** a shutter */ roll?: boolean } | { t: 'bash'; x: number; z: number; mat: Mat }
@@ -189,6 +191,8 @@ export class Sim {
   /** Testing switches, driven by dev.ts. */
   /** How fast the clock runs: above 1 while people sleep (sleep.ts). */
   rate = 1;
+  /** Game hours towards the next look for visitors to a sleeper, and the share of one that has built up. */
+  prowl = 0; callers = 0;
   dev = { god: false, ammo: false, clock: 1, speed: 1, build: 1, weight: false, stamina: false, ghost: false, /** forced weather, and the weather clock when it was set */ weather: 'none' as Forced, weatherAt: 0 };
   kills = 0; over = false;
   /** auth: this copy decides what happens. headless: nobody is looking at it, so leave out the scenery. */
@@ -289,6 +293,7 @@ export class Sim {
       if (this.quiet) (e as any).own = this.quiet;
     }
     this.events.push(e);
+    if (this.auth) hear(this, e); // racket wakes sleepers
   }
   tag(c: RAPIER.Collider, t: Tag) { this.tags.set(c.handle, t); }
   untag(c: RAPIER.Collider) { this.tags.delete(c.handle); this.world.removeCollider(c, true); }
@@ -529,6 +534,7 @@ export class Sim {
       if (p.down <= 0) this.killPlayer(p);
       return;
     }
+    wake(this, p, 'hurt');
     if (p.vest && where !== 'fire') {
       const v = VESTS[p.vest.id]!;
       p.vest.dura! -= dmg; dmg *= 1 - v.block; bleed *= 0.5;
@@ -551,10 +557,11 @@ export class Sim {
     if (!ps.some(q => q !== p && q.alive && !q.down && !this.bots.has(q.id))) { for (const q of ps) if (q.alive) this.killPlayer(q); return; }
     if (p.car >= 0) this.garage.leave(p, true); p.hp = 0; p.bleed = 0; p.down = Math.max(DOWN.least, DOWN.time - DOWN.less * p.downs++); p.helped = 0;
     p.open = -1; p.reload = null; p.action = null; p.climb = null;
+    wake(this, p, 'hurt');
     this.emit({ t: 'down', p: p.id });
   }
   killPlayer(p: Player) {
-    if (p.car >= 0) this.garage.leave(p, true); p.hp = 0; p.alive = false; p.down = 0; p.open = -1; p.action = null; p.reload = null; p.climb = null;
+    if (p.car >= 0) this.garage.leave(p, true); wake(this, p, 'hurt'); p.tired = p.rested = p.groggy = 0; p.hp = 0; p.alive = false; p.down = 0; p.open = -1; p.action = null; p.reload = null; p.climb = null;
     this.emit({ t: 'died', p: p.id });
     if (![...this.players.values()].some(q => q.alive)) { this.over = true; this.emit({ t: 'over' }); return; }
     // The gear stays where they fell.
@@ -757,6 +764,7 @@ export class Sim {
     for (const g of this.ground) if (g.auto > 0) g.auto = Math.max(0, g.auto - dt);
     if (this.drop) this.updateDrop(dt);
     if (this.call) updateCall(this, dt); this.missions.update(dt);
+    if (this.auth) updateSleep(this, dt);
     this.director(dt);
     this.world.step();
     this.floors.update(dt); updateCorpses(this);

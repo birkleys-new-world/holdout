@@ -3,7 +3,7 @@ import { CAR, SEATS, spot } from './cars.ts';
 import { isWater } from './water.ts';
 import { mallOf, riverOf, tileOf } from './tiles.ts';
 import { MARKS, type MarkKind } from './atlas.ts';
-import { weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
+import { SLEEP, weapon, WEAPONS, type AttId, type GunId, type ZType } from './config.ts';
 import { MELEE, magCap, fit, gunItem, isAtt, makeGun, unfit, ITEMS, makeItem, stash, type ItemId } from './items.ts';
 import { gunOf, pickUp, type Player } from './player.ts';
 import { PROPS, type PropKind, type Sim } from './sim.ts';
@@ -18,14 +18,14 @@ import { FORCED } from './weather.ts';
 import { MISSIONS, type MissionKind } from './missions.ts';
 import { PLANT, type PlantName } from './plants.ts';
 import { openNotes } from './story.ts';
-import { damageZombie, spawnZombie } from './zombies.ts';
+import { damageZombie, sendZombie, spawnZombie } from './zombies.ts';
 import { Vector3 } from 'three';
 import { flat, level, OFF } from './levels.ts';
 import { cellAt, cellX, cellZ } from './structures.ts';
 import type { Building } from './worldgen.ts';
 import { STRIDE } from './config.ts';
 
-export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'homekit' | 'basecamp' | 'hurtme';
+export type DevOp = 'water' | 'wild' | 'lineup' | 'wear' | 'place' | 'furniture' | 'boxes' | 'plants' | 'mission' | 'map' | 'stamina' | 'melee' | 'bench' | 'floor' | 'car' | 'boom' | 'fire' | 'molotovs' | 'ignite' | 'douse' | 'stuff' | 'wheel' | 'upmags' | 'jam' | 'dirt' | 'mags' | 'friend' | 'injure' | 'bleed' | 'meds' | 'fit' | 'dusk' | 'dawn' | 'addTime' | 'setDay' | 'night' | 'census' | 'racket' | 'roam' | 'spawn' | 'killAll' | 'item' | 'gun' | 'kit' | 'god' | 'ammo' | 'clock' | 'heal' | 'reveal' | 'tp' | 'drop' | 'speed' | 'build' | 'weight' | 'ghost' | 'calm' | 'supplies' | 'fuel' | 'page' | 'weather' | 'homekit' | 'basecamp' | 'hurtme' | 'tired' | 'visitors';
 
 /** Buildings the 'place' button has been to. */
 const seen = new WeakSet<object>();
@@ -110,6 +110,8 @@ export function devCommand(sim: Sim, p: Player, op: DevOp, a?: string | number, 
     case 'fuel': for (const g of sim.builds.list.values()) if (g.kind === 'generator') { g.fuel = POWER.tank; sim.builds.moved.set(g.id, g); } break;
     case 'page': { const t = openNotes(sim).sort((x, y) => Math.hypot(x.x - p.x, x.z - p.z) - Math.hypot(y.x - p.x, y.z - p.z))[0]; if (t) { const s = sim.openNear(t.x, t.z); sim.teleport(p, s.x, s.z); } break; }
     case 'god': sim.dev.god = !sim.dev.god; break;
+    case 'tired': p.tired = Math.max(0, Math.min(SLEEP.spent, n)); p.rested = 0; break;
+    case 'visitors': if (!sim.stream.draw(p.x, p.z, 3, 200)) for (let i = 0; i < 3; i++) { const s = sim.findSpot(p.x, p.z, 22, 30); if (s) { const q = spawnZombie(sim, 'walker', s.x, s.z, false); sendZombie(q, p.x, p.z, 60); } } break;
     case 'ammo': sim.dev.ammo = !sim.dev.ammo; break;
     case 'clock': sim.dev.clock = n; break;
     case 'heal': p.down = 0; p.stumble = p.fallen = 0; p.hp = 100; p.bleed = 0; p.stamina = 100; unhurt(p); break;

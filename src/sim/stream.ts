@@ -248,7 +248,8 @@ export class Stream {
     this.heard.length = 0;
     const l: [Pop, Chunk][] = []; for (const c of this.busy) { const n = l.length; for (const p of c.pop) if (p.walk) l.push([p, c]); if (l.length === n) this.busy.delete(c); }
     for (const [p, c] of l) {
-      this.step(p, c); const to = this.at(p.x, p.z); if (to === c) continue;
+      for (let k = Math.round(this.sim.rate); k > 0 && p.walk; k--) this.step(p, c); // hours pass for them too while people sleep
+      const to = this.at(p.x, p.z); if (to === c) continue;
       c.pop.splice(c.pop.indexOf(p), 1); to.pop.push(p); if (p.walk) this.busy.add(to);
     }
   }
