@@ -1,5 +1,6 @@
 import { CarView } from './view/cars.ts';
 import { MissionView } from './view/missions.ts';
+import { QuestView } from './view/quests.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Compass } from './view/compass.ts';
 import { SignView } from './view/signs.ts';
@@ -154,7 +155,7 @@ const big = (w: string) => w === 'shotgun' || w === 'rifle' || w === 'dbl' || w 
 class Game {
   cars: CarView;
   practice: Practice | null;
-  missions: MissionView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
+  missions: MissionView; quests: QuestView; sim: Sim; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(36, 1, 0.5, 90); pipe: Pipeline; world: WorldView; story: StoryView; horde: HordeView; me: PlayerView; fx: Fx; fire: FireView; weather: Weather; tracks: TrackView; water: WaterView; animals: WildlifeView; hud = new Hud(); compass = new Compass(); signs: SignView; panels: Panels; wheel = new Wheel();
   sun: THREE.DirectionalLight; sky: THREE.HemisphereLight; day = 1; acc = 0; focus = new THREE.Vector3(); aim = new THREE.Vector3(0, 1.3, 5); reveal = 0; seen = new Map<number, boolean>(); ended = false; fps = 60; /** camera to what it looks at */ dist = 22; private span = SH;
   /** Gunshot punch: the camera jumps back along the shot and settles. Aiming uses the steady camera, so it never throws your aim. */
   punch = { x: 0, z: 0, jitter: 0, t: 0 }; steady = new THREE.PerspectiveCamera();
@@ -191,7 +192,7 @@ class Game {
     const sim = this.sim = rep?.sim ?? practice?.sim ?? new Sim(seed), { scene } = this;
     if (!rep) sim.addPlayer(this.id);
     practice?.begin(this.p);
-    this.pipe = new Pipeline(canvas, sim); this.cars = new CarView(scene, sim); this.missions = new MissionView(scene);
+    this.pipe = new Pipeline(canvas, sim); this.cars = new CarView(scene, sim); this.missions = new MissionView(scene); this.quests = new QuestView(scene);
     scene.background = new THREE.Color(0x070a0e); scene.fog = new THREE.Fog(0x070a0e, 26, 60);
     this.sky = new THREE.HemisphereLight(0x6a86b0, 0x34342a, 1.7); scene.add(this.sky);
     const m = this.sun = new THREE.DirectionalLight(0x9db8e6, 2.1); m.castShadow = true; m.shadow.mapSize.set(2048, 2048); m.shadow.bias = -0.0006; m.shadow.normalBias = 0.03;
@@ -371,7 +372,7 @@ class Game {
     this.me.laden = sim.missions.hauling(p); this.me.ride = this.cars.seat(p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
     for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.ride = this.cars.seat(q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
-    this.missions.update(sim, sim.time, id => id === p.id ? this.me : this.friends.get(id));
+    this.missions.update(sim, sim.time, id => id === p.id ? this.me : this.friends.get(id)); this.quests.update(sim, viewer.x, p.alive ? p.z : this.eye.z);
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.horde.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);
     this.water.update(run ? dt : 0, sim.time, this.focus.x, this.focus.z); this.animals.update(sim, run ? dt : 0, sim.time, this.visible, this.focus.x, this.focus.z, this.day < 0.35);

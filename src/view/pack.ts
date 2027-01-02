@@ -1,7 +1,7 @@
 // What the inventory shows: worn gear, the pack in sections or what you can build, and a window for the box you are searching.
 // Only builds the page as text; panels.ts puts it on screen and turns clicks into commands.
 import { CAR, JOBS, type Car, type CarJob } from '../sim/cars.ts';
-import { benchAt, isPlaceable, RECIPES } from '../sim/builds.ts';
+import { benchAt, isPlaceable, RECIPES, recipesFor } from '../sim/builds.ts';
 import { CONTAINERS, countOf, hasAtt, ITEMS, itemKg, itemName, magCap, MELEE, PACKS, VESTS, weightOf, type Gun, type Item, type ItemId } from '../sim/items.ts';
 import { capacityOf, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
@@ -70,7 +70,7 @@ function gear(p: Player) {
 function recipes(sim: Sim, p: Player) {
   const bench = benchAt(sim, p), have = (id: ItemId) => countOf(p.inv, id) + (bench ? countOf(bench.items, id) : 0);
   const list = (l: typeof RECIPES) => l.map(r => `<button class="r make" data-act="craft" data-id="${r.id}">${icon({ uid: 0, id: r.id, n: 1 })}<span>${ITEMS[r.id].name}</span><em>${(Object.entries(r.cost) as [ItemId, number][]).map(([id, n]) => `<u class="${have(id) < n ? 'no' : ''}">${n} ${id === 'plank' ? n > 1 ? 'planks' : 'plank' : ITEMS[id].name.toLowerCase().replace(' metal', '')}</u>`).join('')}</em></button>`).join('');
-  return `${bench ? `<h3>At the workbench</h3><div class="grid">${list(RECIPES.filter(r => r.bench))}</div>` : ''}<h3>By hand</h3><div class="grid">${list(RECIPES.filter(r => !r.bench))}</div><p class="none">${bench ? 'Uses what you carry and what is stored in the bench.' : 'Stand at a workbench for plates, traps, a generator and lights.'}</p>`;
+  return `${bench ? `<h3>At the workbench</h3><div class="grid">${list(recipesFor(sim).filter(r => r.bench))}</div>` : ''}<h3>By hand</h3><div class="grid">${list(recipesFor(sim).filter(r => !r.bench))}</div><p class="none">${bench ? 'Uses what you carry and what is stored in the bench.' : 'Stand at a workbench for plates, traps, a generator and lights.'}</p>`;
 }
 export interface PackView { tab: Section | 'all'; /** Showing what you can build instead of what you carry. */ make: boolean }
 export function packPage(sim: Sim, p: Player, v: PackView) {
