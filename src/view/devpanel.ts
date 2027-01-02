@@ -13,7 +13,7 @@ const T = (t: string, op: DevOp, a?: string | number, b?: number): Tool => ({ t,
 const flip = (t: string, op: keyof Sim['dev'] & DevOp): Tool => ({ t, op, on: op });
 const here = (t: string, op: string): Tool => ({ t, op, local: true });
 
-const gore = (t: string, a: string, b?: number) => T(t, 'gore' as DevOp, a, b); // gore-cast
+const gore = (t: string, a: string, b?: number) => T(t, 'gore', a, b);
 const TOGGLES = [flip('God mode', 'god'), flip('Unlimited stamina', 'stamina'), flip('Unlimited weight', 'weight'), flip('Endless ammo', 'ammo'), flip('Zombies ignore you', 'ghost')];
 const HANDY = [T('Heal', 'heal'), T('Full kit', 'kit'), T('Kill all zombies', 'killAll'), T('Skip to night', 'dusk'), T('Skip to next day', 'dawn')];
 /** Pick one of several: lit on the one in use. */
