@@ -1,6 +1,7 @@
 // The game simulation. No rendering, no DOM, no wall-clock: feed it one PlayerInput per player per tick.
 // It plays three roles. solo: everything in one place. server: decides everything, skips the scenery (debris, ragdolls).
 // client: a copy that obeys the server, predicts its own player and makes its own scenery (see net/replica.ts).
+import { Gore, type DrawnEvent } from './gore.ts';
 import { Atlas } from './atlas.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
@@ -105,6 +106,7 @@ export type Tag =
   | { kind: 'door'; mat: Mat; d: Door } | { kind: 'prop'; mat: Mat; p: Prop } | { kind: 'car'; mat: Mat; car: number } | { kind: 'static'; mat: Mat } | { kind: 'built'; mat: Mat; u: Built };
 
 export type SimEvent =
+  | DrawnEvent
   | { t: 'shot'; p: number; weapon: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; shot: Shot; quiet?: boolean }
   | { t: 'trace'; a: Vector3; b: Vector3 }
   | { t: 'impact'; x: number; y: number; z: number; nx: number; ny: number; nz: number; mat: Mat; block: number }
@@ -157,6 +159,8 @@ export class Sim {
   players = new Map<number, Player>();
   zombies: Zombie[] = [];
   corpses: Corpse[] = [];
+  /** Dead zombies and their blood, and the smell of it. */
+  gore = new Gore(this);
   props: Prop[] = [];
   debris: Debris[] = [];
   nades: Nade[] = [];
