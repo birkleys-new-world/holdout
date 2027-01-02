@@ -106,7 +106,7 @@ export class Fire {
     for (const f of this.flames.values()) { const dx = f.x - x, dz = f.z - z; if (dx > bd || dx < -bd || dz > bd || dz < -bd) continue; const d = Math.hypot(dx, dz); if (d < bd) { bd = d; best = f; } }
     return best;
   }
-  lit(x: number, z: number) { return this.flames.size > 0 && !!this.nearest(x, z, FIRE.seen); }
+  lit(x: number, z: number) { return this.flames.size > 0 && !!this.nearest(x, z, FIRE.seen) || this.sim.gore.lit(x, z, FIRE.seen); }
 
   /** Which cells furniture stands in. */
   private look() {

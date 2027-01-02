@@ -28,7 +28,7 @@ class Seat {
 
 const GO_TICKS = 180;
 /** These reach everyone, however far away. */
-const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'bolt', 'story', 'pick', 'ending']);
+const ALWAYS = new Set(['blockBreak', 'blockFix', 'banner', 'phase', 'died', 'down', 'up', 'over', 'ping', 'poi', 'reveal', 'plane', 'bolt', 'story', 'pick', 'ending', 'drawn']);
 /** Clients work these out from the state changes they get anyway. */
 const IMPLIED = new Set(['wrecked', 'window', 'brace', 'container', 'roof', 'blockHurt']);
 
@@ -168,7 +168,7 @@ export class Room {
     if (IMPLIED.has(e.t)) return;
     const tick = this.sim!.tick, own = e.own, wire: any = e.t === 'blockBreak' ? { t: e.t, b: e.b.id, c: e.collapse ? 1 : 0, dx: e.dx, dz: e.dz } : { ...e, own: undefined };
     for (const s of seats) {
-      if (own === s.id || ((e.t === 'msg' || e.t === 'hurt') && e.p !== s.id)) continue;
+      if (own === s.id || ((e.t === 'msg' || e.t === 'hurt' || e.t === 'drawn') && e.p !== s.id)) continue;
       if (!ALWAYS.has(e.t) && 'x' in e && (e as any).p !== 0) { const v = this.eye(s), z = 'z' in e && e.t !== 'ragdoll' ? e.z : v.z; if (Math.hypot(flat(e.x) - flat(v.x), z - v.z) > (e.t === 'explosion' || e.t === 'shot' || e.t === 'sound' ? 120 : NEAR)) continue; }
       (s.out.ev ??= []).push([tick, wire]);
       if (s.out.ev.length > 3000) s.out.ev.splice(0, 1000);
@@ -189,6 +189,7 @@ export class Room {
     put('c', [...sim!.garage.moved].map(sim!.garage.wire)); sim!.garage.moved.clear();
     put('u', [...sim!.builds.moved.values()].map(sim!.builds.wire)); sim!.builds.moved.clear(); put('f', sim!.fire.wire()); put('l', sim!.floors.moved.splice(0)); put('st', sim!.floors.turned.splice(0)); put('pl', sim!.plants.log.slice(this.grown)); this.grown = sim!.plants.log.length;
     st.moved.doors.clear(); st.moved.windows.clear(); sim!.touched.clear();
+    const gore = sim!.gore.wire(); if (gore) for (const s of seats) { const o = s.out.go ??= { b: [], s: [], x: [] }; o.b.push(...gore.b); o.s.push(...gore.s); o.x!.push(...gore.x!); }
     const now = new Set(sim!.ground.map(g => g.id));
     put('g', sim!.ground.filter(g => !this.ground.has(g.id)).map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw])); put('gx', [...this.ground].filter(id => !now.has(id))); this.ground = now;
     if (sim!.atlas.ver !== this.atlas) { this.atlas = sim!.atlas.ver; const m = sim!.atlas.wire(); for (const s of seats) s.out.m = m; }
@@ -204,7 +205,7 @@ export class Room {
       d: st.doors.filter(d => !d.alive || d.target || d.braces || d.wear || d.lock === 2 || (d.roll && !d.target)).map(d => this.door(d.id)), w: st.windows.filter(w => !w.glass || w.boards.length).map(w => this.window(w.id)),
       b: sim.containers.filter(c => c.searched || (c.id >= this.base && !sim.worldBox(c.id))).map(c => this.box(c.id)), c: [...sim.garage.known].map(sim.garage.wire), g: sim.ground.map(g => [g.id, packItem(g.item), g.x, g.z, g.yaw]),
       u: [...sim.builds.list.values()].map(sim.builds.wire), f: sim.fire.all(), pl: sim.plants.all(), l: [...sim.floors.fallen], st: sim.floors.allTurned(), up: [...sim.floors.bars.keys()].filter(c => st.plan.get(c)!.some(q => q.alive)), ash: sim.fire.ash,
-      fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), tk: sim.tracks.pack(sim.time), m: sim.atlas.wire(), mi: sim.missions.wire(), h: this.head(), pub,
+      fog: [...sim.fog].map(([k, p]) => [k % 65536 - 32768, Math.floor(k / 65536) - 32768, btoa(String.fromCharCode(...p))]), known: sim.map.pois.filter(q => q.known).map(q => q.id), tk: sim.tracks.pack(sim.time), go: sim.gore.all(), m: sim.atlas.wire(), mi: sim.missions.wire(), h: this.head(), pub,
       tiles: sim.tiles.slice(1).map(t => [t.i, t.j, t.c]), story: storyWire(sim),
     };
   }

@@ -2,6 +2,27 @@
 export const TICK = 1 / 60;
 /** Lying down: how far you go forward with it, how far ahead of you your hips then lie (metres), and how fast it goes, down and up (per second). */
 export const LIE = { far: 0.55, ahead: 0.25, down: 0.85, up: 0.8 };
+/** Dead zombies: the smell they leave and what can be done about them (gore.ts). */
+export const GORE = {
+  /** Most kept. Past it the weakest go first, and of those the oldest. Stains within `merge` metres run into one, up to `most`. */
+  bodies: 60, stains: 80, merge: 1.2, most: 2,
+  /** What each way of dying leaves: on the body (0..1) and on the ground. quiet: a takedown. torn: blown apart or a limb off. burnt: next to nothing. */
+  quiet: { body: 0.25, stain: 0.15 }, kill: { body: 1, stain: 0.6 }, torn: { body: 1, stain: 1 }, burnt: { body: 0.03, stain: 0 },
+  /** Smell: a body counts `body` times its blood, a stain its strength. Those within `cluster` metres add up, and carry base + k * sqrt(sum) metres
+   *  in still dry air, never over `max`. Under `faint` there is nothing to speak of. */
+  body: 1.4, cluster: 6, base: 3, k: 7, max: 45, faint: 0.1,
+  /** Seconds for a full body or a 1.0 stain to lose all its smell (a lone takedown: about 90 s). wash: how many times faster again in full rain, outdoors. */
+  life: 360, wash: 6,
+  /** Zombies. Each `every` seconds one in reach goes to look with these odds, so they trickle in. hold: seconds it makes for the spot before thinking again;
+   *  give: seconds before it gives up getting there; near: metres that count as there; linger: seconds nosing about within `nose` metres; sated: seconds that spot means nothing to it after. */
+  every: 2, odds: 0.2, hold: 12, give: 60, near: 2.2, linger: 12, nose: 2, sated: 150,
+  /** Dragging. rope: metres behind you. walk: share of walking pace. lose: further than this and you have let go. trail: metres between smears, and the strength of each. */
+  haul: { rope: 0.7, walk: 0.6, lose: 2.5, trail: 2.5, smear: 0.12 },
+  /** Burning. time: seconds to set it. secs: how long it burns. pile: one can lights every body this close, and takes the stains with it, leaving `left` of each. douse: seconds of full rain that put it out. */
+  burn: { time: 2, secs: 15, pile: 1.5, left: 0.15, douse: 3 },
+  /** "Why they are coming": players this near a zombie that sets off are told, after `gather` seconds of counting, and not about the same thing within `place` metres again for `again` seconds. */
+  why: { near: 45, gather: 1, again: 15, place: 8 },
+};
 export const CELL = 0.5;        // metres per grid cell
 export const GRID = 1024;       // cells per side: 512 m
 export const BOUND = 248;       // players and zombies stay inside this, metres

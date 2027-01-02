@@ -170,6 +170,7 @@ export function followTrail(sim: Sim, z: Zombie, arrived = false): boolean {
   const m = sim.tracks.next(z.x, z.z, after, now, after ? TRAIL.step : TRAIL.pick, q => level(q.x) === level(z.x) && sim.nav.clearLine(z.x, z.z, q.x, q.z));
   if (!after && (!m || hash(z.id, Math.floor(m.born / 8)) >= TRAIL.notice)) return false;
   if (!m || (after && hash(z.id, Math.round(m.born * 60)) < TRAIL.lose[m.kind])) { z.trail = z.ht = 0; z.trailRest = now + TRAIL.rest; return false; } // lost it
+  if (!after) sim.gore.drew(z, 'trail', m.x, m.z);
   z.trail = m.born; z.hx = m.x; z.hz = m.z; z.ht = TRAIL.hold;
   return true;
 }

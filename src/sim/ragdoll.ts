@@ -6,12 +6,14 @@ import type { Sim } from './sim.ts';
 
 export interface Corpse {
   id: number; type: ZType; scale: number; mask: number; pose: Pose; born: number; look: number; gib: boolean;
+  /** The dead zombie this is (Body.id in gore.ts), 0 for a severed limb. */
+  zid: number;
   bodies: (RAPIER.RigidBody | null)[] | null;
 }
 const MAX_LIVE = 22, MAX_CORPSES = 150;
 
 export function spawnRagdoll(sim: Sim, pose: Pose, mask: number, scale: number, type: ZType, look: number,
-  vel: Vector3, hit: number, impulse: Vector3, gib = false) {
+  vel: Vector3, hit: number, impulse: Vector3, gib = false, zid = 0) {
   const bodies: (RAPIER.RigidBody | null)[] = [];
   const r = sim.rng, up = sim.floors.h(pose.p[P.pelvis].x, pose.p[P.pelvis].z); // on the stairs: the body lies on the steps
   for (let i = 0; i < PARTS; i++) {
@@ -40,12 +42,12 @@ export function spawnRagdoll(sim: Sim, pose: Pose, mask: number, scale: number, 
   }
   const target = bodies[hit] ?? bodies[P.chest] ?? bodies.find(Boolean);
   target?.applyImpulse({ x: impulse.x, y: impulse.y, z: impulse.z }, true);
-  const c: Corpse = { id: sim.nextId++, type, scale, mask, pose: new Pose().copy(pose), born: sim.time, look, gib, bodies };
+  const c: Corpse = { id: sim.nextId++, type, scale, mask, pose: new Pose().copy(pose), born: sim.time, look, gib, zid, bodies };
   sim.corpses.push(c);
   return c;
 }
 
-function freeze(sim: Sim, c: Corpse) {
+export function freeze(sim: Sim, c: Corpse) {
   for (const b of c.bodies!) if (b) sim.world.removeRigidBody(b);
   c.bodies = null;
 }

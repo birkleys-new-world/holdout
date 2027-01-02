@@ -21,7 +21,7 @@ const far1 = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.
 interface Snap { tick: number; /** where the server had us */ at: number[]; z: Map<number, ZState>; mates: Map<number, number[]>; props: Map<number, number[]>; cars: Map<number, number[]> }
 const ANGLE = new Set([MATE_NUM.indexOf('yaw'), MATE_NUM.indexOf('gunYaw')]);
 /** These are felt right away; the rest waits for the moment on screen to catch up. */
-const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending']);
+const NOW = new Set(['msg', 'hurt', 'banner', 'nade', 'door', 'ping', 'phase', 'poi', 'reveal', 'story', 'pick', 'ending', 'drawn']);
 const BUFFER = 4.5; // ticks the newest snapshot should be ahead of the screen at worst, when they come SNAP_EVERY apart
 const ACK_AFTER = 15; // ticks of snapshots (a quarter second) with no input going out before we report what arrived on its own
 
@@ -59,7 +59,7 @@ export class Replica {
     applyStoryWire(sim, f.story);
     this.apply({ d: f.d, w: f.w, b: f.b, g: f.g, c: f.c, u: f.u, f: f.f, h: f.h, pub: f.pub }); sim.floors.lose(f.l, true); sim.floors.turn(f.st, true); sim.fire.scorch(f.ash);
     for (const d of st.doors) if (d.open !== d.target) { d.open = d.target; st.setDoorRot(d); }
-    sim.tracks.unpack(f.tk, sim.time);
+    sim.tracks.unpack(f.tk, sim.time); sim.gore.sync(f.go);
     sim.events.length = 0; sim.tick = f.tick;
     this.ack(f.tick);
   }
@@ -126,6 +126,7 @@ export class Replica {
     if (o.m) sim.atlas.sync(o.m); if (o.mi) sim.missions.sync(o.mi); if (o.pl) sim.plants.sync(o.pl); if (o.l) sim.floors.lose(o.l); if (o.st) sim.floors.turn(o.st);
     for (const u of o.u ?? []) sim.builds.sync(u);
     if (o.f) sim.fire.sync(o.f);
+    if (o.go) sim.gore.sync(o.go);
     if (o.an) sim.wild.sync(o.an);
     for (const [id, g, ...b] of o.w ?? []) st.setWindow(st.windows[id], !!g, b);
     for (const b of o.b ?? []) {
@@ -164,7 +165,7 @@ export class Replica {
       case 'debris': sim.spawnDebris(...(e.a as Parameters<Sim['spawnDebris']>)); return;
       case 'ragdoll': {
         const z = this.byId.get(e.z); if (!e.gib) this.dead.set(e.z, this.clock + 300); if (!z) return;
-        if (!old && near(z.x, z.z)) spawnRagdoll(sim, zombiePose(z), e.mask, z.scale, z.type, z.look, new Vector3(...e.v), e.part, new Vector3(...e.push), e.gib);
+        if (!old && near(z.x, z.z)) spawnRagdoll(sim, zombiePose(z), e.mask, z.scale, z.type, z.look, new Vector3(...e.v), e.part, new Vector3(...e.push), e.gib, e.gib ? 0 : z.id);
         if (e.gib) z.mask &= ~e.mask; else this.remove(z);
         return;
       }
@@ -223,7 +224,7 @@ export class Replica {
     sim.phaseT = Math.max(0, sim.phaseT - dt * sim.dev.clock);
     if (sim.drop && sim.sinkDrop(dt)) sim.drop.y = 0;
     if (sim.call) sim.call.t = Math.min(60, sim.call.t + (sim.call.alone ? 0 : dt));
-    sim.world.step(); sim.floors.update(dt); updateCorpses(sim);
+    sim.world.step(); sim.floors.update(dt); updateCorpses(sim); sim.gore.update(dt);
     sim.tracks.update(sim, dt); // marks in the snow, from where we see everyone walk
   }
 

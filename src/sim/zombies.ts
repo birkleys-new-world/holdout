@@ -139,7 +139,7 @@ export function damageZombie(sim: Sim, z: Zombie, part: number, dmg: number, dir
       }
     }
   }
-  if (z.hp <= 0) return killZombie(sim, z, part, dir, impulse, head);
+  if (z.hp <= 0) return killZombie(sim, z, part, dir, impulse, head, blast);
   const heavy = ZOMBIES[z.type].mass / 75;
   if (!z.climb) {
     const leg = g === 'legL' || g === 'legR';
@@ -167,7 +167,7 @@ export function burnZombie(sim: Sim, z: Zombie, dmg: number) {
 /** Bodies and limbs are scenery: a server only tells its clients to throw one. */
 function fling(sim: Sim, z: Zombie, mask: number, v: Vector3, part: number, push: Vector3, gib: boolean) {
   if (sim.headless) sim.emit({ t: 'ragdoll', z: z.id, x: z.x, mask, v: v.toArray(), part, push: push.toArray(), gib });
-  else spawnRagdoll(sim, z.pose, mask, z.scale, z.type, z.look, v, part, push, gib);
+  else spawnRagdoll(sim, z.pose, mask, z.scale, z.type, z.look, v, part, push, gib, gib ? 0 : z.id);
 }
 function sever(sim: Sim, z: Zombie, mask: number, dir: Vector3, part: number) {
   mask &= z.mask;
@@ -179,8 +179,9 @@ function sever(sim: Sim, z: Zombie, mask: number, dir: Vector3, part: number) {
   sim.emit({ t: 'sever', x: p.x, y: p.y, z: p.z, head: false });
 }
 
-function killZombie(sim: Sim, z: Zombie, part: number, dir: Vector3, impulse: number, head: boolean) {
+function killZombie(sim: Sim, z: Zombie, part: number, dir: Vector3, impulse: number, head: boolean, blast = false) {
   z.alive = false;
+  sim.gore.killed(z, blast);
   const v = z.body.linvel();
   zombiePose(z);
   fling(sim, z, z.mask, vel.set(v.x * 0.8, 0, v.z * 0.8), part, imp.copy(dir).multiplyScalar(Math.min(impulse * 1.6, 420)), false);
@@ -277,18 +278,21 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       const scent = (p.bleed > 0 || p.hp < 35) && !depthAt(sim, p.x, p.z) /* water washes the smell away */ ? 3 + 3 * p.bleed + (p.hp < 35 ? 3 : 0) : 0;
       const nose = scent && !z.aware ? scentRange(sim, scent, p.x, p.z, z.x, z.z) : 0; // the wind carries it, the rain washes it out
       if (d < nose) {
+        if (z.alert <= 0) sim.gore.drew(z, 'wound', p.x, p.z);
         z.hx = p.x; z.hz = p.z; z.ht = Math.max(z.ht, 4); z.alert = Math.max(z.alert, 6);
         if (d < Math.min(nose, scent) * 0.35) z.sees = z.sees || sim.canSee(z.x, 1.2, z.z, p.x, 1.2, p.z) || d < 1.5;
       }
     }
     if (z.sees && p) { z.sx = p.x; z.sz = p.z; z.hunt = 0; z.veiled = 0; }
     followTrail(sim, z); // footprints or blood it has stumbled on, if nothing else has its attention
+    sim.gore.seek(z); // or the smell of its own kind lying dead
     if (z.sees) {
       if (!z.aware) {
         z.aware = true; z.sus = 0; z.ht = 0; sim.emit({ t: 'groan', x: z.x, z: z.z, kind: z.type, mood: 'alert' }); z.groanT = r.range(3, 7);
         // Its cry brings the others: the close ones know where you are, the rest come to look.
         if (p) for (const o of sim.zombies) if (o !== z && !o.aware) {
           const od = sim.floors.gap(o.x, o.z, z.x, z.z);
+          if (od < 14 && (od < 6 || o.alert <= 0)) sim.gore.drew(o, 'cry', z.x, z.z);
           if (od < 6) { o.aware = true; o.lost = 0; } else if (od < 14) { o.alert = Math.max(o.alert, 10); o.hx = p.x; o.hz = p.z; o.ht = 10; }
         }
       }
@@ -364,7 +368,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   let gx = 0, gz = 0, go = false, speed = z.speed;
   if (z.type === 'crawler') { const w = scaleWall(sim, z, p); if (w === true) { setV(0, 0, 9); return; } if (w) { gx = w.x - z.x; gz = w.z - z.z; go = true; } }
   const c = cellAt(z.x, z.z);
-  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : null;
+  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt ? sim.noiseField : sim.gore.fieldFor(z);
   // With nobody in sight, a running generator or a burning lamp is the next best thing.
   const m = z.sees ? null : sim.builds.lure(z.x, z.z);
   if (m) {
@@ -407,7 +411,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
       if (!sim.nav.isOpen(z.x + gx * 0.8, z.z + gz * 0.8)) { z.wanderT = 0; go = false; }
     }
   }
-  if (!z.aware && z.alert > 0) speed *= 0.8;
+  if (!z.aware && (z.alert > 0 || sim.gore.going(z))) speed *= 0.8; // the same pace to a smell as to a noise
   if (z.type === 'runner') { if (!fast) speed *= 0.36; else if (!z.aware) speed *= 0.3; }
   if (z.aware && z.sees && !z.crawl && d < 6) speed *= 1.0; // once it has seen you it lunges the last few metres
   if (z.type === 'crawler') { if (!(z.mask & bit(P.farmL)) || !(z.mask & bit(P.farmR)) || !(z.mask & bit(P.shinL)) || !(z.mask & bit(P.shinR))) speed *= 0.5; }
@@ -442,7 +446,7 @@ function scream(sim: Sim, z: Zombie) {
   sim.emit({ t: 'sound', id: 'scream', x: z.x, z: z.z });
   for (const o of sim.zombies) if (o !== z) {
     const d = sim.floors.gap(o.x, o.z, z.x, z.z), ux = flat(o.x) - flat(z.x), uz = o.z - z.z;
-    if (d < reach(air, carry, ux, uz)) { o.aware = true; o.lost = 0; o.sus = 0; }
+    if (d < reach(air, carry, ux, uz)) { if (!o.aware) sim.gore.drew(o, 'cry', z.x, z.z); o.aware = true; o.lost = 0; o.sus = 0; }
     if (d < reach(air, frenzy, ux, uz)) o.rage = SCREAM.time;
   }
 }

@@ -308,7 +308,7 @@ export class Sim {
   }
   /** Stand-in friends made with the dev tools, by id. They have no player behind them. */
   bots = new Set<number>();
-  removePlayer(id: number) { const p = this.players.get(id); if (!p) return; if (p.car >= 0) this.garage.leave(p); letGo(this, p); this.world.removeRigidBody(p.body); this.players.delete(id); this.bots.delete(id); }
+  removePlayer(id: number) { const p = this.players.get(id); if (!p) return; if (p.car >= 0) this.garage.leave(p); letGo(this, p); this.gore.release(p); this.world.removeRigidBody(p.body); this.players.delete(id); this.bots.delete(id); }
   /** Move a body at once instead of waiting for the next physics step, to run several inputs in one tick. */
   place(p: Player) { p.body.setTranslation({ x: p.x, y: 0.9, z: p.z }, false); this.world.propagateModifiedBodyPositionsToColliders(); }
   /** Points the world is kept loaded around. */
@@ -386,7 +386,7 @@ export class Sim {
     for (const zb of this.zombies) {
       const gap = this.floors.gap(zb.x, zb.z, x, z); if (gap >= most || gap >= reach(air, radius, flat(zb.x) - flat(x), zb.z - z)) continue; // farther downwind than up
       heard = true;
-      if (!zb.aware) { zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
+      if (!zb.aware) { if (zb.alert <= 0) this.gore.drew(zb, 'noise', x, z); zb.alert = Math.max(zb.alert, 12); zb.hx = x; zb.hz = z; zb.ht = 10; } // it goes to look
     }
     if (heard && (!this.noiseAt || radius > 6)) this.noiseAt = { x, z, t: 12 };
   }
@@ -819,6 +819,6 @@ export class Sim {
     if (this.call) updateCall(this, dt); this.missions.update(dt);
     this.director(dt);
     this.world.step();
-    this.floors.update(dt); updateCorpses(this);
+    this.floors.update(dt); updateCorpses(this); this.gore.update(dt);
   }
 }
