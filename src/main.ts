@@ -169,7 +169,7 @@ class Game {
   /** The rifle scope (Y): where it looks, magnification step, range under the crosshair, and the drift the gun adds (sway, recoil). */
   scoped = false; look = { yaw: 0, pitch: 0 }; power = 1; range = -1; drift = { yaw: 0, pitch: 0 }; private dir = new THREE.Vector3();
   private sleeping = new SleepView(audio);
-  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && !p.sleep && !!gunOf(p).def.scope && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
+  canScope() { const p = this.p; return playing && p.alive && !(p.down > 0) && !p.sleep && !(p.tdT > 0) && !!gunOf(p).def.scope && !(p.car >= 0 && p.seat === 0) && !this.panels.busy && !this.panels.placing; }
   setScope(on: boolean) {
     if (on && !this.canScope()) { const d = gunOf(this.p).def; if (!d.scope) this.hud.message(`The ${d.name} has no scope`); return; }
     if (on === this.scoped) return;
@@ -375,10 +375,10 @@ class Game {
     this.world.update(sim.time, dt, this.focus.x, this.focus.z, clamp(1 - this.day * 1.6, 0, 1), far);
     this.world.plants.update(run ? dt : 0, sim.time, { x: ex, z }, this.weather, (a, b, v) => audio.rustle(a, b, v));
     if (run) for (const f of this.world.fires) this.fx.fire(f.x, f.z, dt);
-    this.me.laden = sim.missions.hauling(p); this.me.drag = this.dragging(p); this.me.ride = this.cars.seat(p); this.me.bed = bedOf(sim, p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
+    this.me.laden = sim.missions.hauling(p); this.me.drag = this.dragging(p); this.me.victim = p.tdT > 0 ? sim.zombies.find(z => z.id === p.tdZ) ?? null : null; this.me.ride = this.cars.seat(p); this.me.bed = bedOf(sim, p); this.me.update(p, a, dt, sim.time, off, partner(sim, p));
     this.sleeping.update(sim, p, dt, playing, this.pipe.renderer.domElement);
     if (!rep) for (const id of sim.bots) if (!this.friends.has(id)) this.friends.set(id, new PlayerView(this.scene, this.me.light.map!, id, true)); // a test friend from the dev tools
-    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.drag = this.dragging(q); v.ride = this.cars.seat(q); v.bed = bedOf(sim, q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
+    for (const [id, v] of this.friends) { const q = sim.players.get(id); v.group.visible = !!q; if (q) { v.laden = sim.missions.hauling(q); v.drag = this.dragging(q); v.victim = q.tdT > 0 ? sim.zombies.find(z => z.id === q.tdZ) ?? null : null; v.ride = this.cars.seat(q); v.bed = bedOf(sim, q); v.update(q, a, dt, sim.time, undefined, partner(sim, q)); } else v.light.intensity = 0; }
     this.missions.update(sim, sim.time, id => id === p.id ? this.me : this.friends.get(id)); this.quests.update(sim, viewer.x, p.alive ? p.z : this.eye.z);
     this.beams = [this.me, ...this.friends.values()].filter(v => v.group.visible && v.beam.dir.w > 0).map(v => v.beam);
     this.dead.update(sim, a, dt, this.visible, this.focus.x, this.focus.z);

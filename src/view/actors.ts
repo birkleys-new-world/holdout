@@ -9,11 +9,14 @@ import { clamp, Rng, wrap } from '../sim/rng.ts';
 import { HIP, jointWorld, P, PARTS, Pose, setJoint, setRoot, setTurn, STAND } from '../sim/rig.ts';
 import { gunOf, gunY, type Player } from '../sim/player.ts';
 import type { Sim } from '../sim/sim.ts';
-import { flat as ground, level, STOREY } from '../sim/levels.ts';
+import { flat as ground, level, onto, STOREY } from '../sim/levels.ts';
 import { shown, up as floorY } from './storeys.ts';
 import { poseAt } from '../sim/zombies.ts';
 import { Kit, mesh, vmat } from './geo.ts';
 import { strike, SWINGS, type Strike } from './swing.ts';
+import { takeArms, takenBody } from './takedown.ts';
+import { TD_KINDS, tdSecs } from '../sim/takedown.ts';
+import type { Zombie } from '../sim/zombies.ts';
 import { dress as dressGun, gunModels, meleeGeo, type GunModel, chuteGeo } from './models.ts';
 import { B } from './body.ts';
 import { sinkAt } from './water.ts';
@@ -133,6 +136,7 @@ export class PlayerView {
   fire(big: boolean) { this.flashT = 0.045; this.hot = 0.7; this.flash.scale.setScalar(big ? 1.5 : 1); this.flash.rotation.z = Math.random() * 6; }
 
   /** off: a correction from the server that is still being smoothed away. */
+  /** The zombie they are taking down. */ victim: Zombie | null = null; private prey = new Pose();
   /** The body they are dragging, if any: where the game keeps it. */ drag: { x: number; z: number } | null = null;
   /** Set while they are asleep: the bed they lie on (sleep.ts). */ bed: Bed | null = null;
   /** On their back on a bed or slung in a hammock, nothing in their hands. */
@@ -181,13 +185,16 @@ export class PlayerView {
     }
     const breath = !flat ? Math.sin(time * (1.7 + run * 1.8)) * (0.012 + run * 0.012) : 0; this.hold[0] = this.hold[1] = null;
     // Leaning tips the upper body so the head moves out by p.lean; a stumble pitches it forward.
+    // A takedown: bent over it and sunk with it, arms on it (takedown.ts).
+    const victim = this.victim && p.tdT > 0 && p.alive && !flat && !(p.down > 0) ? this.victim : null, tdK = victim ? clamp(1 - p.tdT / tdSecs(p.tdK), 0, 1) : 0, vx = victim ? ground(victim.px + (onto(victim.x, victim.px) - victim.px) * alpha) : 0;
+    const td = victim ? takenBody(tdK, victim.crawl || victim.type === 'crawler', p.tdK, cr) : { bend: 0, drop: 0 }; if (victim) hipY -= td.drop;
     const leanA = Math.asin(clamp(p.lean / 0.62, -0.9, 0.9)) * (1 - pr), st = clamp(p.stumble / 0.35, 0, 1), fall = p.fallen > 0 ? 1 : 0, hang = mate && !this.laden && !towed && !tows ? Math.sign((mx - x0) * Math.cos(yaw) - (mz - z0) * Math.sin(yaw)) * (p.carry < 0 ? -0.16 : 0.07) : 0; // the hurt one leans in on the other, who leans out against it
-    const swing = p.melee && SWINGS[p.melee.id] && p.shoveT > 0 && !idle && !p.climb ? SWINGS[p.melee.id] : null, hit = this.hit; if (swing) strike(swing, 1 - Math.max(0, p.shoveT - TICK * alpha) / 0.65, yaw, hit); else hit.out = hit.twist = hit.bend = 0;
+    const swing = p.melee && SWINGS[p.melee.id] && p.shoveT > 0 && !idle && !p.climb && !victim ? SWINGS[p.melee.id] : null, hit = this.hit; if (swing) strike(swing, 1 - Math.max(0, p.shoveT - TICK * alpha) / 0.65, yaw, hit); else hit.out = hit.twist = hit.bend = 0;
     this.stoop += ((p.gunPitch < -0.25 && !run ? clamp(-p.gunPitch - 0.25, 0, 0.9) * 0.45 : 0) * (1 - pr) * (idle ? 0 : 1) - this.stoop) * Math.min(1, dt * 10); // bending to look down
     if (upright) {
       // The hips are the recording's. The chest squares up to the gun and keeps the recording's sway; the head looks where you look.
-      pose.q[P.pelvis].copy(mover.pelvis).multiply(q2.setFromEuler(eu.set(mover.tip.z * 0.5 + run * clamp(p.speed / 5, 0, 1) * 0.1, 0, -mover.tip.x * 0.5))); pose.p[P.pelvis].set(0, STAND - HIP, 0).applyQuaternion(pose.q[P.pelvis]); pose.p[P.pelvis].x += x; pose.p[P.pelvis].y += hipY; pose.p[P.pelvis].z += z;
-      const c = mover.chest, h = mover.head, bend = this.stoop + hit.bend + breath + st * 0.45 + cr * 0.3 + (tows ? 0.3 : 0) + haulBend, face = yaw + this.square * (1 - run), off = wrap(mover.yaw - yaw) * (1 - run), ahead = mover.tip.z * Math.cos(off) - mover.tip.x * Math.sin(off), aside = mover.tip.x * Math.cos(off) + mover.tip.z * Math.sin(off), body = mover.yaw + c.y * (0.4 + run * 0.6), turned = wrap(face - body);
+      pose.q[P.pelvis].copy(mover.pelvis).multiply(q2.setFromEuler(eu.set(mover.tip.z * 0.5 + run * clamp(p.speed / 5, 0, 1) * 0.1, 0, -mover.tip.x * 0.5))); pose.p[P.pelvis].set(0, STAND - HIP - td.drop, 0).applyQuaternion(pose.q[P.pelvis]); pose.p[P.pelvis].x += x; pose.p[P.pelvis].y += hipY; pose.p[P.pelvis].z += z;
+      const c = mover.chest, h = mover.head, bend = this.stoop + hit.bend + td.bend + breath + st * 0.45 + cr * 0.3 + (tows ? 0.3 : 0) + haulBend, face = yaw + this.square * (1 - run), off = wrap(mover.yaw - yaw) * (1 - run), ahead = mover.tip.z * Math.cos(off) - mover.tip.x * Math.sin(off), aside = mover.tip.x * Math.cos(off) + mover.tip.z * Math.sin(off), body = mover.yaw + c.y * (0.4 + run * 0.6), turned = wrap(face - body);
       setTurn(pose, P.chest, q2.setFromEuler(eu.set((clamp(c.x, -0.1, 0.14) + (c.x - clamp(c.x, -0.1, 0.14)) * clamp(p.speed / 0.8, 0, 1)) * (0.65 + run * 0.35) + 0.05 + run * clamp(p.speed / 5, 0, 1) * 0.2 + ahead + p.ads * 0.06 + bend, body + turned * (1 - run * (1 - GLANCE.chest)) + hit.twist, c.z * 0.8 + leanA + hang - aside, 'YXZ')), 1);
       setTurn(pose, P.head, q2.setFromEuler(eu.set(clamp(h.x, -0.3, 0.3) * 0.4 + this.stoop * 1.1 + st * 0.2 + p.ads * 0.1 + run * 0.06, yaw + wrap(mover.yaw + clamp(h.y, -0.4, 0.4) - yaw) * (0.25 + run * (0.75 - GLANCE.head)), clamp(h.z, -0.2, 0.2) * 0.6 + leanA * 0.5, 'YXZ')), 1);
     } else if (grounded) { // hand, knee, hand, chest; and then elbows and knees in turn
@@ -197,7 +204,7 @@ export class PlayerView {
       setTurn(pose, P.chest, q2.copy(QY).multiply(d.chest), 1); setTurn(pose, P.head, q2.copy(QY).multiply(d.head), 1);
     } else {
       setRoot(pose, x, hipY, z, legYaw, ((0.05 + run * 0.15 + up * 0.5 + dd * 1.5) * (1 - pr) + pr * 1.45 + st * 0.25) * (1 - sit) - (car ? 0.12 : 0.6) * sit, Math.sin(time * 9) * 0.08 * st + fall * pr * 0.35 + hang * 0.5);
-      setJoint(pose, P.chest, breath + this.stoop + hit.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + (tows ? 0.3 : 0) + haulBend, (hit.twist + 0.22 * (1 - run) * (1 - dd) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + hang, 1);
+      setJoint(pose, P.chest, breath + this.stoop + hit.bend + td.bend + (0.1 + cr * 0.35 + run * 0.16 + p.ads * 0.05) * (1 - pr) - pr * 0.28 + st * 0.4 + (tows ? 0.3 : 0) + haulBend, (hit.twist + 0.22 * (1 - run) * (1 - dd) * (1 - pr)) * (1 - sit) + clamp(wrap(yaw - legYaw), -1.1, 1.1) * sit, leanA + hang, 1);
       setJoint(pose, P.head, -breath * 0.7 + this.stoop * 0.3 + (-0.1 - cr * 0.3 - run * 0.1) * (1 - pr) - pr * 0.85, -0.2 * (1 - run) * (1 - pr) - hit.twist * 0.8, p.ads * -0.12 - leanA * 0.5, 1);
     }
     if (upright || grounded) { /* legs further down, with the feet */
@@ -220,7 +227,7 @@ export class PlayerView {
 
     // Gun placement: up in the shoulder, before the eye, across the chest at a run, or in the hand that is not on the ground.
     const gun = gunOf(p), gm = this.guns[gun.def.id], how = HOLDS[gun.def.id] ?? HOLDS.carbine; dressGun(gm, gun);
-    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !(wheel && o < 0.35) && !this.laden && !haul;
+    for (const k in this.guns) this.guns[k].root.visible = k === gun.def.id && !(p.alive && idle) && !(wheel && o < 0.35) && !this.laden && !haul && !victim;
     const gy = gunY(p) - (car ? 0 : sit * Math.max(0, gunY(p) - 0.7)), sw = p.swap > 0 ? Math.sin(Math.min(1, p.swap / gun.def.t.swap) * Math.PI) : 0, sY = Math.sin(yaw), cY = Math.cos(yaw);
     const rl = p.reload ? 1 : 0; this.tilt += (rl - this.tilt) * Math.min(1, dt * 9); this.hot -= dt;
     const busy = p.action ? 1 : 0; this.low += (Math.max(busy, run) - this.low) * Math.min(1, dt * 9); this.square += ((idle || swing ? 0.2 : this.laden || haul || mate || (wheel && o < 0.35) ? 0 : blade(how) * (1 - this.low)) - this.square) * Math.min(1, dt * 8);
@@ -300,7 +307,8 @@ export class PlayerView {
       if (wheel && o < 0.35) for (const s of [1, -1]) { // hands on the steering wheel, turning with it
         const t = car!.steer * 2.2, u = Math.cos(t) * 0.16 * s, h = 0.95 + Math.sin(t) * 0.14 * s, f = 0.43 + (h - 0.95) * 0.5; T.set(x0 + cY * u + sY * f, h, z0 - sY * u + cY * f); const at = T.clone(); reach(pose, s > 0 ? P.uarmL : P.uarmR, s > 0 ? P.farmL : P.farmR, at, PL.set(cY * 0.7 * s, -0.8, -sY * 0.7 * s).clone()); this.hold[s > 0 ? 0 : 1] = round(pose, s > 0, V.set(-Math.sin(t) * s * cY, Math.cos(t) * s * s, Math.sin(t) * s * sY).normalize().clone(), this.hq[s > 0 ? 0 : 1]);
       }
-      for (const k in this.arms) this.arms[k].visible = !!swing && k === p.melee!.id;
+      for (const k in this.arms) this.arms[k].visible = victim ? k === TD_KINDS[p.tdK] : !!swing && k === p.melee!.id;
+      if (victim) { this.hold[0] = this.hold[1] = null; takeArms(pose, poseAt(victim, this.prey, vx, victim.pz + (victim.z - victim.pz) * alpha, victim.pyaw + wrap(victim.yaw - victim.pyaw) * alpha, time), tdK, p.tdK, yaw, this.arms[TD_KINDS[p.tdK]]); }
       if (swing) { // the weapon in the right hand, as far out as the arm goes; the big ones take both
         const m = this.arms[p.melee!.id], y = gy - PLAYER.gunY + hit.at[1]; T.set(x - cY * hit.at[0] + sY * hit.at[2], y, z + sY * hit.at[0] + cY * hit.at[2]);
         jointWorld(pose, P.uarmR, 1, V); const l = T.distanceTo(V); if (l > 0.56) T.sub(V).multiplyScalar(0.56 / l).add(V);
