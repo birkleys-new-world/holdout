@@ -1,3 +1,4 @@
+import type { Field } from './nav.ts';
 import { depthAt, wadeSpeed } from './water.ts';
 import { stride } from './walks.ts';
 import { FLASH, mireAt, reach, heardRadius, scentRange, sightBetween, sightRange, soundAt } from './exposure.ts';
@@ -23,6 +24,8 @@ export interface Zombie {
   aware: boolean; sees: boolean; alert: number; lost: number;
   /** sus: how sure an unaware zombie is that it saw someone, 0..1. hx, hz, ht: where it heard or smelled something, and how long it keeps looking. */
   sus: number; hx: number; hz: number; ht: number; /** it has come a long way for that, and finds its way round things */ trek: boolean;
+  /** The Butcher of the side quest (quests.ts), and, once it has given up a chase, the way home it follows, deaf and blind. */
+  lair?: boolean; home?: Field;
   /** hunt: spots it still means to search after losing you among plants. sx, sz: where it last saw you. veiled: seconds plants have hidden you. */
   hunt: number; sx: number; sz: number; veiled: number;
   /** The footprint or drip it is walking to, by when it was made (0: not following), and when it may take up another trail. */
@@ -198,7 +201,7 @@ function killZombie(sim: Sim, z: Zombie, part: number, dir: Vector3, impulse: nu
   sim.world.removeRigidBody(z.body);
   sim.zombies.splice(sim.zombies.indexOf(z), 1);
   sim.kills++; const by = sim.players.get(sim.shooter); if (by) by.kills++;
-  sim.emit({ t: 'kill', p: sim.shooter, type: z.type, x: z.x, z: z.z, head }); sim.missions.killed(z);
+  sim.emit({ t: 'kill', p: sim.shooter, type: z.type, x: z.x, z: z.z, head }); sim.missions.killed(z); sim.quests.killed(z);
 }
 
 export function updateZombies(sim: Sim, dt: number) {
@@ -266,7 +269,7 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   sim.builds.tread(z, dt); if (!z.alive) return;
 
   // Perception, spread across ticks: sight, hearing (see sim.noise) and the smell of blood.
-  if ((sim.tick + z.id) % 12 === 0) {
+  if ((sim.tick + z.id) % 12 === 0 && !z.home) {
     z.mire = mireAt(sim, z.x, z.z); // snow and mud underfoot: looked up here, not every tick
     z.sees = false; let veiled = false;
     if (p) {
@@ -384,9 +387,9 @@ function updateZombie(sim: Sim, z: Zombie, dt: number) {
   let gx = 0, gz = 0, go = false, speed = z.speed;
   if (z.type === 'crawler') { const w = scaleWall(sim, z, p); if (w === true) { setV(0, 0, 9); return; } if (w) { gx = w.x - z.x; gz = w.z - z.z; go = true; } }
   const c = cellAt(z.x, z.z);
-  const field = z.aware && p ? p.field : z.alert > 0 && sim.noiseAt && (!z.trek || toNoise(sim, z) < 12) ? sim.noiseField : sim.gore.fieldFor(z);
+  const field = z.home ? z.home : z.aware && p ? p.field : z.alert > 0 && sim.noiseAt && (!z.trek || toNoise(sim, z) < 12) ? sim.noiseField : sim.gore.fieldFor(z);
   // With nobody in sight, a running generator or a burning lamp is the next best thing.
-  const m = z.sees ? null : sim.builds.lure(z.x, z.z);
+  const m = z.sees || z.home ? null : sim.builds.lure(z.x, z.z);
   if (m) {
     const mx = m.x - z.x, mz = m.z - z.z, l = Math.hypot(mx, mz) + 0.01, near = Math.max(0, l - 1);
     if (sim.nav.clearLine(z.x, z.z, z.x + mx / l * near, z.z + mz / l * near) && sim.canSee(z.x, 1.2, z.z, m.x, 1.2, m.z)) {

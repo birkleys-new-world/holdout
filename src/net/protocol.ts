@@ -2,6 +2,7 @@
 import { isMark, type AtlasWire } from '../sim/atlas.ts';
 import type { MissionWire } from '../sim/missions.ts';
 import type { GoreWire } from '../sim/gore.ts';
+import { SIDES, type QuestWire } from '../sim/quests.ts';
 import { RECIPES, type WireBuilt } from '../sim/builds.ts';
 import { weapon, type AttId, type GunId, type ZType } from '../sim/config.ts';
 import { WOUNDS } from '../sim/injuries.ts';
@@ -61,6 +62,7 @@ function validCmd(c: any, dev: boolean): boolean {
     case 'take': case 'put': case 'drop': case 'use': return n(c.uid);
     case 'car': return isJob(c.job) && (c.n === 0 || c.n === 1 || c.n === 2 || c.n === 3);
     case 'craft': return RECIPES.some(r => r.id === c.id);
+    case 'quest': return SIDES.includes(c.id) && typeof c.on === 'boolean';
     case 'place': return n(c.uid) && n(c.x) && n(c.z);
     case 'takeAll': case 'close': case 'repack': case 'molotov': return true;
     case 'stowGun': case 'dropGun': case 'clean': return c.slot === 0 || c.slot === 1 || c.slot === 2;
@@ -182,9 +184,9 @@ export interface Tail {
   h?: Head; pub?: Record<number, Public>; gone?: number[]; gear?: Gear; busy?: Busy;
   /** Map tiles the server built since the last snapshot, in order: [i, j, containers before it]. Built before anything else in the tail. */
   t?: [i: number, j: number, c: number][];
-  /** the squad's map, whole, when it changed */ m?: AtlasWire; /** the mission, the same way */ mi?: MissionWire; /** plants that were flattened, cut or burnt: cell, state... */ pl?: number[];
+  /** the squad's map, whole, when it changed */ m?: AtlasWire; /** the mission, the same way */ mi?: MissionWire; /** the side quests, the same way */ qs?: QuestWire; /** plants that were flattened, cut or burnt: cell, state... */ pl?: number[];
 }
-export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; h: Head; pub: Record<number, Public>; /** footprints and blood already there (tracks.ts) */ tk: number[]; /** bodies and blood stains */ go: GoreWire; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
+export interface Full { tick: number; check: number; broken: number[]; hurt: [number, number][]; d: WireDoor[]; w: WireWindow[]; b: WireBox[]; c: WireCar[]; g: WireGround[]; u: WireBuilt[]; f: number[]; pl: number[]; l: number[]; st: number[]; /** barricades standing: their cells */ up: number[]; ash: number[]; fog: [i: number, j: number, seen: string][]; known: number[]; m: AtlasWire; mi: MissionWire; qs: QuestWire; h: Head; pub: Record<number, Public>; /** footprints and blood already there (tracks.ts) */ tk: number[]; /** bodies and blood stains */ go: GoreWire; tiles?: [i: number, j: number, c: number][]; story?: { read: string[]; flags: Record<string, number>; ended: string } }
 
 /** Fingerprint of a generated world (every tile built so far), to be sure both sides built the same one. */
 export function fingerprint(sim: Sim) {

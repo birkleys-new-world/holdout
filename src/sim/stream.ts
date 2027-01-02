@@ -140,7 +140,8 @@ export class Stream {
     for (let i = sim.zombies.length - 1; i >= 0; i--) {
       const z = sim.zombies[i];
       if (this.near(z.x, z.z) < SLEEP || z.climb) continue;
-      if (!z.crawl || z.type === 'crawler') { // one that lost its legs doesn't last
+      if (z.lair) sim.quests.stored(z); // the Butcher keeps its own place and wounds
+      else if (!z.crawl || z.type === 'crawler') { // one that lost its legs doesn't last
         const p: Pop = { x: z.x, z: z.z, type: z.type, hp: z.hp }, c = this.at(z.x, z.z); c.pop.push(p);
         if (z.aware) this.send(p, c, z.sx, z.sz); else if (z.ht > 0) this.send(p, c, z.hx, z.hz); // on to where it last saw or heard you
       }

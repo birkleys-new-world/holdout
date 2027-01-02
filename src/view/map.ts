@@ -11,6 +11,7 @@ import type { Poi } from '../sim/worldgen.ts';
 import { settings, opt } from '../settings.ts';
 import { TEAM } from './team.ts';
 import { badge, ICONS, svg, type Icon } from './mapicons.ts';
+import { cardsNow, questMarks } from './questlog.ts';
 import { BUILDING, crosses, INK, Land, PAPER, wear } from './paper.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -33,6 +34,8 @@ const LAYERS: Layer[] = [
   { id: 'marks', name: 'Markers', edge: true, none: 'Click the map to add one', all: s => s.atlas.marks.map(m => ({ x: m.x, z: m.z, name: nameOf(m), icon: m.kind, mark: m })) },
   { id: 'drops', name: 'Supply drops', edge: true, none: 'None right now', all: s => s.dropMark && !s.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === s.dropMark!.x) ? [{ x: flat(s.dropMark.x), z: s.dropMark.z, name: 'Supply drop', icon: 'drop' }] : [] },
   ...!MISSION.on ? [] : [{ id: 'mission', name: 'Mission', edge: true, none: 'Listen to a radio to hear of one', all: s => { const m = s.missions.cur; if (!m) return []; const g = s.missions.goal(m), w = s.missions.where(m), l: Thing[] = [{ x: flat(g.x), z: g.z, name: g.name, icon: 'mission', ring: m.kind === 'butcher' ? 45 : m.kind === 'nest' ? 16 : undefined }]; if (g.name !== MISSIONS[m.kind].map && m.car >= 0) l.push({ x: flat(w.x), z: w.z, name: MISSIONS[m.kind].map, icon: 'mission' }); return l; } } satisfies Layer],
+  { id: 'mainq', name: 'Main quest', edge: true, none: 'Nowhere marked yet', all: s => questMarks(cardsNow(s)).filter(m => m.main).map(m => ({ x: m.x, z: m.z, name: m.name, icon: 'mainquest' as const, ring: m.r })) },
+  { id: 'sideq', name: 'Side quests', edge: true, none: 'Take one on in your journal', all: s => questMarks(cardsNow(s)).filter(m => !m.main).map(m => ({ x: m.x, z: m.z, name: m.name, icon: 'sidequest' as const, ring: m.r })) },
   { id: 'radios', name: 'Radios', none: 'None found yet', all: s => { const out = lost(s).length > 0; const m = s.missions.cur, end = m && s.missions.goal(m); // the mission's own mark goes over the radio it ends at
     return s.radios.filter(r => !(end && Math.hypot(flat(end.x) - r.x, end.z - r.z) < 1)).filter(r => out || s.map.pois[r.poi]?.known).map(r => ({ x: r.x, z: r.z, name: out ? 'Call for help' : 'Radio', icon: 'radio' as const })); } },
   { id: 'cars', name: 'Cars', none: 'Open up or drive one to add it', all: (s, me) => [...s.garage.known].map(i => s.cars[i]).filter(c => c && c.id !== me.car && !c.dead && !s.garage.gone(c)).map(c => { const why = s.garage.fault(c), left = s.garage.fuel(c); return { x: c.m?.x ?? c.x, z: c.m?.z ?? c.z, name: why ? `Car: ${why[0].toLowerCase()}${why.slice(1)}` : `Car (${left.toFixed(1)} cans of fuel)`, icon: 'car' as const }; }) },
@@ -236,9 +239,9 @@ export class MapView {
         if (t.icon) badge(g, t.icon, ex, ey, 11); else { g.fillStyle = t.ink ?? INK; g.strokeStyle = '#1d170e'; g.lineWidth = 2; g.beginPath(); g.arc(ex, ey, 7, 0, 6.29); g.fill(); g.stroke(); }
         this.edges.push({ x: ex, y: ey, to: t }); continue;
       }
-      if (t.who) continue; if (t.ring) { g.strokeStyle = 'rgba(142,31,22,.85)'; g.fillStyle = 'rgba(142,31,22,.13)'; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.arc(px, py, t.ring * s, 0, 6.29); g.fill(); g.stroke(); g.setLineDash([]); }
+      if (t.who) continue; if (t.ring) { const side = t.icon === 'sidequest'; g.strokeStyle = side ? 'rgba(47,111,102,.9)' : 'rgba(142,31,22,.85)'; g.fillStyle = side ? 'rgba(47,111,102,.14)' : 'rgba(142,31,22,.13)'; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.arc(px, py, t.ring * s, 0, 6.29); g.fill(); g.stroke(); g.setLineDash([]); }
       const r = s < 0.8 ? 9 : 12; badge(g, t.icon!, px, py, r, t.mark ? TEAM[t.mark.p]?.ink : undefined); if (t.mark?.id === this.pop?.id && this.pop?.id) { g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.arc(px, py, r + 5, 0, 6.29); g.stroke(); }
-      if ((s > 0.55 && (t.icon !== 'radio' || s > 1.2)) || t.icon === 'drop' || t.icon === 'mission' || t.name === 'Call for help') write(t.name, px, py + r + 9, 13, INK, true);
+      if ((s > 0.55 && (t.icon !== 'radio' || s > 1.2)) || t.icon === 'drop' || t.icon === 'mission' || t.icon === 'mainquest' || t.icon === 'sidequest' || t.name === 'Call for help') write(t.name, px, py + r + 9, 13, INK, true);
     }
     for (const m of this.marks) { const px = X(flat(m.x)), py = Y(m.z), c = m.kind === 'danger' ? '#b3281b' : TEAM[m.p]?.ink ?? '#fff', q = m.t % 1.2 / 1.2; for (const [ink, lw] of [['#1d170e', 5], [c, 2.5]] as const) { g.strokeStyle = ink; g.lineWidth = lw; g.beginPath(); g.arc(px, py, 6 + (1 - q) * 15, 0, 6.29); g.stroke(); } g.fillStyle = c; g.beginPath(); g.arc(px, py, 4, 0, 6.29); g.fill(); }
     if (this.shows('people')) for (const t of [...this.things.get('people')!].reverse()) { const q = t.who!, px = X(flat(q.x)), py = Y(q.z); arrow(px, py, Math.PI - q.yaw, t.ink!, q === me ? 13 : 11); if (q !== me) write(t.name, px, py - 20, 13, INK, true); }

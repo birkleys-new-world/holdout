@@ -48,6 +48,7 @@ export const SETTINGS = {
   down: pick('play', 'Aim down', 'Press once to switch, or only while held.', 'toggle hold look ground', 'tap', { tap: 'Press', hold: 'Hold' }),
   compass: on('play', 'Compass', 'The strip along the top that points to your markers.', 'markers direction north heading hud'),
   why: on('play', 'Why they come', 'A short line and a marker when noise, blood or a cry draws zombies your way.', 'hint noise smell scent blood gore trail wound stealth hud'),
+  questhud: on('play', 'Quests on screen', 'The main quest and your side quests, top left. The journal always has them.', 'quest objective log job hud'),
   mapat: pick('play', 'Map position', 'Beside you, so you can see what is coming, or bigger and in the middle.', 'layout size side centre center screen', 'side', { side: 'Beside you', middle: 'Middle' }),
   mapsee: on('play', 'See-through map', 'Fades the paper so the game shows behind it. Names, icons, roads and Xs stay solid.', 'transparent opacity clear', false),
   mapfade: slide('play', 'How see-through', 'For the see-through map. Higher shows more of the game.', 'transparent opacity map fade', 50, 10, 90),

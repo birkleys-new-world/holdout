@@ -54,8 +54,8 @@ export interface Story {
 
 export const BY_ID = new Map(DOCS.map(d => [d.id, d]));
 export const newStory = (): Story => ({ notes: [], read: [], flags: {}, ended: '', extra: [], docs: new Map(), paid: [] });
-/** Ids of generated side pages: sq<ti>_<tj>_<quest>_<step> and sl<ti>_<tj>_<n>. */
-export const SIDE_ID = /^s[ql]-?\d+_-?\d+_\d+(_\d+)?$/;
+/** Ids of side pages: sq<ti>_<tj>_<quest>_<step> and sl<ti>_<tj>_<n> made per tile, qsci<k> and qgst<k> of the side quests (quest-data.ts). */
+export const SIDE_ID = /^(s[ql]-?\d+_-?\d+_\d+(_\d+)?|q(sci|gst)\d)$/;
 /** Any page, main story or side. */
 export const docOf = (sim: Sim, id: string) => BY_ID.get(id) ?? sim.story.docs.get(id);
 
@@ -127,6 +127,7 @@ export function markRead(sim: Sim, id: string, by = -1) {
     for (const pid of places) { const q = sim.map.pois[pid]; if (q && !q.known) { q.known = true; sim.emit({ t: 'poi', id: pid }); } }
     if (places.length) sim.banner(d.side ? 'A side lead' : 'A new lead', places.map(pid => sim.map.pois[pid]?.name).filter(Boolean).join(', ') + '. Marked on your map');
     if (d.reward && !s.paid.includes(id)) payReward(sim, id, d.reward);
+    sim.quests.read(id);
   }
   return fresh;
 }
