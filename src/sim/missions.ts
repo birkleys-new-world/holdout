@@ -1,3 +1,4 @@
+// SWITCHED OFF (MISSION.on below): radios offer none of these and nothing is owed at nightfall. Rescue calls, the story and the side stories don't go through here.
 // Missions. A radio nobody needs for a rescue can pick up one every couple of days: go there, do it before the deadline, get paid.
 // Failing costs you the reward and nothing else.
 // Everything about a kind of mission is its entry in MISSIONS: a new one is a new entry, plus whatever it does in update().
@@ -37,9 +38,10 @@ export const MISSIONS: Record<MissionKind, Def> = {
     from: 4, hard: true, at: ['logging', 'farm', 'herders', 'gulag', 'camp', 'cabin', 'hamlet', 'mine'], far: [140, 460], need: 1 },
 };
 export const KINDS = Object.keys(MISSIONS) as MissionKind[];
-/** gap: days from taking a mission to the next one on the air.
+/** on: whether radios offer missions at all.
+ *  gap: days from taking a mission to the next one on the air.
  *  deliver: metres from the radio that count as there. laden, pair: walking speed with the crate, alone and with someone at the other end. alone: seconds the relay runs unguarded. hold: metres that count as guarding it. */
-export const MISSION = { gap: 2, deliver: 16, laden: 1.95, pair: 2.75, alone: 20, hold: 14, nest: 45, siren: 70 };
+export const MISSION = { on: false, gap: 2, deliver: 16, laden: 1.95, pair: 2.75, alone: 20, hold: 14, nest: 45, siren: 70 };
 
 export interface Mission {
   id: number; kind: MissionKind; /** where the thing is: strongbox, crate, relay, siren, the middle of the nest, the Butcher's last tracks */ x: number; z: number; yaw: number; poi: number;
@@ -71,7 +73,7 @@ export class Missions {
 
   // --- hearing about it ---
   /** What the radio would say, for its prompt. */
-  onAir(): 'busy' | 'offer' | 'new' | 'quiet' { return this.cur ? 'busy' : this.offer ? 'offer' : this.sim.day >= this.next ? 'new' : 'quiet'; }
+  onAir(): 'busy' | 'offer' | 'new' | 'quiet' { return !MISSION.on ? 'quiet' : this.cur ? 'busy' : this.offer ? 'offer' : this.sim.day >= this.next ? 'new' : 'quiet'; }
   /** Someone sat down at a radio nobody needs for a rescue: hear what is out there, and the second time take it on. */
   listen(r: Radio, p: Player) {
     const { sim } = this, s = this.onAir();
@@ -268,6 +270,7 @@ export class Missions {
   }
   /** Night falls, and with it the deadline. The words are for the night's banner. */
   nightfall(): string {
+    if (!MISSION.on) return '';
     const m = this.cur; let text = ''; if (m && this.sim.day >= m.due && !(m.kind === 'relay' && m.on)) { text = MISSIONS[m.kind].lost; this.fail(); }
     if (this.offer) { this.offer = null; this.ver++; } // it was for today
     return text;
@@ -276,6 +279,7 @@ export class Missions {
   // --- dev tools and co-op ---
   /** Dev tools: this one, now, as if just taken from the nearest radio. */
   force(kind: MissionKind) {
+    if (!MISSION.on) return false;
     const p = [...this.sim.players.values()].find(p => p.alive), r = p && [...this.sim.radios].sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)); this.drop();
     for (const q of r ?? []) if ((this.offer = this.find(q, kind))) { this.take(); return true; } return false;
   }

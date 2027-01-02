@@ -67,7 +67,7 @@ export class Hud {
   /** What a radio is good for when nobody needs rescuing. */
   private onAir(sim: Sim) {
     const M = sim.missions, o = M.offer; if (o) return `${E1}Take it on: ${MISSIONS[o.kind].name}<br><small>Pays: ${MISSIONS[o.kind].pay}. Until nightfall tomorrow</small>`;
-    return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : 'Radio: nothing but static today';
+    return M.cur ? `${E1}Hear the call again` : M.onAir() === 'new' ? `${E1}Listen to the radio` : MISSION.on ? 'Radio: nothing but static today' : 'Radio: nothing but static. Call for help here if you lose someone';
   }
   private style(id: string, k: string, s: string) { const c = id + k; if (this.cache.get(c) !== s) { this.cache.set(c, s); $(id).style.setProperty(k, s); } }
   resize(w: number, h: number) { const r = Math.min(devicePixelRatio, opt('simple') ? 1 : 2); this.cv.width = w * r; this.cv.height = h * r; this.g.setTransform(r, 0, 0, r, 0, 0); }

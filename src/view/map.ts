@@ -6,7 +6,7 @@ import type { Cmd, Player } from '../sim/player.ts';
 import { SEEN, type Sim } from '../sim/sim.ts';
 import { TILE, tileKey, tileOf } from '../sim/tiles.ts';
 import { lost } from '../sim/rescue.ts';
-import { MISSIONS } from '../sim/missions.ts';
+import { MISSION, MISSIONS } from '../sim/missions.ts';
 import type { Poi } from '../sim/worldgen.ts';
 import { settings, opt } from '../settings.ts';
 import { TEAM } from './team.ts';
@@ -32,7 +32,7 @@ const LAYERS: Layer[] = [
   { id: 'people', name: 'You and friends', edge: true, none: '', all: (s, me) => [...s.players.values()].filter(q => q.alive).sort((a, b) => (a === me ? -1 : b === me ? 1 : a.id - b.id)).map(q => ({ x: flat(q.x), z: q.z, name: q === me ? 'You' : q.name + (q.down > 0 ? ' (down)' : ''), who: q, ink: q === me ? '#fff6dc' : TEAM[q.id]?.ink ?? '#fff' })) },
   { id: 'marks', name: 'Markers', edge: true, none: 'Click the map to add one', all: s => s.atlas.marks.map(m => ({ x: m.x, z: m.z, name: nameOf(m), icon: m.kind, mark: m })) },
   { id: 'drops', name: 'Supply drops', edge: true, none: 'None right now', all: s => s.dropMark && !s.containers.some(c => c.kind === 'airdrop' && c.searched && c.x === s.dropMark!.x) ? [{ x: flat(s.dropMark.x), z: s.dropMark.z, name: 'Supply drop', icon: 'drop' }] : [] },
-  { id: 'mission', name: 'Mission', edge: true, none: 'Listen to a radio to hear of one', all: s => { const m = s.missions.cur; if (!m) return []; const g = s.missions.goal(m), w = s.missions.where(m), l: Thing[] = [{ x: flat(g.x), z: g.z, name: g.name, icon: 'mission', ring: m.kind === 'butcher' ? 45 : m.kind === 'nest' ? 16 : undefined }]; if (g.name !== MISSIONS[m.kind].map && m.car >= 0) l.push({ x: flat(w.x), z: w.z, name: MISSIONS[m.kind].map, icon: 'mission' }); return l; } },
+  ...!MISSION.on ? [] : [{ id: 'mission', name: 'Mission', edge: true, none: 'Listen to a radio to hear of one', all: s => { const m = s.missions.cur; if (!m) return []; const g = s.missions.goal(m), w = s.missions.where(m), l: Thing[] = [{ x: flat(g.x), z: g.z, name: g.name, icon: 'mission', ring: m.kind === 'butcher' ? 45 : m.kind === 'nest' ? 16 : undefined }]; if (g.name !== MISSIONS[m.kind].map && m.car >= 0) l.push({ x: flat(w.x), z: w.z, name: MISSIONS[m.kind].map, icon: 'mission' }); return l; } } satisfies Layer],
   { id: 'radios', name: 'Radios', none: 'None found yet', all: s => { const out = lost(s).length > 0; const m = s.missions.cur, end = m && s.missions.goal(m); // the mission's own mark goes over the radio it ends at
     return s.radios.filter(r => !(end && Math.hypot(flat(end.x) - r.x, end.z - r.z) < 1)).filter(r => out || s.map.pois[r.poi]?.known).map(r => ({ x: r.x, z: r.z, name: out ? 'Call for help' : 'Radio', icon: 'radio' as const })); } },
   { id: 'cars', name: 'Cars', none: 'Open up or drive one to add it', all: (s, me) => [...s.garage.known].map(i => s.cars[i]).filter(c => c && c.id !== me.car && !c.dead && !s.garage.gone(c)).map(c => { const why = s.garage.fault(c), left = s.garage.fuel(c); return { x: c.m?.x ?? c.x, z: c.m?.z ?? c.z, name: why ? `Car: ${why[0].toLowerCase()}${why.slice(1)}` : `Car (${left.toFixed(1)} cans of fuel)`, icon: 'car' as const }; }) },
