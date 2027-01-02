@@ -16,6 +16,7 @@ import { generate, type WorldMap } from './worldgen.ts';
 import { Stream, type StoredProp } from './stream.ts';
 import { PART, whereHit, wound, type Hit } from './injuries.ts';
 import { CONTAINERS, gunItem, rareFinds, rollLoot, stash, VESTS, type ContainerKind, type Item } from './items.ts';
+import { settle } from './loot.ts';
 import { Missions, MISSION } from './missions.ts';
 import { Plants } from './plants.ts';
 import { Wildlife } from './wildlife.ts';
@@ -745,7 +746,8 @@ export class Sim {
     const d = this.drop!;
     if (!this.sinkDrop(dt)) return;
     this.drop = null; const { gift } = this; this.gift = null;
-    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, gift ?? rareFinds((this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0, 'airdrop', rollLoot(this.rng, 'airdrop')));
+    const s = (this.seed ^ Math.imul(Math.round(d.x * 8), 73856093) ^ Math.imul(this.day + 1, 19349663)) >>> 0;
+    const c = this.addContainer('airdrop', d.x, d.z, d.yaw, gift ?? settle(s, 'airdrop', 'military', rareFinds(s, 'airdrop', rollLoot(this.rng, 'airdrop'))));
     this.emit({ t: 'container', c });
     this.emit({ t: 'sound', id: 'thud', x: d.x, z: d.z });
     this.noise(d.x, d.z, gift ? 25 : 60); if (gift) return;
